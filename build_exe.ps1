@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-python -m pip install -r requirements.txt pyinstaller
+python -m pip install -r requirements.txt "pyinstaller>=6,<7"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed (exit code $LASTEXITCODE)" }
 python -m PyInstaller pyDEA.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit code $LASTEXITCODE)" }
