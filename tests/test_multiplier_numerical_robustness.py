@@ -259,3 +259,15 @@ def test_all_solves_use_get_lp_solver(data, monkeypatch):
     model = _build_model(data, 'output', True)
     model.run()
     assert len(solved_problems) >= len(DMUS)
+
+
+def test_decorators_forward_objective_value_to_efficiency_score(data):
+    # the decorators' _get_efficiency_score must accept and forward the
+    # obj_value argument of MultiplierModelBase._get_efficiency_score
+    base = MultiplierModelBase(data, 1e-12, MultiplierOutputOrientedModel())
+    model = MultiplierModelVRSDecorator(
+        MultiplierModelWithDisposableCategories(base, {'x1'}))
+    assert model._get_efficiency_score(0, 2) == base._get_efficiency_score(
+        0, 2) == 0.5
+    # a positive lambda variable of the DMU itself makes it efficient
+    assert model._get_efficiency_score(1, 2) == 1

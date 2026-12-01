@@ -77,16 +77,19 @@ class MultiplierModelVRSDecorator(MultiplierModelBase):
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
         model_solution.add_VRS_dual(dmu_code, self._vrs_variable.varValue)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelWithDisposableCategories(MultiplierModelBase):
@@ -156,16 +159,19 @@ class MultiplierModelWithDisposableCategories(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
@@ -292,16 +298,19 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelInputOrientedWithNonDiscVars(
@@ -479,16 +488,19 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
     def _get_multiplier(self, input_category):
         ''' Returns a proper multiplier given input category.
@@ -681,13 +693,16 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
