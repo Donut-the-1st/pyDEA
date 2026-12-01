@@ -7,3 +7,11 @@ __pycache__/
 .pytest_cache/
 *.log
 tmp/
+
+# Generated test results (tests now run in tmp_path;
+# these catch runs without the conftest fixture)
+/tests/test_output.xlsx
+/tests/test_*_output
+/tests/test_*_output.xlsx
+/tests/test_peel_the_onion
+/tests/test_super_efficiency_with_VRS
