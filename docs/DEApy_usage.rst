@@ -290,7 +290,7 @@ runtime increases.
 Saving Results
 ~~~~~~~~~~~~~~
 
-*pyDEA* gives you the option of saving results to Excel (xls/xlsx) and
+*pyDEA* gives you the option of saving results to Excel (xlsx) and
 CSV formats. Just click on the *Save solution* button. Select the
 required format (Excel or CSV) and enter a suitable output filename e.g.
 inputFilename\_results.xlsx. The complete set of results of the DEA run
