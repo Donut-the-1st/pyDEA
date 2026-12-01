@@ -148,8 +148,10 @@ def get_logger():
         Returns:
             logger: configured logger
     '''
-    logfile = files(PACKAGE) / LOG_FILE
-    fileConfig(logfile)
+    # opening the resource raises a clear FileNotFoundError if it is
+    # missing, unlike passing a path, which fileConfig silently skips
+    with files(PACKAGE).joinpath(LOG_FILE).open('r') as logfile:
+        fileConfig(logfile)
     return logging.getLogger()
 
 

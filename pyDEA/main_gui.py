@@ -3,7 +3,7 @@
 
 import os
 import traceback
-from importlib.resources import files
+from importlib.resources import as_file, files
 
 
 from tkinter import Tk, BOTH, W, N, E, S, StringVar, PhotoImage
@@ -174,12 +174,14 @@ def main():
     root.report_callback_exception = show_error
 
     # load logo
+    # as_file gives a real file path even if the package is not on the file
+    # system (e.g. zipped); Tk reads the file during the call
     if "nt" == os.name:
-        iconfile = files(PACKAGE) / 'pyDEAlogo.ico'
-        root.wm_iconbitmap(bitmap=iconfile)
+        with as_file(files(PACKAGE).joinpath('pyDEAlogo.ico')) as iconfile:
+            root.wm_iconbitmap(bitmap=str(iconfile))
     else:
-        iconfile = files(PACKAGE) / 'pyDEAlogo.gif'
-        img = PhotoImage(file=iconfile)
+        with as_file(files(PACKAGE).joinpath('pyDEAlogo.gif')) as iconfile:
+            img = PhotoImage(file=str(iconfile))
         root.tk.call('wm', 'iconphoto', root._w, img)
 
     # change background color of all widgets
