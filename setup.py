@@ -27,12 +27,18 @@ setup(
         "Intended Audience :: Science/Research",
         "Topic :: Scientific/Engineering",
         "License :: OSI Approved :: MIT License",
-        "Programming Language :: Python :: 3.3",
-        "Programming Language :: Python :: 3.4",
-        "Programming Language :: Python :: 3.5",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3 :: Only",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "Operating System :: Microsoft :: Windows",
         "Operating System :: POSIX :: Linux"
     ],
+    # PuLP 3.3 needs Python 3.10+; importlib.resources.files needs 3.9+
+    python_requires='>=3.10',
     install_requires=['pulp>=3,<4', 'openpyxl'],
     entry_points={
         'gui_scripts': [
@@ -41,7 +47,7 @@ setup(
     },
     include_package_data=True,
     extras_require = {
-        'test': ['pytest','xlrd'],
+        'test': ['pytest'],
     },
     test_suite='tests',
 )
