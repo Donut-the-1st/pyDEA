@@ -1,3 +1,5 @@
+import math
+
 from pulp import LpStatusOptimal
 import pytest
 
@@ -123,7 +125,7 @@ MAX_CANCELLATION_RATIO = 1e4
 def check_multiplier_solution_consistent(
         model_solution, data, dmus, orientation, vrs=False,
         free_categories=(), tolerance=MULTIPLIER_CONSISTENCY_TOLERANCE,
-        max_cancellation=MAX_CANCELLATION_RATIO):
+        max_cancellation=MAX_CANCELLATION_RATIO, check_peers=True):
     ''' Checks that the weights (and VRS intercept) reported for each given
         DMU form a valid optimal solution of the basic multiplier model,
         whatever particular optimal solution the solver selected:
@@ -132,6 +134,14 @@ def check_multiplier_solution_consistent(
         not weakly disposable, no large cancellations (which would indicate
         extreme values that lost their precision), and no numerical
         warnings.
+
+        If check_peers is True, the reported lambda variables (peers) are
+        also checked as a solution of the dual (envelopment) model:
+        finite and non-negative, sum to 1 under VRS, complementary
+        slackness with the DMU constraints, and the projection of the DMU
+        onto its peers satisfies the envelopment constraints (equality for
+        weakly disposable categories). The peer checks are adapted from
+        edanssandes/pyDEA (araith/pyDEA#12).
 
         Only for models without weight restrictions and non-discretionary
         categories.
@@ -144,9 +154,12 @@ def check_multiplier_solution_consistent(
             vrs (bool): True if the model has a VRS intercept.
             free_categories (iterable of str): weakly disposable
                 categories, whose weights are free.
-            tolerance (double): absolute tolerance.
+            tolerance (double): tolerance. It is absolute for values up to
+                1 and relative above that; for DMU constraints it is
+                relative to the sum of absolute terms of the constraint.
             max_cancellation (double): maximum ratio between the sum of
                 absolute terms of a constraint and its value.
+            check_peers (bool): True if lambda variables must be checked.
     '''
     assert orientation in ('input', 'output')
 
@@ -170,7 +183,14 @@ def check_multiplier_solution_consistent(
         intercept = model_solution.get_VRS_dual(dmu_code) if vrs else 0
         weights = dict(input_weights)
         weights.update(output_weights)
+        efficiency = model_solution.get_efficiency_score(dmu_code)
+        assert math.isfinite(efficiency) and efficiency > 0, (
+            'DMU {0}: efficiency score is {1}'.format(dmu, efficiency))
+        assert math.isfinite(intercept), (
+            'DMU {0}: VRS intercept is {1}'.format(dmu, intercept))
         for category, weight in weights.items():
+            assert math.isfinite(weight), (
+                'DMU {0}: weight of {1} is {2}'.format(dmu, category, weight))
             if category not in free_categories:
                 assert weight >= -tolerance, (
                     'DMU {0}: weight of {1} is negative: {2}'.format(
@@ -180,7 +200,6 @@ def check_multiplier_solution_consistent(
             dmu_code, data.input_categories, input_weights)
         virtual_output, abs_output = weighted_sum(
             dmu_code, data.output_categories, output_weights)
-        efficiency = model_solution.get_efficiency_score(dmu_code)
         if orientation == 'output':
             normalisation, abs_normalisation = virtual_output, abs_output
             objective = virtual_input + intercept
@@ -203,6 +222,21 @@ def check_multiplier_solution_consistent(
         check_cancellation(objective, abs_objective,
                            'DMU {0} objective'.format(dmu))
 
+        peers = {}
+        if check_peers:
+            peers = model_solution.get_lambda_variables(dmu_code)
+            for peer_code, value in peers.items():
+                assert peer_code in data.DMU_codes, (
+                    'DMU {0}: unknown peer {1}'.format(dmu, peer_code))
+                assert math.isfinite(value) and value >= -tolerance, (
+                    'DMU {0}: lambda of {1} is {2}'.format(
+                        dmu, data.get_dmu_user_name(peer_code), value))
+            if vrs:
+                lambda_sum = math.fsum(peers.values())
+                assert abs(lambda_sum - 1) <= tolerance, (
+                    'DMU {0}: lambda variables sum to {1} under '
+                    'VRS'.format(dmu, lambda_sum))
+
         for other_code in data.DMU_codes:
             other_input, other_abs_input = weighted_sum(
                 other_code, data.input_categories, input_weights)
@@ -213,12 +247,46 @@ def check_multiplier_solution_consistent(
             else:
                 row = other_output - other_input + intercept
             other = data.get_dmu_user_name(other_code)
-            assert row <= tolerance, (
-                'DMU {0}: constraint of DMU {1} is violated by {2}'.format(
-                    dmu, other, row))
-            check_cancellation(row, other_abs_input + other_abs_output +
-                               abs(intercept), 'DMU {0}, constraint of DMU {1}'
+            row_abs_terms = other_abs_input + other_abs_output + abs(intercept)
+            # the solver reports values with about 8 significant digits, so
+            # the error of a row grows with the size of its terms
+            assert row <= tolerance * max(1.0, row_abs_terms), (
+                'DMU {0}: constraint of DMU {1} is violated by {2} (sum of '
+                'absolute terms {3})'.format(dmu, other, row, row_abs_terms))
+            check_cancellation(row, row_abs_terms,
+                               'DMU {0}, constraint of DMU {1}'
                                .format(dmu, other))
+            if check_peers:
+                # complementary slackness: a peer's constraint is tight
+                slackness = peers.get(other_code, 0) * row
+                assert abs(slackness) <= tolerance, (
+                    'DMU {0}: lambda of {1} times its constraint slack is '
+                    '{2}'.format(dmu, other, slackness))
+
+        if check_peers:
+            # projection of the DMU onto its peers must satisfy the
+            # envelopment constraints
+            for category in weights:
+                projected = math.fsum(
+                    value * data.coefficients[peer_code, category]
+                    for peer_code, value in peers.items())
+                target = data.coefficients[dmu_code, category]
+                is_input = category in data.input_categories
+                if orientation == 'input' and is_input:
+                    target *= efficiency
+                elif orientation == 'output' and not is_input:
+                    target /= efficiency
+                residual = projected - target
+                scaled_tolerance = tolerance * max(1.0, abs(target))
+                if category in free_categories:
+                    ok = abs(residual) <= scaled_tolerance
+                elif is_input:
+                    ok = residual <= scaled_tolerance
+                else:
+                    ok = residual >= -scaled_tolerance
+                assert ok, (
+                    'DMU {0}: projection onto peers violates the envelopment '
+                    'constraint of {1} by {2}'.format(dmu, category, residual))
 
         assert model_solution.get_numerical_warnings(dmu_code) == []
 
