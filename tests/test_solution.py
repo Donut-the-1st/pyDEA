@@ -20,6 +20,23 @@ def test_solution_add_invalid_efficiency_score(data):
     assert str(excinfo.value) == 'Efficiency score must be within [0, 1]'
 
 
+@pytest.mark.parametrize('score, expected', [(1 + 5e-8, 1.0),
+                                             (1 - 5e-8, 1.0),
+                                             (-5e-8, 0.0)])
+def test_solution_add_efficiency_score_snaps_roundoff(data, score, expected):
+    s = Solution(data)
+    s.add_efficiency_score('dmu_1', score)
+    assert s.get_efficiency_score('dmu_1') == expected
+
+
+@pytest.mark.parametrize('score', [1 + 1e-6, -1e-6])
+def test_solution_add_efficiency_score_rejects_beyond_roundoff(data, score):
+    s = Solution(data)
+    with pytest.raises(ValueError) as excinfo:
+        s.add_efficiency_score('dmu_1', score)
+    assert str(excinfo.value) == 'Efficiency score must be within [0, 1]'
+
+
 def test_solution_add_existing_efficiency_score(data):
     s = Solution(data)
     s.add_efficiency_score('dmu_1', 0.5)

@@ -14,6 +14,10 @@ from pyDEA.core.utils.dea_utils import is_efficient, TMP_FOLDER
 
 _solution_id = 0
 
+# efficiency scores within this distance of 0 or 1 are treated as solver
+# roundoff and snapped to the boundary
+SCORE_ROUNDOFF_TOLERANCE = 1e-7
+
 
 class Solution(object):
     ''' This class implements basic solution.
@@ -99,6 +103,13 @@ class Solution(object):
                 ValueError: if dmu_code does not exist or has invalid
                     value.
         '''
+        # CBC's text solution rounds weights to roughly eight digits.
+        # Normalize only boundary roundoff, not genuinely invalid scores.
+        # From edanssandes/pyDEA (araith/pyDEA#12).
+        if abs(efficiency_score - 1) <= SCORE_ROUNDOFF_TOLERANCE:
+            efficiency_score = 1.0
+        elif -SCORE_ROUNDOFF_TOLERANCE <= efficiency_score < 0:
+            efficiency_score = 0.0
         self._check_efficiency_score(efficiency_score)
         self._check_if_dmu_code_exists(dmu_code)
         self.efficiency_scores[dmu_code] = efficiency_score
