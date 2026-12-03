@@ -11,6 +11,9 @@ from pyDEA.core.models.multiplier_solution_check import check_primal
 from pyDEA.core.models.multiplier_solution_check import (
     select_bounded_solution)
 from pyDEA.core.utils.dea_utils import is_efficient, ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import get_lp_status
+from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
+                                      in_name_order)
 
 # the root logger is used, as everywhere in pyDEA: get_logger() configures
 # logging with fileConfig, which disables loggers that already exist
@@ -68,21 +71,22 @@ class MultiplierModelBase(ModelBase):
             break
 
         self.lp_model = pulp.LpProblem(
-            'Multiplier model: {orientation}-oriented'.format(
+            'Multiplier_model_{orientation}_oriented'.format(
             orientation=self._concrete_model.get_orientation()),
             self._concrete_model.get_objective_type())
 
-        self._output_variables = pulp.LpVariable.dicts(
-            'mu', self.input_data.output_categories, self.tolerance, None,
-            pulp.LpContinuous)
-        self._input_variables = pulp.LpVariable.dicts(
-            'eta', self.input_data.input_categories, self.tolerance, None,
-            pulp.LpContinuous)
+        # created in name order, see in_name_order
+        self._input_variables = self.lp_model.add_variable_dicts(
+            'eta', in_name_order(self.input_data.input_categories),
+            self.tolerance, None, pulp.LpContinuous)
+        self._output_variables = self.lp_model.add_variable_dicts(
+            'mu', in_name_order(self.input_data.output_categories),
+            self.tolerance, None, pulp.LpContinuous)
 
         self.lp_model += (self._concrete_model.get_objective_function(
             self.input_data, dmu_code, self._input_variables,
             self._output_variables),
-            'Efficiency score or inverse of efficiency score')
+            'Efficiency_score_or_inverse_of_efficiency_score')
 
         self._dmu_constraint_names.clear()
         for dmu in self.input_data.DMU_codes:
@@ -126,13 +130,14 @@ class MultiplierModelBase(ModelBase):
                     will be written.
         '''
         model_solution.orientation = self._concrete_model.get_orientation()
-        model_solution.add_lp_status(dmu_code, self.lp_model.status)
-        if self.lp_model.status == pulp.LpStatusOptimal:
+        lp_status = get_lp_status(self.lp_model)
+        model_solution.add_lp_status(dmu_code, lp_status)
+        if lp_status == LP_STATUS_OPTIMAL:
             # dual values must be read before _ensure_valid_weights, which
-            # may solve a second LP that shares variables with this one
+            # may solve a second LP and overwrite the variable values
             lambda_variables = dict()
             for dmu_constraint, dmu in self._dmu_constraint_names.items():
-                constraint = self.lp_model.constraints[dmu_constraint]
+                constraint = get_constraint(self.lp_model, dmu_constraint)
                 if constraint.pi is None:
                     constraint.pi = 0
                 if abs(constraint.pi) > ZERO_TOLERANCE:

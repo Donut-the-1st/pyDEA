@@ -39,10 +39,12 @@ import os
 from importlib.resources import files
 import logging
 from logging.config import fileConfig
-import subprocess
+import sys
 import types
 
 import pulp
+
+from pyDEA.core.utils.lp_utils import LP_STATUS_NOT_SOLVED
 
 LOG_FILE = 'logging_config.ini'
 PACKAGE = 'pyDEA'
@@ -110,15 +112,99 @@ class _NoConsoleSubprocess(object):
         return self._module.Popen(*args, **kwargs)
 
 
+def _hide_cbc_console():
+    ''' Makes PuLP start cbc.exe without a console window on Windows, by
+        replacing the subprocess module used by the module that defines
+        pulp.COIN_CMD (pulp.apis.coin_api in PuLP 3, pulp.apis.coin in
+        PuLP 4) with _NoConsoleSubprocess. If that module does not launch
+        CBC through a module-level subprocess any more, nothing is changed.
+
+        Returns:
+            bool: True if CBC is started without a console window.
+    '''
+    if os.name != 'nt':
+        return False
+    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
+    current = getattr(coin_module, 'subprocess', None)
+    if isinstance(current, _NoConsoleSubprocess):
+        return True
+    if (not isinstance(current, types.ModuleType) or
+            not hasattr(current, 'Popen') or
+            not hasattr(current, 'CREATE_NO_WINDOW')):
+        logging.getLogger(__name__).debug(
+            'CBC console window cannot be hidden: %s has no module-level '
+            'subprocess.', getattr(coin_module, '__name__', coin_module))
+        return False
+    coin_module.subprocess = _NoConsoleSubprocess(current)
+    return True
+
+
+class _DEASolver(pulp.COIN_CMD):
+    ''' CBC solver used for all DEA linear programs.
+
+        Maximisation problems are passed to CBC as minimisation of the
+        negated objective, and the signs of the dual values (constraint.pi)
+        are flipped back afterwards; the LP's sense and objective are
+        restored. Dual values of a minimisation problem have the same sign
+        convention in every PuLP version, whereas for maximisation problems
+        PuLP 4 returns them with the wrong sign (the objective is negated in
+        the MPS file, but the duals are not converted back). Reduced costs
+        and the objective value stored in PuLP's solve statistics are not
+        converted; pyDEA uses neither.
+    '''
+    def actualSolve(self, lp, **kwargs):
+        ''' Solves a given LP, see class description.
+        '''
+        if lp.sense != pulp.LpMaximize:
+            return super().actualSolve(lp, **kwargs)
+        objective = lp.objective
+        lp.sense = pulp.LpMinimize
+        lp.objective = -objective
+        try:
+            result = super().actualSolve(lp, **kwargs)
+        finally:
+            lp.objective = objective
+            lp.sense = pulp.LpMaximize
+        for constraint in lp.constraints():
+            if constraint.pi is not None:
+                constraint.pi = -constraint.pi
+        return result
+
+
+def _cbc_path():
+    ''' Returns the path of the CBC executable used by pyDEA: the binary
+        bundled with PuLP 3, or the one from the cbcbox package (installed
+        with pulp[cbc]) used by PuLP 4.
+
+        Warning:
+            The CBC in cbcbox 2.929 (the newest version allowed by
+            pulp[cbc] 4.3.1) returns infeasible points labelled optimal for
+            some multiplier models, giving wrong efficiency scores; pyDEA
+            therefore stays on PuLP 3 for now. Check this before switching.
+
+        Returns:
+            str or None: path, or None if no CBC binary was found.
+    '''
+    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
+    bundled = getattr(coin_module, 'pulp_cbc_path', None)
+    if bundled is not None:
+        return bundled
+    try:
+        import cbcbox
+        return cbcbox.cbc_bin_path()
+    except Exception:
+        return None
+
+
 _lp_solver = None
 
 
 def get_lp_solver():
-    ''' Returns the solver used for all DEA linear programs: the CBC binary
-        bundled with PuLP, with its output switched off.
+    ''' Returns the solver used for all DEA linear programs: CBC (see
+        _cbc_path), with its output switched off.
 
         On Windows, the first call also makes PuLP start cbc.exe without a
-        console window (see _NoConsoleSubprocess). If PuLP's internals ever
+        console window (see _hide_cbc_console). If PuLP's internals ever
         change so that this cannot be done, only msg=False is applied.
 
         Returns:
@@ -129,17 +215,46 @@ def get_lp_solver():
     '''
     global _lp_solver
     if _lp_solver is None:
-        if os.name == 'nt':
-            from pulp.apis import coin_api
-            if isinstance(getattr(coin_api, 'subprocess', None),
-                          types.ModuleType):
-                coin_api.subprocess = _NoConsoleSubprocess(subprocess)
-        solver = pulp.PULP_CBC_CMD(msg=False)
-        if not solver.available():
-            raise RuntimeError('The CBC solver bundled with PuLP was not '
-                               'found or cannot be executed.')
+        _hide_cbc_console()
+        path = _cbc_path()
+        solver = _DEASolver(msg=False, path=path) if path else None
+        if solver is None or not solver.available():
+            raise RuntimeError('The CBC solver was not found or cannot be '
+                               'executed. Install PuLP with CBC: '
+                               'pip install "pulp[cbc]".')
         _lp_solver = solver
     return _lp_solver
+
+
+def solve_lp(lp_model):
+    ''' Solves a given LP with the solver returned by get_lp_solver().
+        The status is also stored in the LP (see get_lp_status), because
+        model decorators share the LP, but not their attributes.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program.
+
+        Returns:
+            int: LP status code (see pyDEA.core.utils.lp_utils).
+    '''
+    result = lp_model.solve(get_lp_solver())
+    # PuLP 3 returns the status code, PuLP 4 a statistics object
+    status = int(getattr(result, 'status', result))
+    lp_model.pydea_lp_status = status
+    return status
+
+
+def get_lp_status(lp_model):
+    ''' Returns the status of the last solve_lp() call for a given LP.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program.
+
+        Returns:
+            int: LP status code (see pyDEA.core.utils.lp_utils), "not solved"
+                if the LP was not solved with solve_lp().
+    '''
+    return getattr(lp_model, 'pydea_lp_status', LP_STATUS_NOT_SOLVED)
 
 
 def get_logger():

@@ -15,6 +15,9 @@
 import pulp
 import pytest
 
+from pyDEA.core.utils.dea_utils import solve_lp
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+
 import pyDEA.core.utils.model_factory as factory
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import read_data
@@ -140,11 +143,13 @@ def _reference(categories, data, inputs, outputs, orientation, rts,
     for dmu_o in data:
         peers = [dmu for dmu in data if not (super_efficiency and
                                               dmu == dmu_o)]
-        lambdas = {dmu: pulp.LpVariable('lambda_{0}'.format(dmu), 0)
-                   for dmu in peers}
-        theta = pulp.LpVariable('theta', 0)
+        def add_lambdas(problem):
+            # every LP gets its own variables (PuLP 4 does not allow
+            # sharing variables between LPs)
+            return {dmu: problem.add_variable('lambda_{0}'.format(dmu), 0)
+                    for dmu in peers}
 
-        def add_constraints(problem, scale, slack_vars=None):
+        def add_constraints(problem, lambdas, scale, slack_vars=None):
             for category in inputs:
                 lhs = ((scale if orientation == 'input' else 1) *
                        value(dmu_o, category) -
@@ -172,22 +177,22 @@ def _reference(categories, data, inputs, outputs, orientation, rts,
 
         sense = pulp.LpMinimize if orientation == 'input' else pulp.LpMaximize
         phase1 = pulp.LpProblem('phase1', sense)
+        theta = phase1.add_variable('theta', 0)
         phase1 += theta
-        add_constraints(phase1, theta)
-        phase1.solve(pulp.PULP_CBC_CMD(msg=False))
-        if phase1.status != pulp.LpStatusOptimal:
+        add_constraints(phase1, add_lambdas(phase1), theta)
+        if solve_lp(phase1) != LP_STATUS_OPTIMAL:
             result[dmu_o] = None
             continue
         theta_star = theta.varValue
 
-        slack_vars = {category: pulp.LpVariable('s_{0}'.format(category), 0)
+        phase2 = pulp.LpProblem('phase2', pulp.LpMaximize)
+        slack_vars = {category: phase2.add_variable('s_{0}'.format(category),
+                                                    0)
                       for category in inputs + outputs
                       if category not in weakly_disposable}
-        phase2 = pulp.LpProblem('phase2', pulp.LpMaximize)
         phase2 += pulp.lpSum(slack_vars.values())
-        add_constraints(phase2, theta_star, slack_vars)
-        phase2.solve(pulp.PULP_CBC_CMD(msg=False))
-        assert phase2.status == pulp.LpStatusOptimal
+        add_constraints(phase2, add_lambdas(phase2), theta_star, slack_vars)
+        assert solve_lp(phase2) == LP_STATUS_OPTIMAL
         efficiency = theta_star if orientation == 'input' else 1 / theta_star
         slacks = {category: var.varValue for category, var in
                   slack_vars.items()}
@@ -205,7 +210,7 @@ def test_two_phase_small_hand_checked(orientation, rts):
     for name, (efficiency, expected_slacks) in EXPECTED[
             (orientation, rts)].items():
         code = codes[name]
-        assert second.lp_status[code] == pulp.LpStatusOptimal, name
+        assert second.lp_status[code] == LP_STATUS_OPTIMAL, name
         assert abs(first.get_efficiency_score(code) - efficiency) < TOL, name
         assert abs(second.get_efficiency_score(code) -
                    first.get_efficiency_score(code)) < TOL, name
@@ -242,8 +247,8 @@ def _assert_matches_reference(model_input, first, second, codes, reference,
         if ref is None:
             continue
         ref_efficiency, ref_total, ref_slacks = ref
-        assert first.lp_status[code] == pulp.LpStatusOptimal, name
-        assert second.lp_status[code] == pulp.LpStatusOptimal, name
+        assert first.lp_status[code] == LP_STATUS_OPTIMAL, name
+        assert second.lp_status[code] == LP_STATUS_OPTIMAL, name
         assert abs(first.get_efficiency_score(code) - ref_efficiency) < TOL, (
             name)
         slacks = _slacks(model_input, second, code, orientation)
@@ -311,9 +316,9 @@ def test_two_phase_with_super_efficiency_matches_reference():
                            super_efficiency=True)
     for name, ref in reference.items():
         code = codes[name]
-        if ref is None or first.lp_status[code] != pulp.LpStatusOptimal:
+        if ref is None or first.lp_status[code] != LP_STATUS_OPTIMAL:
             continue
-        assert second.lp_status[code] == pulp.LpStatusOptimal, name
+        assert second.lp_status[code] == LP_STATUS_OPTIMAL, name
         assert abs(first.get_efficiency_score(code) - ref[0]) < TOL, name
         slacks = _slacks(model_input, second, code, 'input')
         tol = _slack_tol(model_input, code)

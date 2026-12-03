@@ -6,7 +6,7 @@
             solution IDs.
 '''
 
-from pulp.constants import LpStatus, LpStatusOptimal
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, lp_status_text
 import pickle
 import os
 
@@ -29,7 +29,7 @@ class Solution(object):
             _input_data (InputData): object that stores input data.
             efficiency_scores (dict of str to double): dictionary that maps
                 DMU code to efficiency spyDEA.core.
-            lp_status (dict of str to pulp.LpStatus): dictionary that maps
+            lp_status (dict of str to int): dictionary that maps
                 DMU code to LP status (optimal, unbounded, etc).
             input_duals (dict of str to dict of str to double): dictionary
                 that maps DMU code to another dictionary that maps input
@@ -150,7 +150,7 @@ class Solution(object):
             Returns:
                 bool: True if a given DMU is efficient, False otherwise.
         '''
-        if self.lp_status[dmu_code] != LpStatusOptimal:
+        if self.lp_status[dmu_code] != LP_STATUS_OPTIMAL:
             return False
         file_name = self._get_pickle_name(dmu_code)
         if not lambda_variables:
@@ -299,7 +299,7 @@ class Solution(object):
 
             Args:
                 dmu_code (str): DMU code.
-                lp_status (pulp.LpStatus): LP status.
+                lp_status (int): LP status code.
         '''
         self._check_if_dmu_code_exists(dmu_code)
         self.lp_status[dmu_code] = lp_status
@@ -315,8 +315,8 @@ class Solution(object):
         print('code: ', dmu_code)
         if self.lp_status.get(dmu_code):
             print('LP status: {status}'.format(
-                status=LpStatus[self.lp_status.get(dmu_code)]))
-            if self.lp_status.get(dmu_code) == LpStatusOptimal:
+                status=lp_status_text(self.lp_status.get(dmu_code))))
+            if self.lp_status.get(dmu_code) == LP_STATUS_OPTIMAL:
                 print('Efficiency score: {score}'.format(
                     score=self.efficiency_scores.get(dmu_code)))
                 print('Lambda variables: {vars}'.format(

@@ -4,6 +4,10 @@
 '''
 import pulp
 
+from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
+                                      set_constraint_coefficient,
+                                      set_objective_coefficient)
+
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 
@@ -58,7 +62,7 @@ class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
         model_solution.add_VRS_dual(
-            dmu_code, self.lp_model.constraints['VRS_constraint'].pi)
+            dmu_code, get_constraint(self.lp_model, 'VRS_constraint').pi)
 
     def _update_lp(self, dmu_code):
         ''' Updates LP with coefficients corresponding to a given DMU.
@@ -75,7 +79,7 @@ class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
             Args:
                 variables (dict of str to pulp.LpVariable): a dictionary
                     that maps DMU codes to pulp.LpVariable, created with
-                    pulp.LpVariable.dicts.
+                    LpProblem.add_variable_dicts.
                 dmu_code (str): DMU code for which LP is being created.
                 obj_variable (pulp.LpVariable): LP variable that is optimised
                     (either efficiency score or inverse of efficiency score).
@@ -91,7 +95,7 @@ class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
             Args:
                 variables (dict of {str: pulp.LpVariable}): a dictionary that
                     maps DMU codes to pulp.LpVariable, created with
-                    pulp.LpVariable.dicts.
+                    LpProblem.add_variable_dicts.
                 dmu_code (str): DMU code for which LP is being created.
                 obj_variable (pulp.LpVariable): LP variable that is optimised
                     (either efficiency score or inverse of efficiency score).
@@ -217,25 +221,26 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
 
         for category, (lower_bound, upper_bound) in self.bounds.items():
             if lower_bound:
-                variable = pulp.LpVariable(
+                variable = self.lp_model.add_variable(
                     '{0}_category_{1}_lb'.format(
                         self._get_var_name(), category),
                     None, 0, pulp.LpContinuous)
                 self.new_vars_lb[category] = variable
                 name = self.model._constraints[category]
-                self.lp_model.constraints[name].expr.addterm(variable, 1)
+                add_to_constraint(get_constraint(self.lp_model, name), variable)
                 self.lp_model.objective += (self._get_multiplier(
                                             dmu_code, category) *
                                             lower_bound * variable)
 
             if upper_bound:
-                variable = pulp.LpVariable(
+                variable = self.lp_model.add_variable(
                     '{0}_category_{1}_ub'.format(self._get_var_name(),
                                                  category),
                     0, None, pulp.LpContinuous)
                 self.new_vars_ub[category] = variable
                 name = self.model._constraints[category]
-                self.lp_model.constraints[name].expr[variable] = 1
+                set_constraint_coefficient(get_constraint(self.lp_model, name),
+                                           variable, 1)
                 self.lp_model.objective += (self._get_multiplier(
                                             dmu_code, category) *
                                             upper_bound * variable)
@@ -252,15 +257,15 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         for category, (lower_bound, upper_bound) in self.bounds.items():
             if lower_bound:
                 variable = self.new_vars_lb[category]
-                self.lp_model.objective[variable] = (self._get_multiplier(
-                                                     dmu_code, category) *
-                                                     lower_bound)
+                set_objective_coefficient(
+                    self.lp_model, variable,
+                    self._get_multiplier(dmu_code, category) * lower_bound)
 
             if upper_bound:
                 variable = self.new_vars_ub[category]
-                self.lp_model.objective[variable] = (self._get_multiplier(
-                                                     dmu_code, category) *
-                                                     upper_bound)
+                set_objective_coefficient(
+                    self.lp_model, variable,
+                    self._get_multiplier(dmu_code, category) * upper_bound)
 
     def _create_solution(self):
         ''' See base class.
@@ -365,24 +370,28 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         # create varibales
         for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
             if lower_bound:
-                variable = pulp.LpVariable(
+                variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_lb'.format(
                         category_in_nom, category_in_denom),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
-                self.lp_model.constraints[name].expr.addterm(variable, -1)
+                add_to_constraint(get_constraint(self.lp_model, name),
+                                  -variable)
                 name = self.model._constraints[category_in_denom]
-                self.lp_model.constraints[name].expr.addterm(variable, lower_bound)
+                add_to_constraint(get_constraint(self.lp_model, name),
+                                  lower_bound * variable)
 
             if upper_bound:
-                variable = pulp.LpVariable(
+                variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_ub'.format(
                         category_in_nom, category_in_denom),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
-                self.lp_model.constraints[name].expr.addterm(variable, 1)
+                add_to_constraint(get_constraint(self.lp_model, name),
+                                  variable)
                 name = self.model._constraints[category_in_denom]
-                self.lp_model.constraints[name].expr.addterm(variable, -upper_bound)
+                add_to_constraint(get_constraint(self.lp_model, name),
+                                  -upper_bound * variable)
 
     def _create_solution(self):
         ''' See base class.

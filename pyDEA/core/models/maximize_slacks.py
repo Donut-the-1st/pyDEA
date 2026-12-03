@@ -4,7 +4,10 @@
 import pulp
 
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
-from pyDEA.core.utils.dea_utils import get_lp_solver, ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import get_lp_status, solve_lp
+from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, add_to_constraint,
+                                      get_constraint)
 
 # relative tolerance used to fix the phase-1 objective variable in phase 2
 PHASE_ONE_OBJECTIVE_TOLERANCE = 1e-7
@@ -22,10 +25,6 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
                 two-phase model.
             second_solution (Solution): solution obtained after second
                 phase.
-            _input_slack_vars (dict of str to pulp.LpVariable): slack
-                variables of strongly disposable input categories.
-            _output_slack_vars (dict of str to pulp.LpVariable): slack
-                variables of strongly disposable output categories.
 
         Args:
             model (EnvelopmentModelBase): envelopment model.
@@ -43,8 +42,6 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             weakly_disposable_categories)
         self.model = model
         self.second_solution = None
-        self._input_slack_vars = {}
-        self._output_slack_vars = {}
 
     def __getattr__(self, name):
         return getattr(self.model, name)
@@ -69,18 +66,21 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
         # copies phase-1 status, efficiency, lambdas and duals (including
         # those added by decorators) into the second solution
         self.model._fill_solution(dmu_code, self.second_solution)
-        if self.model.lp_model.status != pulp.LpStatusOptimal:
+        if get_lp_status(self.model.lp_model) != LP_STATUS_OPTIMAL:
             return
 
-        lp_phase_two = self._create_phase_two_lp()
-        lp_phase_two.solve(get_lp_solver())
-        self.second_solution.add_lp_status(dmu_code, lp_phase_two.status)
-        if lp_phase_two.status == pulp.LpStatusOptimal:
-            # LpProblem.deepcopy shares variables, so the lambda variables
-            # now hold phase-2 values
+        lp_phase_two, phase_two_variables = self._create_phase_two_lp()
+        lp_status = solve_lp(lp_phase_two)
+        self.second_solution.add_lp_status(dmu_code, lp_status)
+        if lp_status == LP_STATUS_OPTIMAL:
             lambda_variables = dict()
             for dmu in self.input_data.DMU_codes:
                 var = self.model._variables.get(dmu, None)
+                if var is None:
+                    continue
+                # the copy has its own variables (PuLP 4) or shares them
+                # with the phase-1 LP (PuLP 3); names identify them in both
+                var = phase_two_variables.get(var.name, None)
                 if (var is not None and var.varValue is not None and
                         abs(var.varValue) > ZERO_TOLERANCE):
                     lambda_variables[dmu] = var.varValue
@@ -92,37 +92,43 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             solved for the current DMU.
 
             Returns:
-                pulp.LpProblem: phase-2 LP.
+                tuple of (pulp.LpProblem, dict of str to pulp.LpVariable):
+                    phase-2 LP, and its variables by name.
         '''
         lp_phase_two = self.model.lp_model.deepcopy()
+        variables = lp_phase_two.variablesDict()
+        input_slacks = lp_phase_two.add_variable_dicts(
+            'input_slack', self.strongly_disposal_input_categories,
+            0, None, pulp.LpContinuous)
+        output_slacks = lp_phase_two.add_variable_dicts(
+            'output_slack', self.strongly_disposal_output_categories,
+            0, None, pulp.LpContinuous)
         lp_phase_two.sense = pulp.LpMaximize
-        lp_phase_two.objective = (
-            pulp.lpSum(list(self._input_slack_vars.values())) +
-            pulp.lpSum(list(self._output_slack_vars.values())))
+        lp_phase_two.objective = (pulp.lpSum(list(input_slacks.values())) +
+                                  pulp.lpSum(list(output_slacks.values())))
 
         # constraints of both inputs and outputs have the form expr >= 0,
         # the slack is the surplus: expr - slack = 0
-        for category, slack in list(self._input_slack_vars.items()) + list(
-                self._output_slack_vars.items()):
-            constraint = lp_phase_two.constraints[
-                self.model._constraints[category]]
-            constraint.expr.addterm(slack, -1)
+        for category, slack in list(input_slacks.items()) + list(
+                output_slacks.items()):
+            constraint = get_constraint(lp_phase_two,
+                                        self.model._constraints[category])
+            add_to_constraint(constraint, -slack)
             constraint.sense = pulp.LpConstraintEQ
 
         # Fix the efficiency score (or its inverse) at its phase-1 value.
-        # Constraints are used instead of variable bounds, because variables
-        # are shared with the phase-1 LP. CBC reports values with about 8
-        # significant digits, so fixing the rounded value exactly can make
-        # phase 2 infeasible (e.g. 11/9 reported as 1.2222222); a narrow
-        # band around it is allowed instead.
+        # CBC reports values with about 8 significant digits, so fixing the
+        # rounded value exactly can make phase 2 infeasible (e.g. 11/9
+        # reported as 1.2222222); a narrow band around it is allowed instead.
         obj_var = self.model._variables['obj_var']
         obj_value = obj_var.varValue
         band = PHASE_ONE_OBJECTIVE_TOLERANCE * max(1.0, abs(obj_value))
-        lp_phase_two += (obj_var >= obj_value - band,
+        obj_var_phase_two = variables[obj_var.name]
+        lp_phase_two += (obj_var_phase_two >= obj_value - band,
                          'phase_one_objective_lower')
-        lp_phase_two += (obj_var <= obj_value + band,
+        lp_phase_two += (obj_var_phase_two <= obj_value + band,
                          'phase_one_objective_upper')
-        return lp_phase_two
+        return lp_phase_two, variables
 
     # we need to explicitly redirect all calls to model since this class
     # inherits from EnvelopmentModelBase and all methods are defined there.
@@ -133,12 +139,6 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
         ''' See base class.
         '''
         self.model._create_lp()
-        self._input_slack_vars = pulp.LpVariable.dicts(
-            'input_slack', self.strongly_disposal_input_categories,
-            0, None, pulp.LpContinuous)
-        self._output_slack_vars = pulp.LpVariable.dicts(
-            'output_slack', self.strongly_disposal_output_categories,
-            0, None, pulp.LpContinuous)
 
     def _update_lp(self, dmu_code):
         ''' See base class.

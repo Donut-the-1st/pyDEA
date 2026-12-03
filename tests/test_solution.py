@@ -1,5 +1,5 @@
 import pytest
-from pulp import LpStatusOptimal
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
 
 from pyDEA.core.data_processing.solution import Solution, SolutionWithVRS, SolutionWithSuperEfficiency
 from pyDEA.core.data_processing.input_data import InputData
@@ -60,8 +60,8 @@ def test_solution_get_not_existing_efficiency_score(data):
 
 def test_solution_add_lambda_variables(data):
     s = Solution(data)
-    s.add_lp_status('dmu_1', LpStatusOptimal)
-    s.add_lp_status('dmu_4', LpStatusOptimal)
+    s.add_lp_status('dmu_1', LP_STATUS_OPTIMAL)
+    s.add_lp_status('dmu_4', LP_STATUS_OPTIMAL)
     s.add_efficiency_score('dmu_1', 0.5)
     s.add_efficiency_score('dmu_4', 0.9999999)
     s.add_lambda_variables('dmu_1', {'dmu_1': 0, 'dmu_4': 1.5})
@@ -133,10 +133,10 @@ def test_solution_add_output_duals(data):
 
 def test_solution_lp_status(data):
     s = Solution(data)
-    s.add_lp_status('dmu_1', LpStatusOptimal)
-    assert s.lp_status['dmu_1'] == LpStatusOptimal
+    s.add_lp_status('dmu_1', LP_STATUS_OPTIMAL)
+    assert s.lp_status['dmu_1'] == LP_STATUS_OPTIMAL
     with pytest.raises(ValueError) as excinfo:
-        s.add_lp_status('dmu_3', LpStatusOptimal)
+        s.add_lp_status('dmu_3', LP_STATUS_OPTIMAL)
     assert str(excinfo.value) == 'DMU code dmu_3 does not exist'
     s.add_lp_status('dmu_1', 'Something')
     assert s.lp_status['dmu_1'] == 'Something'

@@ -21,7 +21,9 @@
 '''
 import pulp
 
-from pyDEA.core.utils.dea_utils import get_lp_solver
+from pyDEA.core.utils.dea_utils import solve_lp
+from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, finite_bound,
+                                      list_constraints)
 
 # relative tolerance for objective gap and constraint violations
 FEASIBILITY_TOLERANCE = 1e-5
@@ -33,23 +35,6 @@ MAX_CANCELLATION_RATIO = 1e6
 DUAL_SIGN_TOLERANCE = 1e-6
 # relative tolerances of the objective bound in the second stage
 SECOND_STAGE_TOLERANCES = (1e-9, 1e-7, 1e-5)
-
-
-def list_constraints(lp_model):
-    ''' Returns a list of all constraints of a given LP. Works with PuLP
-        versions where LpProblem.constraints is a dictionary and with
-        versions where it must be called to obtain a list.
-
-        Args:
-            lp_model (pulp.LpProblem): linear program.
-
-        Returns:
-            list of pulp.LpConstraint: constraints.
-    '''
-    constraints = lp_model.constraints
-    if callable(constraints):
-        return list(constraints())
-    return list(constraints.values())
 
 
 def _sense_sign(lp_model):
@@ -94,37 +79,40 @@ def certified_dual_bound(lp_model):
                 sign * pi < -sign_tolerance):
             is_ok = False
         terms.append(pi * (-constraint.constant))
-        for var, coeff in constraint.expr.items():
+        for var, coeff in constraint.items():
             column_sums[var] = column_sums.get(var, 0) + pi * coeff
             column_abs_sums[var] = (column_abs_sums.get(var, 0) +
                                     abs(pi * coeff))
 
-    variables = set(column_sums.keys()) | set(lp_model.objective.keys())
+    objective = lp_model.objective
+    variables = set(column_sums.keys()) | set(objective.keys())
     for var in variables:
-        cost = lp_model.objective.get(var, 0)
+        cost = objective.get(var, 0)
         reduced_cost = cost - column_sums.get(var, 0)
         # dual values are reported with limited precision, so the error of
         # a recomputed reduced cost grows with the size of its terms
         cost_tolerance = DUAL_SIGN_TOLERANCE * max(
             1.0, abs(cost) + column_abs_sums.get(var, 0))
         signed_cost = sign * reduced_cost
-        if var.lowBound is not None and var.upBound is not None:
-            bound = var.lowBound if signed_cost >= 0 else var.upBound
-        elif var.lowBound is not None:
+        low_bound = finite_bound(var.lowBound)
+        up_bound = finite_bound(var.upBound)
+        if low_bound is not None and up_bound is not None:
+            bound = low_bound if signed_cost >= 0 else up_bound
+        elif low_bound is not None:
             if signed_cost < -cost_tolerance:
                 is_ok = False
-            bound = var.lowBound
-        elif var.upBound is not None:
+            bound = low_bound
+        elif up_bound is not None:
             if signed_cost > cost_tolerance:
                 is_ok = False
-            bound = var.upBound
+            bound = up_bound
         else:
             if abs(reduced_cost) > cost_tolerance:
                 is_ok = False
             bound = 0
         terms.append(reduced_cost * bound)
 
-    z_star = sum(terms) + lp_model.objective.constant
+    z_star = sum(terms) + objective.constant
     scale = max(1.0, sum(abs(term) for term in terms))
     return z_star, scale, is_ok
 
@@ -148,19 +136,21 @@ def check_primal(lp_model, z_star=None):
                 ratio ('cancellation').
     '''
     info = dict(objective=None, gap=0.0, violation=0.0, cancellation=0.0)
-    variables = set(lp_model.objective.keys())
-    for constraint in list_constraints(lp_model):
-        variables.update(constraint.expr.keys())
+    lp_objective = lp_model.objective
+    constraints = list_constraints(lp_model)
+    variables = set(lp_objective.keys())
+    for constraint in constraints:
+        variables.update(constraint.keys())
     if any(var.varValue is None for var in variables):
         return False, info
 
     worst_violation = 0.0
     worst_cancellation = 0.0
-    for constraint in list_constraints(lp_model):
+    for constraint in constraints:
         activity = sum(coeff * var.varValue
-                       for var, coeff in constraint.expr.items())
+                       for var, coeff in constraint.items())
         abs_terms = sum(abs(coeff * var.varValue)
-                        for var, coeff in constraint.expr.items())
+                        for var, coeff in constraint.items())
         rhs = -constraint.constant
         residual = activity - rhs
         if constraint.sense == pulp.LpConstraintLE:
@@ -175,18 +165,20 @@ def check_primal(lp_model, z_star=None):
             1.0, abs(activity), abs(rhs)))
 
     for var in variables:
-        if var.lowBound is not None and var.varValue < var.lowBound:
-            worst_violation = max(worst_violation, (var.lowBound -
-                                  var.varValue) / max(1.0, abs(var.lowBound)))
-        if var.upBound is not None and var.varValue > var.upBound:
+        low_bound = finite_bound(var.lowBound)
+        up_bound = finite_bound(var.upBound)
+        if low_bound is not None and var.varValue < low_bound:
+            worst_violation = max(worst_violation, (low_bound -
+                                  var.varValue) / max(1.0, abs(low_bound)))
+        if up_bound is not None and var.varValue > up_bound:
             worst_violation = max(worst_violation, (var.varValue -
-                                  var.upBound) / max(1.0, abs(var.upBound)))
+                                  up_bound) / max(1.0, abs(up_bound)))
 
     objective = (sum(coeff * var.varValue
-                     for var, coeff in lp_model.objective.items()) +
-                 lp_model.objective.constant)
+                     for var, coeff in lp_objective.items()) +
+                 lp_objective.constant)
     abs_objective_terms = sum(abs(coeff * var.varValue)
-                              for var, coeff in lp_model.objective.items())
+                              for var, coeff in lp_objective.items())
     worst_cancellation = max(worst_cancellation, abs_objective_terms /
                              max(1.0, abs(objective)))
 
@@ -201,23 +193,14 @@ def check_primal(lp_model, z_star=None):
     return is_ok, info
 
 
-def _new_variable(lp_model, name):
-    ''' Creates a non-negative continuous variable, using
-        LpProblem.add_variable if this version of PuLP provides it.
-    '''
-    add_variable = getattr(lp_model, 'add_variable', None)
-    if add_variable is not None:
-        return add_variable(name, lowBound=0)
-    return pulp.LpVariable(name, 0)
-
-
 def select_bounded_solution(lp_model, z_star, scale, variable_scales):
     ''' Among all optimal solutions of a solved LP, selects one with the
         smallest sum of scaled absolute variable values. A second LP is
-        built from copies of all constraints of the given LP and a
-        constraint that fixes the objective at its optimal value z_star
-        (within a small tolerance, which is increased if the second LP
-        cannot be solved). The selected values are written into the
+        built from a copy of the given LP, with a constraint that fixes the
+        objective at its optimal value z_star (within a small tolerance,
+        which is increased if the second LP cannot be solved) and a new
+        objective. The copy's variables are matched to the variables of the
+        given LP by name, and the selected values are written into the
         variables of the given LP. If no tolerance yields a valid solution,
         the original variable values are restored.
 
@@ -227,51 +210,53 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
             scale (double): scale of z_star used for the tolerance, see
                 certified_dual_bound.
             variable_scales (dict of pulp.LpVariable to double): positive
-                penalty of each variable; variables not in the dictionary
-                get penalty 1.
+                penalty of each variable of lp_model; variables not in the
+                dictionary get penalty 1.
 
         Returns:
             bool: True if a valid solution was selected.
     '''
-    constraints = list_constraints(lp_model)
     variables = set(lp_model.objective.keys())
-    for constraint in constraints:
-        variables.update(constraint.expr.keys())
+    for constraint in list_constraints(lp_model):
+        variables.update(constraint.keys())
     variables = sorted(variables, key=lambda var: var.name)
     original_values = {var: var.varValue for var in variables}
 
     for relative_tolerance in SECOND_STAGE_TOLERANCES:
         tolerance = relative_tolerance * scale
-        second_stage = pulp.LpProblem('Multiplier_model_weight_selection',
-                                      pulp.LpMinimize)
-        for count, constraint in enumerate(constraints):
-            second_stage += (constraint.copy(),
-                             'stage_two_{0}'.format(count))
-        objective = lp_model.objective.copy()
+        # PuLP 4 copies the variables, PuLP 3 shares them with lp_model
+        second_stage = lp_model.deepcopy()
+        second_stage.name = 'Multiplier_model_weight_selection'
+        copies = second_stage.variablesDict()
+        objective = second_stage.objective
         if lp_model.sense == pulp.LpMinimize:
             second_stage += (objective <= z_star + tolerance,
                              'stage_two_objective')
         else:
             second_stage += (objective >= z_star - tolerance,
                              'stage_two_objective')
+        second_stage.sense = pulp.LpMinimize
         penalty_terms = []
         for var in variables:
+            copy = copies[var.name]
             penalty = variable_scales.get(var, 1.0)
             if penalty <= 0:
                 penalty = 1.0
-            if var.lowBound is not None and var.lowBound >= 0:
-                penalty_terms.append(penalty * var)
+            low_bound = finite_bound(var.lowBound)
+            if low_bound is not None and low_bound >= 0:
+                penalty_terms.append(penalty * copy)
             else:
-                abs_var = _new_variable(second_stage,
-                                        'abs_value_{0}'.format(var.name))
-                second_stage += (abs_var - var >= 0,
+                abs_var = second_stage.add_variable(
+                    'abs_value_{0}'.format(var.name), lowBound=0)
+                second_stage += (abs_var - copy >= 0,
                                  'abs_pos_{0}'.format(var.name))
-                second_stage += (abs_var + var >= 0,
+                second_stage += (abs_var + copy >= 0,
                                  'abs_neg_{0}'.format(var.name))
                 penalty_terms.append(penalty * abs_var)
-        second_stage += pulp.lpSum(penalty_terms)
-        second_stage.solve(get_lp_solver())
-        if second_stage.status == pulp.LpStatusOptimal:
+        second_stage.objective = pulp.lpSum(penalty_terms)
+        if solve_lp(second_stage) == LP_STATUS_OPTIMAL:
+            for var in variables:
+                var.varValue = copies[var.name].varValue
             is_ok, info = check_primal(lp_model, z_star)
             if is_ok:
                 return True

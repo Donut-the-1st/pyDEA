@@ -5,6 +5,7 @@ import pulp
 
 from pyDEA.core.models.input_output_model_bases import InputOrientedModel
 from pyDEA.core.models.input_output_model_bases import OutputOrientedModel
+from pyDEA.core.utils.lp_utils import get_constraint, set_constraint_coefficient
 
 
 class MultiplierInputOrientedModel(InputOrientedModel):
@@ -55,9 +56,12 @@ class MultiplierInputOrientedModel(InputOrientedModel):
                     to output categories.
                 lp_model (pulp.LpProblem): linear programming model.
         '''
+        objective = lp_model.objective
         for category in input_data.output_categories:
-            lp_model.objective[output_variables[category]] = input_data.coefficients[
+            objective[output_variables[category]] = input_data.coefficients[
                 dmu_code, category]
+        # LpProblem.objective returns a copy in PuLP 4
+        lp_model.objective = objective
 
     def get_equality_constraint(self, input_data, dmu_code, input_variables,
                                 output_variables):
@@ -95,9 +99,10 @@ class MultiplierInputOrientedModel(InputOrientedModel):
                     to output categories.
                 lp_model (pulp.LpProblem): linear programming model.
         '''
+        constraint = get_constraint(lp_model, 'equality_constraint')
         for category, var in input_variables.items():
-            lp_model.constraints['equality_constraint'].expr[var] = input_data.coefficients[
-                dmu_code, category]
+            set_constraint_coefficient(constraint, var, input_data.coefficients[
+                dmu_code, category])
 
 
 class MultiplierOutputOrientedModel(OutputOrientedModel):
@@ -148,9 +153,12 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
                     to output categories.
                 lp_model (pulp.LpProblem): linear programming model.
         '''
+        objective = lp_model.objective
         for category in input_data.input_categories:
-            lp_model.objective[input_variables[category]] = input_data.coefficients[
+            objective[input_variables[category]] = input_data.coefficients[
                 dmu_code, category]
+        # LpProblem.objective returns a copy in PuLP 4
+        lp_model.objective = objective
 
     def get_equality_constraint(self, input_data, dmu_code, input_variables,
                                 output_variables):
@@ -188,6 +196,7 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
                     to output categories.
                 lp_model (pulp.LpProblem): linear programming model.
         '''
+        constraint = get_constraint(lp_model, 'equality_constraint')
         for category, var in output_variables.items():
-            lp_model.constraints['equality_constraint'].expr[var] = input_data.coefficients[
-                dmu_code, category]
+            set_constraint_coefficient(constraint, var, input_data.coefficients[
+                dmu_code, category])

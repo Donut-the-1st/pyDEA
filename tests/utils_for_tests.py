@@ -1,6 +1,6 @@
 import math
 
-from pulp import LpStatusOptimal
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
 import pytest
 
 from pyDEA.core.data_processing.read_data import read_data
@@ -105,7 +105,7 @@ def check_efficiency_scores(dmus, expected_scores, model_solution,
 
 def check_optimal_solution_status_and_sizes(model_solution, data):
     for dmu_code in data.DMU_codes:
-        assert model_solution.lp_status[dmu_code] == LpStatusOptimal
+        assert model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL
         assert len(model_solution.input_duals[dmu_code]) == len(
             data.input_categories)
         assert len(model_solution.output_duals[dmu_code]) == len(
@@ -175,7 +175,7 @@ def check_multiplier_solution_consistent(
 
     for dmu in dmus:
         dmu_code = data._DMU_user_name_to_code[dmu]
-        assert model_solution.lp_status[dmu_code] == LpStatusOptimal
+        assert model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL
         input_weights = {category: model_solution.get_input_dual(
             dmu_code, category) for category in data.input_categories}
         output_weights = {category: model_solution.get_output_dual(
@@ -305,7 +305,7 @@ def _helper_function_for_checking_limits(category, model_solution,
                                          process_bound):
     if category in categories:
         for dmu_code in model_solution._input_data.DMU_codes:
-            if model_solution.lp_status[dmu_code] == LpStatusOptimal:
+            if model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                 dual_value = get_dual_func(dmu_code, category)
                 coeff = model_solution._input_data.coefficients[
                     dmu_code, category]
@@ -371,7 +371,7 @@ def check_if_category_is_within_price_ratio_constraints(model_solution, bounds):
     for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in bounds.items():
         if lower_bound:
             for dmu_code in model_solution._input_data.DMU_codes:
-                if model_solution.lp_status[dmu_code] == LpStatusOptimal:
+                if model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     dual_value = _get_proper_dual(
                         category_in_nom, model_solution, dmu_code)
                     dual_value_denom = _get_proper_dual(
@@ -380,7 +380,7 @@ def check_if_category_is_within_price_ratio_constraints(model_solution, bounds):
 
         if upper_bound:
             for dmu_code in model_solution._input_data.DMU_codes:
-                if model_solution.lp_status[dmu_code] == LpStatusOptimal:
+                if model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     dual_value = _get_proper_dual(
                         category_in_nom, model_solution, dmu_code)
                     dual_value_denom = _get_proper_dual(

@@ -20,6 +20,7 @@ from pyDEA.core.models.multiplier_solution_check import check_primal
 from pyDEA.core.models.super_efficiency_model import SupperEfficiencyModel
 import pyDEA.core.models.multiplier_model_base as multiplier_model_base
 from pyDEA.core.utils import dea_utils
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, get_constraint
 
 from tests.test_CRS_env_input_oriented_model import data
 import tests.utils_for_tests as utils_for_tests
@@ -50,8 +51,7 @@ def _solve_for_dmu(model, data, dmu):
     '''
     model._create_lp()
     model._update_lp(data._DMU_user_name_to_code[dmu])
-    model.lp_model.solve(dea_utils.get_lp_solver())
-    assert model.lp_model.status == pulp.LpStatusOptimal
+    assert dea_utils.solve_lp(model.lp_model) == LP_STATUS_OPTIMAL
     return model.lp_model
 
 
@@ -169,7 +169,7 @@ def test_certified_dual_bound(data):
     dmu_code = data._DMU_user_name_to_code['E']
     name = [name for name, dmu in model._dmu_constraint_names.items()
             if dmu == dmu_code][0]
-    constraint = lp_model.constraints[name]
+    constraint = get_constraint(lp_model, name)
     assert constraint.pi < 0
     constraint.pi = -constraint.pi
     z_star, scale, is_ok = certified_dual_bound(lp_model)

@@ -3,7 +3,9 @@
 import pulp
 
 from pyDEA.core.models.model_base import ModelBase
-from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE, get_lp_status
+from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
+                                      in_name_order)
 
 
 class EnvelopmentModelBase(ModelBase):
@@ -56,23 +58,23 @@ class EnvelopmentModelBase(ModelBase):
 
         orientation = self._concrete_model.get_orientation()
         obj_type = self._concrete_model.get_objective_type()
-        self.lp_model = pulp.LpProblem('Envelopment model: {0}-'
+        self.lp_model = pulp.LpProblem('Envelopment_model_{0}_'
                                        'oriented'.format(orientation),
                                        obj_type)
         ub_obj = self._concrete_model.get_upper_bound_for_objective_variable()
-        obj_variable = pulp.LpVariable('Variable in objective function',
-                                       self._concrete_model.
-                                       get_lower_bound_for_objective_variable(),
-                                       ub_obj,
-                                       pulp.LpContinuous)
+        obj_variable = self.lp_model.add_variable(
+            'Variable_in_objective_function',
+            self._concrete_model.get_lower_bound_for_objective_variable(),
+            ub_obj, pulp.LpContinuous)
         self._variables['obj_var'] = obj_variable
 
         self.lp_model += (obj_variable,
-                          'Efficiency score or inverse of efficiency score')
+                          'Efficiency_score_or_inverse_of_efficiency_score')
 
-        lambda_variables = pulp.LpVariable.dicts('lambda',
-                                                 self.input_data.DMU_codes,
-                                                 0, None, pulp.LpContinuous)
+        # created in name order, see in_name_order
+        lambda_variables = self.lp_model.add_variable_dicts(
+            'lambda', in_name_order(self.input_data.DMU_codes), 0, None,
+            pulp.LpContinuous)
         self._variables.update(lambda_variables)
         self._add_constraints_for_outputs(lambda_variables, dmu_code,
                                           obj_variable)
@@ -90,7 +92,7 @@ class EnvelopmentModelBase(ModelBase):
             constraint_name = self._constraints[output_category]
             current_output = self.input_data.coefficients[(dmu_code,
                                                           output_category)]
-            constraint = self.lp_model.constraints[constraint_name]
+            constraint = get_constraint(self.lp_model, constraint_name)
             self._concrete_model.update_output_category_coefficient(
                 current_output, constraint, self._variables['obj_var'],
                 output_category)
@@ -98,7 +100,7 @@ class EnvelopmentModelBase(ModelBase):
             current_input = self.input_data.coefficients[(dmu_code,
                                                          input_category)]
             constraint_name = self._constraints[input_category]
-            constraint = self.lp_model.constraints[constraint_name]
+            constraint = get_constraint(self.lp_model, constraint_name)
             self._concrete_model.update_input_category_coefficient(
                 current_input, constraint, self._variables['obj_var'],
                 input_category)
@@ -110,7 +112,7 @@ class EnvelopmentModelBase(ModelBase):
             Args:
                 variables (dict of str to pulp.LpVariable): a dictionary
                     that maps DMU codes to pulp.LpVariable, created with
-                    pulp.LpVariable.dicts.
+                    LpProblem.add_variable_dicts.
                 dmu_code (str): DMU code for which LP is being created.
                 obj_variable (pulp.LpVariable): LP variable that is optimised
                     (either efficiency score or inverse of efficiency score).
@@ -138,7 +140,7 @@ class EnvelopmentModelBase(ModelBase):
             Args:
                 variables (dict of {str: pulp.LpVariable}): a dictionary that
                     maps DMU codes to pulp.LpVariable, created with
-                    pulp.LpVariable.dicts.
+                    LpProblem.add_variable_dicts.
                 dmu_code (str): DMU code for which LP is being created.
                 obj_variable (pulp.LpVariable): LP variable that is optimised
                     (either efficiency score or inverse of efficiency score).
@@ -169,9 +171,10 @@ class EnvelopmentModelBase(ModelBase):
                     will be written.
         '''
         model_solution.orientation = self._concrete_model.get_orientation()
-        model_solution.add_lp_status(dmu_code, self.lp_model.status)
+        lp_status = get_lp_status(self.lp_model)
+        model_solution.add_lp_status(dmu_code, lp_status)
 
-        if self.lp_model.status == pulp.LpStatusOptimal:
+        if lp_status == LP_STATUS_OPTIMAL:
             lambda_variables = dict()
             for dmu in self.input_data.DMU_codes:
                 var = self._variables.get(dmu, None)
@@ -204,5 +207,5 @@ class EnvelopmentModelBase(ModelBase):
         for category in categories:
             constraint_name = self._constraints[category]
             dual = self._concrete_model.process_dual_value(
-                self.lp_model.constraints[constraint_name].pi)
+                get_constraint(self.lp_model, constraint_name).pi)
             func(dmu_code, category, dual)
