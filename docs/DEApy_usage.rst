@@ -246,7 +246,11 @@ There are four different categories to configure *pyDEA*:
    -  *Two phase*: A second phase model is run to maximise slacks. Note
       that this is only possible when the envelopment form is chosen.
 
-   -  *Super efficiency*: Super efficiency model.
+   -  *Super efficiency*: Super efficiency model. If *Return to scale*
+      is *Both*, the returns-to-scale classification in the *Peers*
+      sheet still refers to the standard CRS and VRS models: *pyDEA*
+      solves these models in addition, because the super efficiency
+      model excludes the evaluated DMU from its own reference set.
 
    -  *Peel the onion*: A tiered DEA model is run to layer and
       rank-order DMUs into a series of nested efficient-frontier layers.

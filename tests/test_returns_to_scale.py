@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from openpyxl import load_workbook
 
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
@@ -8,11 +9,13 @@ from pyDEA.core.data_processing.read_data import (
     convert_to_dictionary,
     read_data,
 )
+from pyDEA.core.data_processing.write_data import create_sheet_peers
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files
 from pyDEA.core.utils.dea_utils import create_params_str
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
 from pyDEA.core.utils.model_builder import build_models
 from pyDEA.core.utils.run_routine import (
+    RunMethodTerminal,
     derive_returns_to_scale_classification,
 )
 
@@ -131,3 +134,97 @@ def test_derive_returns_to_scale_classification_with_zero_data(
             for dmu_code, value in solution.return_to_scale.items()}
         assert classification == expected[orientation]
 
+
+
+def _write_params(data_file, dea_form, super_efficiency):
+    params = Parameters()
+    params.update_parameter('DATA_FILE', data_file)
+    params.update_parameter('INPUT_CATEGORIES', 'Doctors; Nurses')
+    params.update_parameter('OUTPUT_CATEGORIES', 'Outpatients; Inpatients')
+    params.update_parameter('DEA_FORM', dea_form)
+    params.update_parameter('RETURN_TO_SCALE', 'both')
+    params.update_parameter('ORIENTATION', 'both')
+    params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0')
+    params.update_parameter('USE_SUPER_EFFICIENCY', super_efficiency)
+    return params
+
+
+def _read_classifications(output_file):
+    ''' Returns a dictionary that maps the description of each model
+        written to the Peers sheet to a dictionary that maps DMU name to
+        its classification.
+    '''
+    workbook = load_workbook(output_file, data_only=True)
+    try:
+        rows = list(workbook['Peers'].values)
+    finally:
+        workbook.close()
+    blocks = {}
+    current = None
+    for count, row in enumerate(rows):
+        if row[0] == 'DMU':
+            continue
+        next_row = rows[count + 1] if count + 1 < len(rows) else None
+        if next_row is not None and next_row[0] == 'DMU':
+            current = blocks.setdefault(row[0], {})
+        elif row[0] is not None and len(row) > 4 and row[4] is not None:
+            current[row[0]] = row[4]
+    return blocks
+
+
+def _run_terminal(params, output_dir):
+    output_dir.mkdir()
+    RunMethodTerminal(params, '', 'xlsx', str(output_dir)).run(params)
+    output_files = list(output_dir.glob('*.xlsx'))
+    assert len(output_files) == 1, 'no output file was written'
+    return _read_classifications(output_files[0])
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_returns_to_scale_with_super_efficiency_uses_standard_models(
+        dea_form, tmp_path, remove_pickled_files):
+    # With super efficiency the DMU is removed from its own reference set,
+    # so returns to scale must come from the standard models. H14 (input
+    # orientation) and H1 (output orientation) have infeasible VRS super
+    # efficiency LPs; writing the output used to raise KeyError.
+    data_file = 'tests/dataFromDEAbook_page181.xlsx'
+    standard = _run_terminal(_write_params(data_file, dea_form, ''),
+                             tmp_path / 'standard')
+    super_eff = _run_terminal(_write_params(data_file, dea_form, 'yes'),
+                              tmp_path / 'super')
+
+    assert set(super_eff) == set(standard)
+    assert len(super_eff) == 4
+    for model_str, labels in super_eff.items():
+        assert labels, model_str
+        assert 'n/a' not in labels.values()
+        for dmu_name, label in labels.items():
+            assert label == standard[model_str][dmu_name], (model_str,
+                                                            dmu_name)
+        for dmu_name in ('H2', 'H3', 'H6', 'H8', 'H10'):
+            assert labels[dmu_name] == 'CRS', (model_str, dmu_name)
+
+
+class _FakeSheet:
+    def __init__(self):
+        self.cells = {}
+        self.name = ''
+
+    def write(self, row, col, value):
+        self.cells[row, col] = value
+
+
+def test_peers_sheet_writes_placeholder_for_missing_classification():
+    names = {'a': 'A', 'b': 'B'}
+    solution = SimpleNamespace(
+        _input_data=SimpleNamespace(
+            DMU_codes_in_added_order=['a', 'b'],
+            get_dmu_user_name=names.get),
+        lp_status={'a': LP_STATUS_OPTIMAL, 'b': LP_STATUS_OPTIMAL},
+        get_lambda_variables=lambda dmu_code: {dmu_code: 1},
+        return_to_scale={'a': 'IRS'})
+    sheet = _FakeSheet()
+    create_sheet_peers(sheet, solution, 0, 'input orientation, CRS')
+    assert sheet.cells[1, 4] == 'Classification'
+    assert sheet.cells[2, 4] == 'IRS'
+    assert sheet.cells[4, 4] == 'n/a'

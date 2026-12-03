@@ -17,6 +17,10 @@ from pyDEA.core.data_processing.targets_and_slacks import calculate_radial_reduc
 from pyDEA.core.data_processing.targets_and_slacks import calculate_non_radial_reduction
 from pyDEA.core.utils.progress_recorders import NullProgress
 
+# written in the Classification column of the peers sheet for DMUs that
+# have no returns-to-scale classification
+RTS_NOT_AVAILABLE = 'n/a'
+
 
 class SheetWithParameters(object):
     ''' Writes parameters to a given output.
@@ -641,8 +645,12 @@ def create_sheet_peers(work_sheet, solution, start_row_index, params_str):
                     work_sheet.write(row_index, 2, dmu_name)
                     work_sheet.write(row_index, 3, lambda_value)
                     if write_classification and once:
+                        # a DMU can be optimal here but have no
+                        # classification, e.g. if its LP in the other
+                        # (CRS or VRS) model was not solved
                         work_sheet.write(
-                            row_index, 4, solution.return_to_scale[dmu_code]
+                            row_index, 4, solution.return_to_scale.get(
+                                dmu_code, RTS_NOT_AVAILABLE)
                             #_calculate_frontier_classification(sum_of_lambda_values)
                                 )
 

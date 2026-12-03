@@ -12,6 +12,7 @@ from pyDEA.core.data_processing.read_data import construct_input_data_instance, 
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
 from pyDEA.core.utils.dea_utils import get_logger, ZERO_TOLERANCE
+from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
 import pyDEA.core.utils.model_builder as model_builder
@@ -52,8 +53,14 @@ class RunMethodBase(object):
 
                     models, all_params = model_builder.build_models(params,
                                                                     model_input)
+                    rts_models = []
+                    rts_param_strs = []
+                    if needs_standard_models_for_rts(params):
+                        rts_models, rts_param_strs = (
+                            build_standard_models_for_rts(params, model_input))
 
-                    self.init_before_run(len(models), coefficients)
+                    self.init_before_run(len(models) + len(rts_models),
+                                         coefficients)
 
                     solutions = []
 
@@ -84,11 +91,23 @@ class RunMethodBase(object):
                         except AttributeError:
                             pass
 
+                    if rts_models:
+                        # standard models, solved only for returns-to-scale
+                        # classification; their solutions are not written
+                        rts_solutions = [self.decorate_model(rts_model).run()
+                                         for rts_model in rts_models]
+                        assign_returns_to_scale(
+                            classify_returns_to_scale(rts_param_strs,
+                                                      rts_solutions),
+                            param_strs, solutions)
+                    elif (params.get_parameter_value('RETURN_TO_SCALE') ==
+                            'both'):
+                        derive_returns_to_scale_classification(param_strs,
+                                                               solutions)
+
                     end_time = datetime.datetime.now()
                     diff = end_time - start_time
                     total_seconds = diff.total_seconds()
-                    if params.get_parameter_value('RETURN_TO_SCALE') == 'both':
-                        derive_returns_to_scale_classification(param_strs, solutions)
                     self.post_process_solutions(solutions, params, param_strs,
                                                 all_ranks, run_date,
                                                 total_seconds)
@@ -369,11 +388,94 @@ class RunMethodGUI(RunMethodBase):
                                                          categorical)
                                                          
 
+RTS_ORIENTATIONS = ('input orientation', 'output orientation')
+
+
+def needs_standard_models_for_rts(params):
+    ''' Returns True if returns-to-scale classification must be computed
+        from separately solved standard models. This is the case when
+        RETURN_TO_SCALE is both and super efficiency is used: in a super
+        efficiency LP the evaluated DMU is removed from its own reference
+        set, so its scores and lambda variables describe a different
+        frontier and must not be used for classification.
+
+        Args:
+            params (Parameters): parameters.
+
+        Returns:
+            bool: True if standard models must be solved for
+                classification.
+    '''
+    return (params.get_parameter_value('RETURN_TO_SCALE') == 'both' and
+            bool(params.get_parameter_value('USE_SUPER_EFFICIENCY')))
+
+
+def build_standard_models_for_rts(params, model_input):
+    ''' Creates the standard (not super efficiency) CRS and VRS models
+        that are used only for returns-to-scale classification. All other
+        parameters, such as orientation, weight restrictions and
+        categorical category, are kept. Maximisation of slacks is switched
+        off, because classification uses the first phase solution only.
+
+        Args:
+            params (Parameters): parameters.
+            model_input (InputData): data instance.
+
+        Returns:
+            tuple of list of ModelBase, list of str: models and strings
+                that describe each model.
+    '''
+    rts_params = Parameters()
+    rts_params.copy_all_params(params)
+    rts_params.update_parameter('USE_SUPER_EFFICIENCY', '')
+    rts_params.update_parameter('MAXIMIZE_SLACKS', '')
+    models, all_params = model_builder.build_models(rts_params, model_input)
+    return models, [create_params_str(model_params)
+                    for model_params in all_params]
+
+
 def derive_returns_to_scale_classification(param_strs, solutions):
-    ''' Add a dictionary that describes the DMUs' returns-to-scale classification
-        to the solution object. Note that for a given orientation (intput or
-        ouput), the returns-to-scale of a DMU is the same for both the CRS 
-        and the VRS models. See the following algorithm for more detail: 
+    ''' Classifies returns to scale of the DMUs from the given CRS and
+        VRS solutions and stores the classification in these solutions
+        (see classify_returns_to_scale and assign_returns_to_scale).
+
+        Args:
+            param_strs (list of str): list of strings that describe
+                    each model.
+            solutions (list of Solution): list of obtained solutions.
+    '''
+    assign_returns_to_scale(classify_returns_to_scale(param_strs, solutions),
+                            param_strs, solutions)
+
+
+def assign_returns_to_scale(classification, param_strs, solutions):
+    ''' Stores returns-to-scale classification in the CRS and VRS
+        solutions of the corresponding orientation. Solutions of the
+        second phase of maximisation of slacks get no classification.
+
+        Args:
+            classification (dict of str to dict of str to str): dictionary
+                that maps orientation ("input orientation" or "output
+                orientation") to a dictionary that maps DMU code to its
+                classification, as returned by classify_returns_to_scale.
+            param_strs (list of str): list of strings that describe
+                    each model.
+            solutions (list of Solution): list of solutions.
+    '''
+    for orientation, rts_classification in classification.items():
+        for count, param_str in enumerate(param_strs):
+            if param_str in (orientation + ', CRS', orientation + ', VRS'):
+                solutions[count].return_to_scale = rts_classification
+
+
+def classify_returns_to_scale(param_strs, solutions):
+    ''' Returns the DMUs' returns-to-scale classification. Note that for
+        a given orientation (input or output), the returns-to-scale of a
+        DMU is the same for both the CRS and the VRS models. The given
+        solutions must come from standard models: the classification
+        refers to the frontier formed by all DMUs, so solutions of super
+        efficiency models must not be used. See the following algorithm
+        for more detail:
 
         For a DMUo
             If CRSeff of DMUo  = VRSeff of DMUo (within numerical tolerance),
@@ -384,17 +486,19 @@ def derive_returns_to_scale_classification(param_strs, solutions):
         Args:
             param_strs (list of str): list of strings that describe
                     each model.
-            solutions (list of Solution): list of obtained solutions.            
+            solutions (list of Solution): list of obtained solutions.
 
         DMUs without an efficiency score in the CRS or the VRS solution
         (e.g. LP not solved because of zero data) get no classification.
 
         Returns:
-            RTS_classification (dict of dmu_code (str) to classification (str)): indicate frontier 
-                for the DMUs.
+            dict of str to dict of str to str: dictionary that maps
+                orientation to a dictionary that maps DMU code to its
+                classification. Orientations without both a CRS and a VRS
+                solution are left out.
     '''
-
-    for orientation in ["input orientation", "output orientation"]:
+    classification = dict()
+    for orientation in RTS_ORIENTATIONS:
         solution_crs = None
         solution_vrs = None
         RTS_classification = dict()
@@ -402,17 +506,13 @@ def derive_returns_to_scale_classification(param_strs, solutions):
         for count, param_str in enumerate(param_strs):
             if param_str == orientation + ", CRS":
                 solution_crs = solutions[count]
-                solution_crs_count = count
             elif param_str == orientation + ", VRS":
                 solution_vrs = solutions[count]
-                solution_vrs_count = count
-            else:
-                pass
         if solution_crs is None or solution_vrs is None:
             # if we cannot find both the crs and vrs model, then continue to
             # the next iteration
             continue
-            
+
         ordered_dmu_codes = solution_crs._input_data.DMU_codes_in_added_order
         for dmu_code in ordered_dmu_codes:
             # check dmu_code exist in both solutions        
@@ -437,8 +537,7 @@ def derive_returns_to_scale_classification(param_strs, solutions):
                     RTS_classification[dmu_code] = 'IRS'
                 else:
                     RTS_classification[dmu_code] = 'DRS'
-            
-        solutions[solution_crs_count].return_to_scale = RTS_classification
-        solutions[solution_vrs_count].return_to_scale = RTS_classification
-        
-    return
+
+        classification[orientation] = RTS_classification
+
+    return classification
