@@ -126,17 +126,13 @@ def test_multiplier_super_efficiency_scores_match_envelopment():
         assert set(multi_scores) == set(env_scores), model_str
         for dmu_name, env_score in env_scores.items():
             # scores of inefficient DMUs are not affected by super
-            # efficiency (and differ between the forms for some DMUs)
+            # efficiency; all scores are compared in
+            # test_multiplier_envelopment_agreement.py
             if env_score < 1:
                 continue
             assert multi_scores[dmu_name] > 1, (model_str, dmu_name)
-            # the output oriented multiplier model returns inaccurate
-            # scores for some DMUs of this data set (also without super
-            # efficiency), so exact agreement is checked for input
-            # orientation only
-            if model_str.startswith('input orientation'):
-                assert multi_scores[dmu_name] == pytest.approx(
-                    env_score, abs=1e-5), (model_str, dmu_name)
+            assert multi_scores[dmu_name] == pytest.approx(
+                env_score, abs=1e-5), (model_str, dmu_name)
     assert 'H14' not in envelopment['input orientation, VRS']
     assert 'H1' not in envelopment['output orientation, VRS']
     assert envelopment['input orientation, VRS']['H10'] == pytest.approx(

@@ -132,6 +132,21 @@ def test_get_lp_solver_returns_same_solver():
     assert dea_utils.get_lp_solver() is dea_utils.get_lp_solver()
 
 
+def test_get_lp_solver_with_options():
+    options = ('primalTolerance 1e-10',)
+    solver = dea_utils.get_lp_solver(options)
+    assert solver is dea_utils.get_lp_solver(list(options))
+    assert solver is not dea_utils.get_lp_solver()
+    assert solver.options == list(options)
+    assert not dea_utils.get_lp_solver().options
+    assert solver.msg is False
+    lp_model, x, y = _small_lp(pulp.LpMaximize)
+    assert dea_utils.solve_lp(lp_model, options) == LP_STATUS_OPTIMAL
+    assert pulp.value(lp_model.objective) == pytest.approx(10)
+    for name in ('c1', 'c2'):
+        assert get_constraint(lp_model, name).pi == pytest.approx(1)
+
+
 def test_constraint_and_objective_helpers():
     lp_model, x, y = _small_lp(pulp.LpMaximize)
     constraint = get_constraint(lp_model, 'c1')

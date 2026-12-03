@@ -17,6 +17,8 @@ from pyDEA.core.models.multiplier_model_decorators import (
     MultiplierModelVRSDecorator, MultiplierModelWithDisposableCategories)
 from pyDEA.core.models.multiplier_solution_check import certified_dual_bound
 from pyDEA.core.models.multiplier_solution_check import check_primal
+from pyDEA.core.models.multiplier_solution_check import (
+    STRICT_SOLVER_OPTIONS)
 from pyDEA.core.models.super_efficiency_model import SupperEfficiencyModel
 import pyDEA.core.models.multiplier_model_base as multiplier_model_base
 from pyDEA.core.utils import dea_utils
@@ -246,12 +248,15 @@ def test_super_efficiency_does_not_report_warnings(data, vrs):
 
 
 def test_all_solves_use_get_lp_solver(data, monkeypatch):
-    solver = dea_utils.get_lp_solver()
+    # inconsistent solutions are solved again with stricter CBC options,
+    # also with a solver returned by get_lp_solver
+    solvers = [dea_utils.get_lp_solver()] + [
+        dea_utils.get_lp_solver(options) for options in STRICT_SOLVER_OPTIONS]
     original_solve = pulp.LpProblem.solve
     solved_problems = []
 
     def checked_solve(self, solver_arg=None, **kwargs):
-        assert solver_arg is solver
+        assert any(solver_arg is solver for solver in solvers)
         solved_problems.append(self.name)
         return original_solve(self, solver_arg, **kwargs)
 

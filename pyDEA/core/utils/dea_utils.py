@@ -199,13 +199,23 @@ def _cbc_path():
 _lp_solver = None
 
 
-def get_lp_solver():
+# solvers with additional CBC options, see get_lp_solver
+_lp_solvers_with_options = dict()
+
+
+def get_lp_solver(options=()):
     ''' Returns the solver used for all DEA linear programs: CBC (see
         _cbc_path), with its output switched off.
 
         On Windows, the first call also makes PuLP start cbc.exe without a
         console window (see _hide_cbc_console). If PuLP's internals ever
         change so that this cannot be done, only msg=False is applied.
+
+        Args:
+            options (tuple of str, optional): additional CBC command line
+                options without the leading dash, such as
+                'primalTolerance 1e-10'. The same instance is returned for
+                the same options.
 
         Returns:
             pulp.LpSolver: solver instance to pass to LpProblem.solve().
@@ -214,30 +224,40 @@ def get_lp_solver():
             RuntimeError: if the CBC solver is not available.
     '''
     global _lp_solver
-    if _lp_solver is None:
-        _hide_cbc_console()
-        path = _cbc_path()
-        solver = _DEASolver(msg=False, path=path) if path else None
-        if solver is None or not solver.available():
-            raise RuntimeError('The CBC solver was not found or cannot be '
-                               'executed. Install PuLP with CBC: '
-                               'pip install "pulp[cbc]".')
+    options = tuple(options)
+    if not options and _lp_solver is not None:
+        return _lp_solver
+    if options in _lp_solvers_with_options:
+        return _lp_solvers_with_options[options]
+    _hide_cbc_console()
+    path = _cbc_path()
+    solver = (_DEASolver(msg=False, path=path, options=list(options))
+              if path else None)
+    if solver is None or not solver.available():
+        raise RuntimeError('The CBC solver was not found or cannot be '
+                           'executed. Install PuLP with CBC: '
+                           'pip install "pulp[cbc]".')
+    if options:
+        _lp_solvers_with_options[options] = solver
+    else:
         _lp_solver = solver
-    return _lp_solver
+    return solver
 
 
-def solve_lp(lp_model):
+def solve_lp(lp_model, options=()):
     ''' Solves a given LP with the solver returned by get_lp_solver().
         The status is also stored in the LP (see get_lp_status), because
         model decorators share the LP, but not their attributes.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
+            options (tuple of str, optional): additional CBC options, see
+                get_lp_solver.
 
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
-    result = lp_model.solve(get_lp_solver())
+    result = lp_model.solve(get_lp_solver(options))
     # PuLP 3 returns the status code, PuLP 4 a statistics object
     status = int(getattr(result, 'status', result))
     lp_model.pydea_lp_status = status

@@ -9,9 +9,10 @@ from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.models.multiplier_solution_check import certified_dual_bound
 from pyDEA.core.models.multiplier_solution_check import check_primal
 from pyDEA.core.models.multiplier_solution_check import (
-    select_bounded_solution)
+    STRICT_SOLVER_OPTIONS, is_solution_consistent, restore_solution,
+    save_solution, select_bounded_solution)
 from pyDEA.core.utils.dea_utils import is_efficient, ZERO_TOLERANCE
-from pyDEA.core.utils.dea_utils import get_lp_status
+from pyDEA.core.utils.dea_utils import get_lp_status, solve_lp
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
                                       in_name_order)
 
@@ -130,6 +131,8 @@ class MultiplierModelBase(ModelBase):
                     will be written.
         '''
         model_solution.orientation = self._concrete_model.get_orientation()
+        if get_lp_status(self.lp_model) == LP_STATUS_OPTIMAL:
+            self._resolve_if_inaccurate(dmu_code)
         lp_status = get_lp_status(self.lp_model)
         model_solution.add_lp_status(dmu_code, lp_status)
         if lp_status == LP_STATUS_OPTIMAL:
@@ -168,6 +171,40 @@ class MultiplierModelBase(ModelBase):
                 eff_score = self._get_raw_efficiency_score(obj_value)
             model_solution.add_efficiency_score(dmu_code, eff_score)
             model_solution.add_lambda_variables(dmu_code, lambda_variables)
+
+    def _resolve_if_inaccurate(self, dmu_code):
+        ''' Solves the LP of the current DMU again with stricter solver
+            settings if the solution returned by the solver fails the checks
+            of multiplier_solution_check (see is_solution_consistent).
+
+            CBC checks feasibility on its internally scaled problem. With
+            data of very different magnitudes (e.g. outputs of order 1e5 and
+            weights of order 1e-6) it may then return a point that violates
+            constraints of the original problem by a few percent, together
+            with a dual solution that is not optimal either, and report both
+            as optimal. The efficiency score computed from either of them is
+            wrong, see STRICT_SOLVER_OPTIONS.
+
+            If no stricter setting yields a consistent solution, the
+            original solution is restored and handled by
+            _ensure_valid_weights.
+
+            Args:
+                dmu_code (str): DMU code for which the LP was solved.
+        '''
+        if is_solution_consistent(self.lp_model):
+            return
+        original_solution = save_solution(self.lp_model)
+        for options in STRICT_SOLVER_OPTIONS:
+            if (solve_lp(self.lp_model, options) == LP_STATUS_OPTIMAL and
+                    is_solution_consistent(self.lp_model)):
+                logger.info(
+                    'Multiplier model, DMU %s: the solution returned by the '
+                    'solver was inconsistent; the LP was solved again with '
+                    'the solver options %s.', self._get_dmu_name(dmu_code),
+                    ', '.join(options))
+                return
+        restore_solution(self.lp_model, original_solution)
 
     def _ensure_valid_weights(self, dmu_code, model_solution):
         ''' Checks the weights returned by the solver for the current DMU

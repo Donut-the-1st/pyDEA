@@ -18,6 +18,13 @@
     Every point of the optimal face is a valid set of DEA multipliers, so
     this selection does not change efficiency scores; the choice of the
     particular optimal point is arbitrary.
+
+    A second problem has the same symptoms: with badly scaled data, CBC may
+    return a slightly infeasible point and a non-optimal dual solution as
+    optimal (see STRICT_SOLVER_OPTIONS). Then the objective value itself is
+    wrong. Before the selection above, such LPs are solved again with
+    stricter solver options (MultiplierModelBase._resolve_if_inaccurate),
+    using is_solution_consistent, save_solution and restore_solution.
 '''
 import pulp
 
@@ -35,6 +42,14 @@ MAX_CANCELLATION_RATIO = 1e6
 DUAL_SIGN_TOLERANCE = 1e-6
 # relative tolerances of the objective bound in the second stage
 SECOND_STAGE_TOLERANCES = (1e-9, 1e-7, 1e-5)
+# CBC options tried, in this order, when a solution fails the checks below.
+# CBC checks primal feasibility on its internally scaled problem with an
+# absolute tolerance of 1e-7. When the rows are scaled down by a factor of
+# about 1e5 (data of order 1e5), the original constraints may be violated by
+# about 1e-2, and CBC reports this point and a non-optimal dual solution as
+# optimal; see MultiplierModelBase._resolve_if_inaccurate.
+STRICT_SOLVER_OPTIONS = (('primalTolerance 1e-10',),
+                         ('scaling off',))
 
 
 def _sense_sign(lp_model):
@@ -164,15 +179,26 @@ def check_primal(lp_model, z_star=None):
         worst_cancellation = max(worst_cancellation, abs_terms / max(
             1.0, abs(activity), abs(rhs)))
 
+    # a bound violation changes every row that contains the variable by the
+    # violation times the coefficient, so it is scaled by the largest
+    # coefficient of the variable (e.g. a weight of -4e-7 of an input of
+    # order 300 changes the normalisation constraint by about 1e-4)
+    column_scales = dict()
+    for expression in [lp_objective] + constraints:
+        for var, coeff in expression.items():
+            column_scales[var] = max(column_scales.get(var, 1.0), abs(coeff))
     for var in variables:
         low_bound = finite_bound(var.lowBound)
         up_bound = finite_bound(var.upBound)
+        column_scale = column_scales.get(var, 1.0)
         if low_bound is not None and var.varValue < low_bound:
-            worst_violation = max(worst_violation, (low_bound -
-                                  var.varValue) / max(1.0, abs(low_bound)))
+            worst_violation = max(worst_violation, (
+                low_bound - var.varValue) * column_scale /
+                max(1.0, abs(low_bound)))
         if up_bound is not None and var.varValue > up_bound:
-            worst_violation = max(worst_violation, (var.varValue -
-                                  up_bound) / max(1.0, abs(up_bound)))
+            worst_violation = max(worst_violation, (
+                var.varValue - up_bound) * column_scale /
+                max(1.0, abs(up_bound)))
 
     objective = (sum(coeff * var.varValue
                      for var, coeff in lp_objective.items()) +
@@ -191,6 +217,73 @@ def check_primal(lp_model, z_star=None):
         info['gap'] = abs(objective - z_star) / max(1.0, abs(z_star))
         is_ok = is_ok and info['gap'] <= FEASIBILITY_TOLERANCE
     return is_ok, info
+
+
+def is_solution_consistent(lp_model):
+    ''' Checks a solved LP with certified_dual_bound and check_primal.
+
+        Args:
+            lp_model (pulp.LpProblem): solved linear program.
+
+        Returns:
+            bool: True if the dual solution is feasible and the variable
+                values are feasible, numerically reliable and give the
+                objective value of the dual solution.
+    '''
+    z_star, scale, dual_ok = certified_dual_bound(lp_model)
+    if not dual_ok:
+        return False
+    is_ok, info = check_primal(lp_model, z_star)
+    return is_ok
+
+
+def _all_variables(lp_model):
+    ''' Returns all variables of the objective and constraints of an LP.
+    '''
+    variables = set(lp_model.objective.keys())
+    for constraint in list_constraints(lp_model):
+        variables.update(constraint.keys())
+    return variables
+
+
+def save_solution(lp_model):
+    ''' Returns the solution of a solved LP (status, variable values, reduced
+        costs, dual values and slacks), so that it can be restored with
+        restore_solution after the LP is solved again.
+
+        Args:
+            lp_model (pulp.LpProblem): solved linear program.
+
+        Returns:
+            tuple: saved solution.
+    '''
+    variables = {var: (var.varValue, var.dj)
+                 for var in _all_variables(lp_model)}
+    constraints = {constraint: (constraint.pi, constraint.slack)
+                   for constraint in list_constraints(lp_model)}
+    statuses = {name: getattr(lp_model, name) for name in
+                ('status', 'sol_status', 'pydea_lp_status')
+                if hasattr(lp_model, name)}
+    return variables, constraints, statuses
+
+
+def restore_solution(lp_model, solution):
+    ''' Restores a solution saved with save_solution.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program.
+            solution (tuple): solution returned by save_solution for
+                lp_model.
+    '''
+    variables, constraints, statuses = solution
+    for var, (value, reduced_cost) in variables.items():
+        var.varValue = value
+        var.dj = reduced_cost
+    for constraint, (pi, slack) in constraints.items():
+        constraint.pi = pi
+        constraint.slack = slack
+    for name, value in statuses.items():
+        setattr(lp_model, name, value)
 
 
 def select_bounded_solution(lp_model, z_star, scale, variable_scales):
