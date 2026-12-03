@@ -386,6 +386,9 @@ def derive_returns_to_scale_classification(param_strs, solutions):
                     each model.
             solutions (list of Solution): list of obtained solutions.            
 
+        DMUs without an efficiency score in the CRS or the VRS solution
+        (e.g. LP not solved because of zero data) get no classification.
+
         Returns:
             RTS_classification (dict of dmu_code (str) to classification (str)): indicate frontier 
                 for the DMUs.
@@ -416,6 +419,12 @@ def derive_returns_to_scale_classification(param_strs, solutions):
             if solution_crs._input_data.DMU_code_to_user_name[dmu_code] != solution_vrs._input_data.DMU_code_to_user_name[dmu_code]:
                 raise Exception("Cannot find DMU" + solution_vrs._input_data.DMU_code_to_user_name[dmu_code] + "in the VRS model")
         
+            # A DMU whose LP was not solved (e.g. zero data) has no
+            # efficiency score, so it gets no classification.
+            if (dmu_code not in solution_crs.efficiency_scores or
+                    dmu_code not in solution_vrs.efficiency_scores):
+                continue
+
             if abs(solution_crs.efficiency_scores[dmu_code] -
                    solution_vrs.efficiency_scores[dmu_code]) <= ZERO_TOLERANCE:
                 RTS_classification[dmu_code] = 'CRS'
