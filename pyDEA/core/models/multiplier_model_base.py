@@ -160,8 +160,13 @@ class MultiplierModelBase(ModelBase):
             self._check_efficiency_consistency(
                 dmu_code, self._get_raw_efficiency_score(obj_value),
                 lambda_var, model_solution)
-            model_solution.add_efficiency_score(
-                dmu_code, self._get_efficiency_score(lambda_var, obj_value))
+            if dmu_code in self._dmu_constraint_names.values():
+                eff_score = self._get_efficiency_score(lambda_var, obj_value)
+            else:
+                # super efficiency: the DMU's own constraint is removed, so
+                # scores greater than 1 are valid and must not be set to 1
+                eff_score = self._get_raw_efficiency_score(obj_value)
+            model_solution.add_efficiency_score(dmu_code, eff_score)
             model_solution.add_lambda_variables(dmu_code, lambda_variables)
 
     def _ensure_valid_weights(self, dmu_code, model_solution):
