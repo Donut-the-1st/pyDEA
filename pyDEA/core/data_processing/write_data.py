@@ -76,6 +76,12 @@ class SheetWithParameters(object):
         return row_index
 
 
+SUPER_EFFICIENCY_TARGETS_NOTE = (
+    'Super efficiency: for a DMU with efficiency above 1, targets and '
+    'slacks refer to the frontier of the other DMUs. Non-zero slacks of '
+    'such a DMU do not mean that it is weakly efficient.')
+
+
 class SheetOnionRank(object):
     ''' Writes information about peel the onion solution to a given output.
 
@@ -151,12 +157,17 @@ class SheetWithCategoricalVar(object):
 
         Attributes:
             categorical (str): name of categorical category.
+            super_efficiency (bool): True if solutions come from a super
+                efficiency model.
 
         Args:
             categorical (str): name of categorical category.
+            super_efficiency (bool, optional): True if solutions come from
+                a super efficiency model. Defaults to False.
     '''
-    def __init__(self, categorical=None):
+    def __init__(self, categorical=None, super_efficiency=False):
         self.categorical = categorical
+        self.super_efficiency = super_efficiency
 
     def create_sheet_efficiency_scores(self, work_sheet, solution,
                                        start_row_index, params_str):
@@ -394,6 +405,9 @@ class SheetWithCategoricalVar(object):
         work_sheet.name = 'Targets'
 
         work_sheet.write(start_row_index, 0, params_str)
+        if self.super_efficiency:
+            start_row_index += 1
+            work_sheet.write(start_row_index, 0, SUPER_EFFICIENCY_TARGETS_NOTE)
         work_sheet.write(start_row_index + 1, 0, 'DMU')
         work_sheet.write(start_row_index + 1, 1, 'Category')
         work_sheet.write(start_row_index + 1, 2, 'Original')
@@ -530,7 +544,8 @@ class FileWriter(object):
                 list of func: list of functions.
         '''
         sheet_with_categorical_var = SheetWithCategoricalVar(
-            self.categorical)
+            self.categorical,
+            bool(self.params.get_parameter_value('USE_SUPER_EFFICIENCY')))
         worksheets = [
             sheet_with_categorical_var.create_sheet_efficiency_scores,
             create_sheet_peers, create_sheet_peer_count,

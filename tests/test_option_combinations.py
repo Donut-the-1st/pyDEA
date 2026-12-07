@@ -8,6 +8,8 @@ from openpyxl import load_workbook
 import pyDEA.core.utils.run_routine as run_routine
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files
+from pyDEA.core.data_processing.write_data import (
+    SUPER_EFFICIENCY_TARGETS_NOTE)
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 
@@ -115,3 +117,18 @@ def test_failed_peel_is_reported_for_any_model(monkeypatch, tmp_path,
     assert 'Peel the onion stopped early' in output
     assert 'Successfully solved' not in output
 
+
+@pytest.mark.parametrize('super_efficiency', ['', 'yes'])
+def test_targets_note_with_super_efficiency(super_efficiency, tmp_path):
+    # With super efficiency, targets of a DMU with efficiency above 1 lie on
+    # the frontier of the other DMUs; every Targets block says so.
+    sheets = _run(_params('CRS', 'input', 'yes', super_efficiency, peel=''),
+                  tmp_path / 'out')
+    rows = sheets['Targets']
+    headings = [rows[count - 2 if super_efficiency else count - 1][0]
+                for count, row in enumerate(rows) if row[0] == 'DMU']
+    assert headings == ['input orientation, CRS',
+                        'input orientation, CRS second phase']
+    notes = [row[0] for row in rows
+             if row[0] == SUPER_EFFICIENCY_TARGETS_NOTE]
+    assert len(notes) == (2 if super_efficiency else 0)
