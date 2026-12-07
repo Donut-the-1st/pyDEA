@@ -185,3 +185,52 @@ def test_peel_the_onion_creation(params, DEA_example_data):
     factory.add_input_and_output_categories(params, DEA_example_data)
     model = factory.create_model(params, DEA_example_data)
     peel_the_onion_method(model)
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('', factory.MODEL_TYPE_RADIAL), ('radial', factory.MODEL_TYPE_RADIAL),
+    ('SBM', factory.MODEL_TYPE_SBM)])
+def test_get_model_type(params, value, expected):
+    params.update_parameter('MODEL_TYPE', value)
+    assert factory.get_model_type(params) == expected
+
+
+def test_invalid_model_type(params, DEA_example_data):
+    params.update_parameter('MODEL_TYPE', 'slacks')
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError, match='MODEL_TYPE'):
+        factory.create_model(params, DEA_example_data)
+
+
+def test_non_orientation_needs_sbm(params, DEA_example_data):
+    params.update_parameter('ORIENTATION', 'non')
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError, match='only available with'):
+        factory.create_model(params, DEA_example_data)
+
+
+@pytest.mark.parametrize('name, value, message', [
+    ('DEA_FORM', 'multi', 'multiplier form'),
+    ('MAXIMIZE_SLACKS', 'yes', 'two phase'),
+    ('USE_SUPER_EFFICIENCY', 'yes', 'super efficiency'),
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 2', 'weight restrictions'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 >= 0.1', 'weight restrictions'),
+    ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 5', 'weight restrictions')])
+def test_sbm_blocked_options(params, DEA_example_data, name, value, message):
+    params.update_parameter('MODEL_TYPE', 'SBM')
+    params.update_parameter(name, value)
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError, match='SBM cannot be combined with') as \
+            excinfo:
+        factory.create_model(params, DEA_example_data)
+    assert message in str(excinfo.value)
+
+
+def test_sbm_blocked_options_named_together(params):
+    params.update_parameter('MODEL_TYPE', 'SBM')
+    params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+    params.update_parameter('USE_SUPER_EFFICIENCY', 'yes')
+    with pytest.raises(ValueError) as excinfo:
+        factory.check_sbm_options(params)
+    assert 'two phase' in str(excinfo.value)
+    assert 'super efficiency' in str(excinfo.value)

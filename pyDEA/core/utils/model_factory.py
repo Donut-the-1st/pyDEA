@@ -34,6 +34,68 @@ from pyDEA.core.models.categorical_dmus import ModelWithCategoricalDMUs
 import pyDEA.core.utils.dea_utils as dea_utils
 
 
+# values of parameter MODEL_TYPE; an empty value means radial
+MODEL_TYPE_RADIAL = 'radial'
+MODEL_TYPE_SBM = 'SBM'
+# value of parameter ORIENTATION for non-oriented models (SBM only)
+ORIENTATION_NON = 'non'
+
+
+def get_model_type(params):
+    ''' Returns the kind of efficiency measure given by parameter
+        MODEL_TYPE. Parameter files written before MODEL_TYPE existed
+        leave it empty, which means radial.
+
+        Args:
+            params (Parameters): model parameters.
+
+        Returns:
+            str: MODEL_TYPE_RADIAL or MODEL_TYPE_SBM.
+
+        Raises:
+            ValueError: if MODEL_TYPE has any other value.
+    '''
+    model_type = params.get_parameter_value('MODEL_TYPE').strip()
+    if model_type in ('', MODEL_TYPE_RADIAL):
+        return MODEL_TYPE_RADIAL
+    if model_type == MODEL_TYPE_SBM:
+        return MODEL_TYPE_SBM
+    raise ValueError('Invalid value of parameter <MODEL_TYPE>: <{0}>. '
+                     'Allowed values are {1} and {2}'.format(
+                         model_type, MODEL_TYPE_RADIAL, MODEL_TYPE_SBM))
+
+
+def check_sbm_options(params):
+    ''' Checks that SBM is not combined with an option it does not
+        support: the multiplier form, two phase, super efficiency and
+        weight restrictions.
+
+        Args:
+            params (Parameters): model parameters.
+
+        Raises:
+            ValueError: naming every unsupported option that is set.
+    '''
+    problems = []
+    if params.get_parameter_value('DEA_FORM') == 'multi':
+        problems.append('the multiplier form (SBM is solved in the '
+                        'envelopment form; its weights are reported '
+                        'from the duals)')
+    if params.get_parameter_value('MAXIMIZE_SLACKS'):
+        problems.append('two phase (SBM already maximises the slacks)')
+    if params.get_parameter_value('USE_SUPER_EFFICIENCY'):
+        problems.append('super efficiency')
+    for restriction in ('ABS_WEIGHT_RESTRICTIONS',
+                        'VIRTUAL_WEIGHT_RESTRICTIONS',
+                        'PRICE_RATIO_RESTRICTIONS'):
+        if params.get_set_of_parameters(restriction):
+            problems.append('weight restrictions')
+            break
+    if problems:
+        raise ValueError('SBM cannot be combined with ' +
+                         ', '.join(problems))
+
+
 def add_input_and_output_categories(params, model_input):
     ''' Adds input and output categories specified in parameters
         to a given InputData object.
@@ -474,11 +536,20 @@ def create_model(params, model_input):
 
             Raises:
                 ValueError: if DEA form parameter has invalid value.
-                    Allowed values are env and multi.
+                    Allowed values are env and multi. Also if MODEL_TYPE
+                    has an invalid value, if orientation non is used with
+                    a radial model, or if SBM is combined with an option
+                    it does not support (see check_sbm_options).
 
             Returns:
                 ModelBase: allocated DEA model.
         '''
+        if get_model_type(params) == MODEL_TYPE_SBM:
+            check_sbm_options(params)
+            raise ValueError('SBM models are not implemented yet')
+        if params.get_parameter_value('ORIENTATION') == ORIENTATION_NON:
+            raise ValueError('Orientation <non> (non-oriented) is only '
+                             'available with <MODEL_TYPE> SBM')
         dea_form = params.get_parameter_value('DEA_FORM')
         if dea_form == 'env':
             return EnvelopmentModelFactory.create_model(params, model_input)
@@ -486,3 +557,4 @@ def create_model(params, model_input):
             return MultiplierModelFactory.create_model(params, model_input)
         else:
             raise ValueError('Invalid value of parameter <DEA_FORM>')
+

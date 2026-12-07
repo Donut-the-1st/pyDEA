@@ -193,3 +193,21 @@ def test_change_category_name():
     assert 'r/  i1 <= 7' not in p.get_set_of_parameters(
         'PRICE_RATIO_RESTRICTIONS')
     assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'category'
+
+
+def test_model_type_round_trip_and_old_files():
+    # MODEL_TYPE is saved and read back like any other parameter
+    p = parameters.Parameters()
+    p.update_parameter('MODEL_TYPE', 'SBM')
+    filename = 'test_model_type.params'
+    parameters.write_parameters_to_file(p, filename)
+    assert parameters.parse_parameters_from_file(filename).params[
+        'MODEL_TYPE'] == 'SBM'
+    os.remove(filename)
+    # a file written before MODEL_TYPE existed leaves it empty (radial)
+    filename = 'test_without_model_type.params'
+    with open(filename, 'w') as file_with_params:
+        file_with_params.write('<DEA_FORM> {env}\n')
+    assert parameters.parse_parameters_from_file(filename).params[
+        'MODEL_TYPE'] == ''
+    os.remove(filename)
