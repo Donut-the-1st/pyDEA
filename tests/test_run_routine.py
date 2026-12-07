@@ -33,8 +33,9 @@ def test_run_gui(main_frame):
     utils_for_tests.check_optimal_solution_status_and_sizes(model_solution,
                                                             model_input)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.86998617, 1, 0.95561335,
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.8699861687413559, 1,
+                                                   0.9556133543683109,
                                                    0.85,
-                                                   1, 1, 0.84507042, 1,
-                                                   0.524, 0.89058524],
+                                                   1, 1, 60 / 71, 1,
+                                                   0.524, 0.8905852417302799],
                                             model_solution, model_input)

@@ -102,7 +102,7 @@ def test_efficiency_scores_of_issue_cases_are_unchanged(data):
     expected = {
         ('output', True, ()): [0.5, 1, 1, 1, 1],
         ('output', True, ('q',)): [0.5, 1, 1, 1, 1],
-        ('output', False, ('x1',)): [0.5, 1, 0.8333333458, 0.7142857143, 1],
+        ('output', False, ('x1',)): [0.5, 1, 5 / 6, 0.7142857143, 1],
     }
     for (orientation, vrs, free_categories), scores in expected.items():
         model = _build_model(data, orientation, vrs, free_categories)

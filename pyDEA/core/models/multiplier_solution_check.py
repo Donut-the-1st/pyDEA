@@ -48,8 +48,8 @@ SECOND_STAGE_TOLERANCES = (1e-9, 1e-7, 1e-5)
 # about 1e5 (data of order 1e5), the original constraints may be violated by
 # about 1e-2, and CBC reports this point and a non-optimal dual solution as
 # optimal; see MultiplierModelBase._resolve_if_inaccurate.
-STRICT_SOLVER_OPTIONS = (('primalTolerance 1e-10',),
-                         ('scaling off',))
+STRICT_SOLVER_OPTIONS = ({'primal_feasibility_tolerance': 1e-10},
+                         {'simplex_scale_strategy': 0})
 
 
 def _sense_sign(lp_model):

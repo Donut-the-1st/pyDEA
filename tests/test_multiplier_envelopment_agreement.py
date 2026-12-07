@@ -27,7 +27,8 @@ from pyDEA.core.models.multiplier_solution_check import (
     check_primal, is_solution_consistent, restore_solution, save_solution)
 from pyDEA.core.utils import dea_utils
 from pyDEA.core.utils.dea_utils import create_params_str
-from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, get_constraint
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE, LP_STATUS_OPTIMAL,
+                                      get_constraint)
 from pyDEA.core.utils.model_builder import build_models
 
 
@@ -87,18 +88,29 @@ def test_known_scores():
 
 def test_inconsistent_solution_is_kept_if_strict_solves_fail(monkeypatch):
     # if no stricter solver setting helps, the original solution is
-    # restored and handled (with warnings) as before
-    def failing_solve_lp(lp_model, options=()):
-        lp_model.pydea_lp_status = pulp.LpStatusInfeasible
+    # restored and handled as before. HiGHS solves these LPs accurately, so
+    # the consistency check is forced to fail, and so are the strict solves.
+    strict_solves = []
+
+    def failing_solve_lp(lp_model, options=None):
+        strict_solves.append(options)
+        lp_model.pydea_lp_status = LP_STATUS_INFEASIBLE
         for var in lp_model.variables():
             var.varValue = None
-        return pulp.LpStatusInfeasible
+        return LP_STATUS_INFEASIBLE
 
-    monkeypatch.setattr(multiplier_model_base, 'solve_lp', failing_solve_lp)
-    multiplier, warnings = _solve_models('multi', '')
-    model_str = 'output orientation, CRS'
-    assert multiplier[model_str]['H12'] == pytest.approx(0.979731, abs=1e-6)
-    assert any(warnings[model_str].values())
+    with monkeypatch.context() as patch:
+        patch.setattr(multiplier_model_base, 'solve_lp', failing_solve_lp)
+        patch.setattr(multiplier_model_base, 'is_solution_consistent',
+                      lambda lp_model: False)
+        multiplier, warnings = _solve_models('multi', '')
+    assert strict_solves
+    assert all(strict_solves)
+    envelopment, _ = _solve_models('env', '')
+    for model_str, env_scores in envelopment.items():
+        for dmu_name, env_score in env_scores.items():
+            assert multiplier[model_str][dmu_name] == pytest.approx(
+                env_score, abs=1e-6), (model_str, dmu_name)
 
 
 def test_save_and_restore_solution():
@@ -116,7 +128,7 @@ def test_save_and_restore_solution():
 
     x.varValue = 100
     get_constraint(lp_model, 'c1').pi = -5
-    lp_model.pydea_lp_status = pulp.LpStatusInfeasible
+    lp_model.pydea_lp_status = LP_STATUS_INFEASIBLE
     assert not is_solution_consistent(lp_model)
 
     restore_solution(lp_model, saved)

@@ -43,17 +43,22 @@ def test_VRS_env_output_oriented_small(model, data):
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [0.25, 0, 1], model_solution, data)
+    # C and E are efficient and their optimal weights are not unique: these
+    # are the weights HiGHS returns (they satisfy every multiplier
+    # constraint and give the score 1)
     utils_for_tests.check_categories_for_dmu(
-        'C', ['x1', 'x2', 'q'], [0, 0, 0.33333333], model_solution, data)
+        'C', ['x1', 'x2', 'q'], [1 / 24, 1 / 12, 1 / 3], model_solution, data)
     utils_for_tests.check_categories_for_dmu(
-        'D', ['x1', 'x2', 'q'], [0.33333333, 0.66666667, 1], model_solution,
+        'D', ['x1', 'x2', 'q'], [1 / 3, 2 / 3, 1], model_solution,
         data)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0, 0.125, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
 
     # B does not return the same value
     utils_for_tests.check_VRS_duals(
-        ['A', 'C', 'D', 'E'], [1.5, 1, -1.3333333, 0.75], model_solution, data)
+        ['A', 'C', 'D', 'E'], [1.4999999999999998, 0.24999999999999994,
+                               -1.333333333333333,
+                               0], model_solution, data)
 
 
 def test_VRS_env_output_oriented_non_disc_vars():
@@ -80,8 +85,10 @@ def test_VRS_env_output_oriented_non_disc_vars():
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 1, 1, 1, 1 / 2.211395, 1,
-                                                   1, 1, 1, 1 / 1.1168902, 1],
+    utils_for_tests.check_efficiency_scores(dmus, [1, 1, 1, 1,
+                                                   0.45220324853789745, 1,
+                                                   1, 1, 1, 0.8953431372549034,
+                                                   1],
                                             model_solution, data)
     clean_up_pickled_files()
 
@@ -109,8 +116,9 @@ def test_VRS_env_output_oriented_weakly_disposable_vars():
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 1 / 1.4107143, 1, 1,
-                                                   1 / 1.821256,
-                                                   1, 1, 1, 1, 1 / 1.1407407,
+    utils_for_tests.check_efficiency_scores(dmus, [1, 56 / 79, 1, 1,
+                                                   0.5490716180371352,
+                                                   1, 1, 1, 1,
+                                                   0.8766233766233765,
                                                    1], model_solution, data)
     clean_up_pickled_files()

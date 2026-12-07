@@ -39,8 +39,6 @@ import os
 from importlib.resources import files
 import logging
 from logging.config import fileConfig
-import sys
-import types
 
 import pulp
 
@@ -89,79 +87,51 @@ class ObserverStringVar(StringVar):
         self.input_categories = []
 
 
-class _NoConsoleSubprocess(object):
-    ''' Stand-in for the subprocess module that PuLP's CBC launcher uses.
-        Every attribute is taken from the real module, except Popen, which
-        also passes CREATE_NO_WINDOW so that cbc.exe never gets a console.
+# Number of threads HiGHS may use. HiGHS creates its thread pool at the
+# first solve in a process and keeps it: a later solve that asks for a
+# different number of threads is not carried out (status "not solved").
+# So every solver pyDEA creates passes this same value. The simplex method
+# used for DEA LPs runs on one thread anyway.
+HIGHS_THREADS = 1
 
-        Without it, Windows creates a new console for every LP solved
-        (one per DMU) whenever pyDEA has no console of its own (the packaged
-        exe, pythonw, some IDE runs). That costs 0.2-0.3 s per solve when
-        pyDEA is in the background and around 5 s per solve when it is in
-        the foreground.
-    '''
-    def __init__(self, module):
-        self._module = module
-
-    def __getattr__(self, name):
-        return getattr(self._module, name)
-
-    def Popen(self, *args, **kwargs):
-        kwargs['creationflags'] = (kwargs.get('creationflags', 0) |
-                                   self._module.CREATE_NO_WINDOW)
-        return self._module.Popen(*args, **kwargs)
+# HiGHS options set for every DEA LP: the dual simplex method (which also
+# gives a basic solution with dual values), and a fixed random seed so that
+# results are the same on every run
+_FIXED_HIGHS_OPTIONS = {'solver': 'simplex', 'random_seed': 0}
 
 
-def _hide_cbc_console():
-    ''' Makes PuLP start cbc.exe without a console window on Windows, by
-        replacing the subprocess module used by the module that defines
-        pulp.COIN_CMD (pulp.apis.coin_api in PuLP 3, pulp.apis.coin in
-        PuLP 4) with _NoConsoleSubprocess. If that module does not launch
-        CBC through a module-level subprocess any more, nothing is changed.
+class _DEASolver(pulp.HiGHS):
+    ''' HiGHS solver used for all DEA linear programs.
 
-        Returns:
-            bool: True if CBC is started without a console window.
-    '''
-    if os.name != 'nt':
-        return False
-    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
-    current = getattr(coin_module, 'subprocess', None)
-    if isinstance(current, _NoConsoleSubprocess):
-        return True
-    if (not isinstance(current, types.ModuleType) or
-            not hasattr(current, 'Popen') or
-            not hasattr(current, 'CREATE_NO_WINDOW')):
-        logging.getLogger(__name__).debug(
-            'CBC console window cannot be hidden: %s has no module-level '
-            'subprocess.', getattr(coin_module, '__name__', coin_module))
-        return False
-    coin_module.subprocess = _NoConsoleSubprocess(current)
-    return True
-
-
-class _DEASolver(pulp.COIN_CMD):
-    ''' CBC solver used for all DEA linear programs.
-
-        Maximisation problems are passed to CBC as minimisation of the
+        Maximisation problems are passed to HiGHS as minimisation of the
         negated objective, and the signs of the dual values (constraint.pi)
         are flipped back afterwards; the LP's sense and objective are
-        restored. Dual values of a minimisation problem have the same sign
-        convention in every PuLP version, whereas for maximisation problems
-        PuLP 4 returns them with the wrong sign (the objective is negated in
-        the MPS file, but the duals are not converted back). Reduced costs
-        and the objective value stored in PuLP's solve statistics are not
-        converted; pyDEA uses neither.
+        restored. This keeps dual values in one sign convention, whatever
+        convention PuLP or the solver uses for maximisation problems (PuLP
+        issue #21). Reduced costs and the objective value stored in PuLP's
+        solve statistics are not converted; pyDEA uses neither.
     '''
     def actualSolve(self, lp, **kwargs):
         ''' Solves a given LP, see class description.
         '''
+        return self._solve_as_minimisation(super().actualSolve, lp, **kwargs)
+
+    def actualResolve(self, lp, **kwargs):
+        ''' Solves a given LP again, updating the model HiGHS already holds
+            (see pulp.LpProblem.resolve), see class description.
+        '''
+        return self._solve_as_minimisation(super().actualResolve, lp,
+                                           **kwargs)
+
+    @staticmethod
+    def _solve_as_minimisation(solve, lp, **kwargs):
         if lp.sense != pulp.LpMaximize:
-            return super().actualSolve(lp, **kwargs)
+            return solve(lp, **kwargs)
         objective = lp.objective
         lp.sense = pulp.LpMinimize
         lp.objective = -objective
         try:
-            result = super().actualSolve(lp, **kwargs)
+            result = solve(lp, **kwargs)
         finally:
             lp.objective = objective
             lp.sense = pulp.LpMaximize
@@ -171,95 +141,57 @@ class _DEASolver(pulp.COIN_CMD):
         return result
 
 
-def _cbc_path():
-    ''' Returns the path of the CBC executable used by pyDEA: the binary
-        bundled with PuLP 3, or the one from the cbcbox package (installed
-        with pulp[cbc]) used by PuLP 4.
-
-        Warning:
-            The CBC in cbcbox 2.929 (the newest version allowed by
-            pulp[cbc] 4.3.1) returns infeasible points labelled optimal for
-            some multiplier models, giving wrong efficiency scores; pyDEA
-            therefore stays on PuLP 3 for now. Check this before switching.
-
-        Returns:
-            str or None: path, or None if no CBC binary was found.
-    '''
-    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
-    bundled = getattr(coin_module, 'pulp_cbc_path', None)
-    if bundled is not None:
-        return bundled
-    try:
-        import cbcbox
-        return cbcbox.cbc_bin_path()
-    except Exception:
-        return None
+# solvers by their additional HiGHS options, see get_lp_solver
+_lp_solvers = dict()
 
 
-_lp_solver = None
-
-
-# solvers with additional CBC options, see get_lp_solver
-_lp_solvers_with_options = dict()
-
-
-def get_lp_solver(options=()):
-    ''' Returns the solver used for all DEA linear programs: CBC (see
-        _cbc_path), with its output switched off.
-
-        On Windows, the first call also makes PuLP start cbc.exe without a
-        console window (see _hide_cbc_console). If PuLP's internals ever
-        change so that this cannot be done, only msg=False is applied.
+def get_lp_solver(options=None):
+    ''' Returns the solver used for all DEA linear programs: HiGHS (through
+        highspy, in the same process), with its output switched off.
 
         Args:
-            options (tuple of str, optional): additional CBC command line
-                options without the leading dash, such as
-                'primalTolerance 1e-10'. The same instance is returned for
-                the same options.
+            options (dict of str to object, optional): additional HiGHS
+                options, such as {'primal_feasibility_tolerance': 1e-10}.
+                The same instance is returned for the same options. An
+                unknown option or invalid value raises pulp.PulpSolverError
+                when an LP is solved.
 
         Returns:
             pulp.LpSolver: solver instance to pass to LpProblem.solve().
 
         Raises:
-            RuntimeError: if the CBC solver is not available.
+            RuntimeError: if HiGHS (highspy) is not available.
     '''
-    global _lp_solver
-    options = tuple(options)
-    if not options and _lp_solver is not None:
-        return _lp_solver
-    if options in _lp_solvers_with_options:
-        return _lp_solvers_with_options[options]
-    _hide_cbc_console()
-    path = _cbc_path()
-    solver = (_DEASolver(msg=False, path=path, options=list(options))
-              if path else None)
-    if solver is None or not solver.available():
-        raise RuntimeError('The CBC solver was not found or cannot be '
-                           'executed. Install PuLP with CBC: '
-                           'pip install "pulp[cbc]".')
-    if options:
-        _lp_solvers_with_options[options] = solver
-    else:
-        _lp_solver = solver
+    options = dict(options or {})
+    key = tuple(sorted(options.items()))
+    solver = _lp_solvers.get(key)
+    if solver is not None:
+        return solver
+    solver_options = dict(_FIXED_HIGHS_OPTIONS)
+    solver_options.update(options)
+    solver = _DEASolver(msg=False, threads=HIGHS_THREADS, **solver_options)
+    if not solver.available():
+        raise RuntimeError('The HiGHS solver is not available. Install '
+                           'PuLP with HiGHS: pip install "pulp[highs]".')
+    _lp_solvers[key] = solver
     return solver
 
 
-def solve_lp(lp_model, options=()):
+def solve_lp(lp_model, options=None):
     ''' Solves a given LP with the solver returned by get_lp_solver().
         The status is also stored in the LP (see get_lp_status), because
         model decorators share the LP, but not their attributes.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
-            options (tuple of str, optional): additional CBC options, see
-                get_lp_solver.
+            options (dict of str to object, optional): additional HiGHS
+                options, see get_lp_solver.
 
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
     result = lp_model.solve(get_lp_solver(options))
-    # PuLP 3 returns the status code, PuLP 4 a statistics object
-    status = int(getattr(result, 'status', result))
+    status = int(result.status)
     lp_model.pydea_lp_status = status
     return status
 

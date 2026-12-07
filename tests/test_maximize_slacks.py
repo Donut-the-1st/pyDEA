@@ -43,10 +43,11 @@ def test_maximize_slacks_usual():
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.62939304, 0.85479694,
-                                                   1, 0.42106749,
-                                                   1, 1, 0.75766909,
-                                                   0.82539683, 0.5, 1],
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.6293930364504673,
+                                                   0.8547969378816541,
+                                                   1, 0.42106748781113684,
+                                                   1, 1, 0.7576690895651103,
+                                                   52 / 63, 0.5, 1],
                                             model_solution, data)
 
     work_book = XlsxWorkbook()
@@ -82,8 +83,9 @@ def test_maximize_slacks_usual_weakly_disposable_vars():
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.86998617, 1, 1, 1, 1,
-                                                   1, 1, 1, 0.6386574, 1],
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.8699861687413555, 1, 1,
+                                                   1, 1, 1, 1, 1,
+                                                   0.6386573955723709, 1],
                                             model_solution, data)
     work_book = XlsxWorkbook()
     writer = FileWriter(Parameters(), work_book, datetime.datetime.today(),

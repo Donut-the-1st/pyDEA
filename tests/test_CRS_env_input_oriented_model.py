@@ -55,16 +55,16 @@ def test_CRS_env_input_oriented_small(model, data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.5, 1, 0.83333333, 0.71428571, 1], model_solution, data)
+        dmus, [0.5, 1, 5 / 6, 5 / 7, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables('A', 'B', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables('B', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'E', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'B', 0.21428571, model_solution, data)
+        'D', 'B', 3 / 14, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'E', 0.28571429, model_solution, data)
+        'D', 'E', 2 / 7, model_solution, data)
     utils_for_tests.check_lambda_variables('E', 'E', 1, model_solution, data)
 
     utils_for_tests.check_categories_for_dmu(
@@ -72,12 +72,10 @@ def test_CRS_env_input_oriented_small(model, data):
     utils_for_tests.check_categories_for_dmu(
         'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.055555556, 0.11111111,
-                                             0.27777778],
+                                             1 / 18, 1 / 9, 5 / 18],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu('D', ['x1', 'x2', 'q'], [
-                                             0.14285714, 0.28571429,
-                                             0.71428571],
+                                             1 / 7, 2 / 7, 5 / 7],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu(
         'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
@@ -101,11 +99,11 @@ def _check_large_model(model_solution, data):
         model_solution, data)
 
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.64858757,
-                                                   0.90924776, 1,
-                                                   0.54907162, 1, 1,
-                                                   0.8241206, 1,
-                                                   0.62673338, 1],
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.6485875706214692,
+                                                   0.9092477570738428, 1,
+                                                   0.549071618037136, 1, 1,
+                                                   0.8241206030150753, 1,
+                                                   0.6267333841942286, 1],
                                             model_solution, data)
 
 
@@ -137,8 +135,9 @@ def test_CRS_env_input_oriented_non_disc_vars(DEA_example_data):
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.62939304, 0.95095971,
-                                                   1, 0.42525889,
-                                                   1, 1, 0.82672274, 1,
-                                                   0.53385106, 1],
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.6293930364504674,
+                                                   0.9509597131406878,
+                                                   1, 0.42525889239081505,
+                                                   1, 1, 0.826722737264646, 1,
+                                                   0.5338510606933705, 1],
                                             model_solution, data)
