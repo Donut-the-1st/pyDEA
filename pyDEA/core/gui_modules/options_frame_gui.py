@@ -28,7 +28,10 @@ COUNT_TO_NAME_RADIO_BTN = {('RETURN_TO_SCALE', 1): 'VRS',
                            ('ORIENTATION', 1): 'input',
                            ('ORIENTATION', 2): 'output',
                            ('ORIENTATION', 3): 'both',
-                           ('DEA_FORM', 1): 'env', ('DEA_FORM', 2): 'multi'}
+                           ('ORIENTATION', 4): 'non',
+                           ('DEA_FORM', 1): 'env', ('DEA_FORM', 2): 'multi',
+                           ('MODEL_TYPE', 1): 'radial',
+                           ('MODEL_TYPE', 2): 'SBM'}
 
 
 class OptionsFrame(LabelFrame):
@@ -58,6 +61,12 @@ class OptionsFrame(LabelFrame):
             multi_tol_strvar (StringVar): StringVar object that stores
                 tolerance of multiplier model.
             max_slack_box (Checkbutton): Checkbutton for the option "Two phase".
+            super_efficiency_box (Checkbutton): Checkbutton for the option
+                "Super efficiency".
+            multiplier_btn (Radiobutton): Radiobutton for the multiplier
+                form.
+            non_oriented_btn (Radiobutton): Radiobutton for the
+                non-oriented model, enabled only with SBM.
 
         Args:
             parent (Tk object): parent of this widget.
@@ -88,6 +97,9 @@ class OptionsFrame(LabelFrame):
         self.multi_tol_strvar = StringVar()
         self.multi_tol_strvar.trace_add('write', self.on_multi_tol_change)
         self.max_slack_box = None
+        self.super_efficiency_box = None
+        self.multiplier_btn = None
+        self.non_oriented_btn = None
         self.create_widgets()
 
     def create_widgets(self):
@@ -103,17 +115,22 @@ class OptionsFrame(LabelFrame):
         orientation_lbl = Label(self, text='Orientation:')
         orientation_lbl.grid(row=0, column=1, sticky=W, padx=XPAD_VALUE,
                              pady=YPAD_VALUE)
-        self._create_frame_with_radio_btns(self, 'ORIENTATION',
-                                           ['Input', 'Output'],
-                                           row_index=1, column_index=1)
+        orientation_frame, _ = self._create_frame_with_radio_btns(
+            self, 'ORIENTATION', ['Input', 'Output'], row_index=1,
+            column_index=1)
+        # non-oriented models exist only for SBM
+        self.non_oriented_btn = Radiobutton(
+            orientation_frame, text='Non-oriented',
+            variable=self.options['ORIENTATION'], value=4, state=DISABLED)
+        self.non_oriented_btn.grid(row=4, column=0, sticky=W+N, padx=2)
 
         model_lbl = Label(self, text='Model:')
         model_lbl.grid(row=0, column=2, padx=XPAD_VALUE, pady=YPAD_VALUE,
                        sticky=W)
-        self._create_frame_with_radio_btns(self, 'DEA_FORM',
-                                           ['Envelopment', 'Multiplier'],
-                                           row_index=1, column_index=2,
-                                           add_both=False)
+        _, dea_form_btns = self._create_frame_with_radio_btns(
+            self, 'DEA_FORM', ['Envelopment', 'Multiplier'], row_index=1,
+            column_index=2, add_both=False)
+        self.multiplier_btn = dea_form_btns[1]
 
         other_lbl = Label(self, text='Others:')
         other_lbl.grid(row=0, column=3, sticky=W, padx=XPAD_VALUE)
@@ -136,6 +153,7 @@ class OptionsFrame(LabelFrame):
                                                  super_efficiency,
                                                  'USE_SUPER_EFFICIENCY')))
         super_efficiency_check_btn.grid(row=2, column=0, sticky=W)
+        self.super_efficiency_box = super_efficiency_check_btn
         peel_the_onion = IntVar()
         self.options['PEEL_THE_ONION'] = peel_the_onion
         peel_the_onion_check_btn = Checkbutton(
@@ -145,6 +163,14 @@ class OptionsFrame(LabelFrame):
         peel_the_onion_check_btn.grid(row=3, column=0, sticky=W)
         frame_other_options.grid(row=1, column=3, padx=XPAD_VALUE,
                                  pady=YPAD_VALUE, sticky=W)
+
+        measure_lbl = Label(self, text='Measure:')
+        measure_lbl.grid(row=0, column=4, padx=XPAD_VALUE, pady=YPAD_VALUE,
+                         sticky=W)
+        self._create_frame_with_radio_btns(self, 'MODEL_TYPE',
+                                           ['Radial', 'SBM'],
+                                           row_index=1, column_index=4,
+                                           add_both=False)
 
         frame_for_toleramce = Frame(self)
         tolerance_lbl = Label(frame_for_toleramce,
@@ -166,7 +192,7 @@ class OptionsFrame(LabelFrame):
         categorical_box.grid(row=1, column=1, padx=XPAD_VALUE,
                              pady=YPAD_VALUE, sticky=W)
         frame_for_toleramce.grid(row=5, column=0, sticky=W, padx=XPAD_VALUE,
-                                 pady=YPAD_VALUE, columnspan=4)
+                                 pady=YPAD_VALUE, columnspan=5)
 
     def _create_frame_with_radio_btns(self, parent, name, text, row_index,
                                       column_index, add_both=True):
@@ -185,6 +211,10 @@ class OptionsFrame(LabelFrame):
                 add_both (bool, optional): True if the third Radiobutton
                     with text "both" must be displayed, False otherwise,
                     defaults to True.
+
+            Returns:
+                tuple of (Frame, list of Radiobutton): the frame and its
+                    Radiobuttons.
         '''
         assert len(text) == 2
         v = IntVar()
@@ -199,12 +229,15 @@ class OptionsFrame(LabelFrame):
         second_option = Radiobutton(frame_with_radio_btns,
                                     text=text[1], variable=v, value=2)
         second_option.grid(row=1, column=0, sticky=W+N, padx=2)
+        buttons = [first_option, second_option]
         if add_both:
             both = Radiobutton(frame_with_radio_btns, text='Both',
                                variable=v, value=3)
             both.grid(row=3, column=0, sticky=W+N, padx=2)
+            buttons.append(both)
         frame_with_radio_btns.grid(row=row_index, column=column_index,
                                    padx=1, pady=5, sticky=W+N)
+        return frame_with_radio_btns, buttons
 
     def radio_btn_change(self, name, *args):
         ''' Actions that happen when user clicks on a Radiobutton.
@@ -218,8 +251,11 @@ class OptionsFrame(LabelFrame):
         '''
         count = self.options[name].get()
         self.params.update_parameter(name, COUNT_TO_NAME_RADIO_BTN[name, count])
+        if name == 'MODEL_TYPE':
+            self.on_model_type_change(COUNT_TO_NAME_RADIO_BTN[name, count])
+            return
         dea_form = COUNT_TO_NAME_RADIO_BTN[name, count]
-        if self.max_slack_box:  # on creation it is None
+        if self.max_slack_box and not self._is_sbm():  # None on creation
             if dea_form == 'multi':
                 # disable max slacks
                 self.max_slack_box.config(state=DISABLED)
@@ -228,6 +264,41 @@ class OptionsFrame(LabelFrame):
                 self.max_slack_box.config(state=NORMAL)
                 if self.options['MAXIMIZE_SLACKS'].get() == 1:
                     self.params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+
+    def _is_sbm(self):
+        ''' Returns True if SBM is chosen as the efficiency measure.
+        '''
+        return self.params.get_parameter_value('MODEL_TYPE') == 'SBM'
+
+    def on_model_type_change(self, model_type):
+        ''' Enables and disables options that depend on the efficiency
+            measure. SBM cannot be combined with two phase, super
+            efficiency or the multiplier form, so these are cleared and
+            disabled; the non-oriented model exists only for SBM.
+
+            Args:
+                model_type (str): radial or SBM.
+        '''
+        if self.multiplier_btn is None:  # on creation
+            return
+        if model_type == 'SBM':
+            if self.options['DEA_FORM'].get() == 2:
+                self.options['DEA_FORM'].set(1)
+            for name in ('MAXIMIZE_SLACKS', 'USE_SUPER_EFFICIENCY'):
+                self.options[name].set(0)
+                self.params.update_parameter(name, '')
+            self.max_slack_box.config(state=DISABLED)
+            self.super_efficiency_box.config(state=DISABLED)
+            self.multiplier_btn.config(state=DISABLED)
+            self.non_oriented_btn.config(state=NORMAL)
+        else:
+            if self.options['ORIENTATION'].get() == 4:
+                self.options['ORIENTATION'].set(1)
+            if self.options['DEA_FORM'].get() == 1:
+                self.max_slack_box.config(state=NORMAL)
+            self.super_efficiency_box.config(state=NORMAL)
+            self.multiplier_btn.config(state=NORMAL)
+            self.non_oriented_btn.config(state=DISABLED)
 
     def change_categorical_box(self):
         ''' Updates categories that can be chosen as categorical category
@@ -272,8 +343,15 @@ class OptionsFrame(LabelFrame):
             Might display warnings.
         '''
         self.set_one_radio_btn('RETURN_TO_SCALE', ['VRS', 'CRS', 'both'])
-        self.set_one_radio_btn('ORIENTATION', ['input', 'output', 'both'])
+        self.set_one_radio_btn('ORIENTATION',
+                               ['input', 'output', 'both', 'non'])
         self.set_one_radio_btn('DEA_FORM', ['env', 'multi'])
+        # set last: choosing radial resets a non-oriented orientation, and
+        # parameter files written before MODEL_TYPE existed leave it empty
+        if not self.params.get_parameter_value('MODEL_TYPE'):
+            self.options['MODEL_TYPE'].set(1)
+        else:
+            self.set_one_radio_btn('MODEL_TYPE', ['radial', 'SBM'])
 
     def set_one_radio_btn(self, param_name, valid_values):
         ''' Sets value of a given set of Radiobuttons according to its value

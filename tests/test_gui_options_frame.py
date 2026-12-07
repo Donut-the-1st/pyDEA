@@ -232,3 +232,64 @@ def test_set_params_values(options_frame):
     assert options_frame.options['USE_SUPER_EFFICIENCY'].get() == 0
     assert options_frame.multi_tol_strvar.get() == '0.01'
     assert options_frame.combobox_text_var.get() == 'I2'
+
+
+def test_sbm_disables_options_it_cannot_combine_with(options_frame):
+    assert options_frame.params.get_parameter_value('MODEL_TYPE') == 'radial'
+    assert str(options_frame.non_oriented_btn.cget('state')) == DISABLED
+    for name in ('MAXIMIZE_SLACKS', 'USE_SUPER_EFFICIENCY'):
+        options_frame.options[name].set(1)
+        options_frame.on_check_box_click(options_frame.options[name], name)
+    options_frame.options['DEA_FORM'].set(2)
+    options_frame.options['MODEL_TYPE'].set(2)
+    assert options_frame.params.get_parameter_value('MODEL_TYPE') == 'SBM'
+    assert options_frame.params.get_parameter_value('DEA_FORM') == 'env'
+    assert options_frame.params.get_parameter_value('MAXIMIZE_SLACKS') == ''
+    assert options_frame.params.get_parameter_value(
+        'USE_SUPER_EFFICIENCY') == ''
+    assert options_frame.options['MAXIMIZE_SLACKS'].get() == 0
+    assert options_frame.options['USE_SUPER_EFFICIENCY'].get() == 0
+    assert str(options_frame.max_slack_box.cget('state')) == DISABLED
+    assert str(options_frame.super_efficiency_box.cget('state')) == DISABLED
+    assert str(options_frame.multiplier_btn.cget('state')) == DISABLED
+    assert str(options_frame.non_oriented_btn.cget('state')) == NORMAL
+    options_frame.options['ORIENTATION'].set(4)
+    assert options_frame.params.get_parameter_value('ORIENTATION') == 'non'
+
+
+def test_radial_resets_non_oriented(options_frame):
+    options_frame.options['MODEL_TYPE'].set(2)
+    options_frame.options['ORIENTATION'].set(4)
+    options_frame.options['MODEL_TYPE'].set(1)
+    assert options_frame.params.get_parameter_value('MODEL_TYPE') == 'radial'
+    assert options_frame.params.get_parameter_value('ORIENTATION') == 'input'
+    assert str(options_frame.max_slack_box.cget('state')) == NORMAL
+    assert str(options_frame.super_efficiency_box.cget('state')) == NORMAL
+    assert str(options_frame.multiplier_btn.cget('state')) == NORMAL
+    assert str(options_frame.non_oriented_btn.cget('state')) == DISABLED
+
+
+@pytest.mark.parametrize('model_type, orientation, expected', [
+    ('SBM', 'non', (2, 4)), ('', 'output', (1, 2)),
+    ('radial', 'both', (1, 3))])
+def test_set_radio_btns_model_type(options_frame, model_type, orientation,
+                                   expected):
+    options_frame.params.update_parameter('MODEL_TYPE', model_type)
+    options_frame.params.update_parameter('ORIENTATION', orientation)
+    options_frame.params.update_parameter('RETURN_TO_SCALE', 'CRS')
+    options_frame.params.update_parameter('DEA_FORM', 'env')
+    options_frame.set_radio_btns()
+    assert options_frame.warning_was_called is False
+    assert (options_frame.options['MODEL_TYPE'].get(),
+            options_frame.options['ORIENTATION'].get()) == expected
+
+
+def test_set_radio_btns_invalid_model_type(options_frame):
+    options_frame.params.update_parameter('MODEL_TYPE', 'slacks')
+    options_frame.params.update_parameter('ORIENTATION', 'non')
+    options_frame.params.update_parameter('RETURN_TO_SCALE', 'CRS')
+    options_frame.params.update_parameter('DEA_FORM', 'env')
+    options_frame.set_radio_btns()
+    assert options_frame.count_warning == 1
+    assert options_frame.params.get_parameter_value('MODEL_TYPE') == 'radial'
+    assert options_frame.params.get_parameter_value('ORIENTATION') == 'input'
