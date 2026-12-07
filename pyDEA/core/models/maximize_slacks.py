@@ -63,6 +63,12 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
         '''
         self.model.run_for_one_DMU(dmu_code, model_solution)
         assert self.second_solution is not None
+        # super efficiency with a single DMU solves no LP, so there is
+        # nothing to copy from the LP and no phase 2 to solve
+        solved_without_lp = getattr(self.model, 'is_solved_without_lp', None)
+        if solved_without_lp is not None and solved_without_lp():
+            self.model._fill_solution_one_dmu(dmu_code, self.second_solution)
+            return
         # copies phase-1 status, efficiency, lambdas and duals (including
         # those added by decorators) into the second solution
         self.model._fill_solution(dmu_code, self.second_solution)

@@ -38,6 +38,16 @@ class SupperEfficiencyModel(ModelBase):
             return basic_solution
         return SolutionWithSuperEfficiency(self.model.input_data)
 
+    def is_solved_without_lp(self):
+        ''' Returns True if the current DMU is the only DMU. Its reference
+            set is then empty, so no LP is solved: the DMU gets efficiency
+            score 1 (see _fill_solution_one_dmu).
+
+            Returns:
+                bool: True if no LP is solved for the current DMU.
+        '''
+        return len(self.model.input_data.DMU_codes) == 1
+
     def run_for_one_DMU(self, dmu_code, model_solution):
         ''' Solves LP for a given DMU and stores solution.
 
@@ -45,7 +55,7 @@ class SupperEfficiencyModel(ModelBase):
                 dmu_code (str): DMU code.
                 model_solution (Solution): solution.
         '''
-        if len(self.model.input_data.DMU_codes) == 1:  # special case
+        if self.is_solved_without_lp():
             self._fill_solution_one_dmu(dmu_code, model_solution)
             return
         self.model.input_data.DMU_codes.remove(dmu_code)
