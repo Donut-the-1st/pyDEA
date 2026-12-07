@@ -64,30 +64,36 @@ class RunMethodBase(object):
 
                     solutions = []
 
-                    state = True
+                    failed_peel_runs = []
                     param_strs = []
+                    # one entry per entry of solutions: the peel the onion
+                    # ranks for a first phase solution, None for a second
+                    # phase solution
                     all_ranks = []
+                    call_peel_the_onion = params.get_parameter_value(
+                        'PEEL_THE_ONION')
                     run_date = datetime.datetime.today()
                     start_time = datetime.datetime.now()
                     for count, model_obj in enumerate(models):
                         model = self.decorate_model(model_obj)
-
-                        call_peel_the_onion = params.get_parameter_value(
-                            'PEEL_THE_ONION')
+                        str_to_write = create_params_str(all_params[count])
 
                         if call_peel_the_onion:
-                            model_solution, ranks, state = (
+                            model_solution, ranks, peel_state = (
                                 peel_the_onion_method(model))
                             all_ranks.append(ranks)
+                            if not peel_state:
+                                failed_peel_runs.append(str_to_write)
                         else:
                             model_solution = model.run()
 
-                        str_to_write = create_params_str(all_params[count])
                         param_strs.append(str_to_write)
                         solutions.append(model_solution)
                         try:
                             solutions.append(model.second_solution)
                             param_strs.append(str_to_write + ' second phase')
+                            if call_peel_the_onion:
+                                all_ranks.append(None)
                         except AttributeError:
                             pass
 
@@ -112,11 +118,13 @@ class RunMethodBase(object):
                                                 all_ranks, run_date,
                                                 total_seconds)
 
-                    if state is False:
-                        self.show_error('For one of the runs of the '
-                                        'peel-the-onion problem is infeasible'
-                                        ' or unbounded')
-                    self.show_success()
+                    if failed_peel_runs:
+                        self.show_error(
+                            'Peel the onion stopped early because an LP is '
+                            'infeasible or unbounded in: ' +
+                            '; '.join(failed_peel_runs))
+                    else:
+                        self.show_success()
                 except Exception as excinfo:
                     self.show_error(excinfo)
                 else:

@@ -111,10 +111,13 @@ class SheetOnionRank(object):
                 int: index of the last row where data were written plus 1.
         '''
         work_sheet.name = 'OnionRank'
-        # in case of max_slacks and peel-the-onion we should not
-        # write ranks twice
+        # ranks has one entry per written solution; it is None for a
+        # second phase solution, whose ranks are those of its first phase
+        ranks = None
         if self.count < len(self.ranks):
-
+            ranks = self.ranks[self.count]
+        self.count += 1
+        if ranks is not None:
             work_sheet.write(start_row_index, 0, params_str)
             work_sheet.write(
                 start_row_index + 1, 0,
@@ -131,16 +134,15 @@ class SheetOnionRank(object):
                 if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     work_sheet.write(row_index, 1,
                                      solution.get_efficiency_score(dmu_code))
-                    work_sheet.write(row_index, 2,
-                                     self.ranks[self.count][dmu_code])
+                    work_sheet.write(row_index, 2, ranks[dmu_code])
                 else:
                     work_sheet.write(
                         row_index, 1,
                         lp_status_text(solution.lp_status[dmu_code]))
                 row_index += 1
-            self.count += 1
             return row_index
-        return -1
+        # nothing written: the next solution starts at the same row
+        return start_row_index - 1
 
 
 class SheetWithCategoricalVar(object):
