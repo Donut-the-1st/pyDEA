@@ -24,4 +24,10 @@ individual .csv files.
 -  *Peers*: Inserts sheets *Peers* and *Peer Count*
 
 -  *Targets*: Inserts sheet *Targets* containing input / output targets
-   for all DMUs.
+   for all DMUs. With super efficiency, each block starts with a note:
+   targets and slacks of a DMU with efficiency above 1 refer to the
+   frontier of the other DMUs.
+
+-  *OnionRank*: With peel the onion, lists each DMU's tier (the run in
+   which it became efficient) for every model. With super efficiency, it
+   also lists each DMU's super efficiency within its tier.

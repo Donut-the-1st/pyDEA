@@ -251,9 +251,20 @@ There are four different categories to configure *pyDEA*:
       sheet still refers to the standard CRS and VRS models: *pyDEA*
       solves these models in addition, because the super efficiency
       model excludes the evaluated DMU from its own reference set.
+      On the *Targets* sheet, the targets and slacks of a DMU with
+      efficiency above 1 lie on the frontier of the other DMUs; with
+      *Two phase*, its non-zero slacks do not mean that it is weakly
+      efficient.
 
    -  *Peel the onion*: A tiered DEA model is run to layer and
       rank-order DMUs into a series of nested efficient-frontier layers.
+      Tiers always come from the standard (radial) model, so *Two phase*
+      and *Super efficiency* do not change them. With *Super efficiency*,
+      the *OnionRank* sheet also shows each DMU's super efficiency within
+      its tier (see Peeling the Onion in the model description). The
+      other sheets, including the second phase, show the run on all DMUs.
+
+These three options can be used together.
 
 One of each of the first three categories needs to be selected. Category
 4 (*Others*) is optional.
