@@ -20,13 +20,18 @@ individual .csv files.
    very useful as a reminder.
 
 -  *Weights*: Inserts sheets *InputOutputWeights* and *WeightedData*.
+   For SBM runs only *InputOutputWeights* is written: the SBM score is
+   not weighted outputs over weighted inputs, so *WeightedData* would be
+   misleading.
 
 -  *Peers*: Inserts sheets *Peers* and *Peer Count*
 
 -  *Targets*: Inserts sheet *Targets* containing input / output targets
    for all DMUs. With super efficiency, each block starts with a note:
    targets and slacks of a DMU with efficiency above 1 refer to the
-   frontier of the other DMUs.
+   frontier of the other DMUs. For SBM runs the *Radial* column is 0,
+   because the whole gap is slack, and each zero value that SBM leaves
+   out of a DMU's averages is listed in a note row.
 
 -  *OnionRank*: With peel the onion, lists each DMU's tier (the run in
    which it became efficient) for every model. With super efficiency, it

@@ -74,6 +74,11 @@ File ``DEA_example_data_params.txt``:
     <RETURN_TO_SCALE> {both}
     <DEA_FORM> {env}
     <ORIENTATION> {input}
+    <MODEL_TYPE> {radial}
+
+``<MODEL_TYPE>`` is ``radial`` (the default, also used when it is empty or
+missing) or ``SBM`` for the slacks-based measure. With ``SBM``,
+``<ORIENTATION>`` can also be ``non`` (non-oriented).
 
 packages to be installed
 ------------------------

@@ -232,6 +232,9 @@ There are four different categories to configure *pyDEA*:
       will run the analysis twice (once under input and once under
       output orientation) and return a set of results for each run.
 
+   -  *Non-oriented*: Non-oriented model. Only available when *SBM* is
+      chosen under *Measure*.
+
 #. *Model*
 
    -  *Envelopment Form*: Model is formulated and solved in its
@@ -266,8 +269,22 @@ There are four different categories to configure *pyDEA*:
 
 These three options can be used together.
 
+#. *Measure*
+
+   -  *Radial*: The radial (CCR / BCC) efficiency score, as in all
+      models above.
+
+   -  *SBM*: The slacks-based measure of Tone. The score includes all
+      slacks, so it is never higher than the radial score of the same
+      orientation. SBM works with both returns to scale, all
+      orientations, *Peel the onion*, categorical variables, weak
+      disposability and non-discretionary variables. It cannot be used
+      with the multiplier form, *Two phase*, *Super efficiency* or weight
+      restrictions; choosing *SBM* switches these off. See Slacks-Based
+      Measure in the model description.
+
 One of each of the first three categories needs to be selected. Category
-4 (*Others*) is optional.
+4 (*Others*) is optional. *Measure* is *Radial* unless *SBM* is chosen.
 
 There are also additional settings such as weight restrictions,
 categorical variables, weak disposability and non-discretionary

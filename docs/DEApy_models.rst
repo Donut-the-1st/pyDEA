@@ -411,6 +411,67 @@ convex combination of the other DMUs can produce it; such a DMU is shown
 as *Extreme efficient (super efficiency infeasible)*.
 
 
+Slacks-Based Measure
+--------------------
+
+The slacks-based measure (SBM) of Tone [Tone01]_ puts all slacks into the
+efficiency score instead of reporting them next to a radial score. For
+DMU :math:`o` the non-oriented score is
+
+.. math::
+
+   \begin{array}{rl}
+   \rho^* = \min & \dfrac{1 - \frac{1}{m}\sum\limits_{i \in I} s^-_i / x_{oi}}{1 + \frac{1}{s}\sum\limits_{j \in O} s^+_j / y_{oj}} \
+   st: & x_{oi} = \sum\limits_{r \in S} x_{ri} \lambda_r + s^-_i,\text{ for } i \in I\
+    & y_{oj} = \sum\limits_{r \in S} y_{rj}\lambda_r - s^+_j,\text{ for } j \in O\
+   &\lambda_r, s^-_i, s^+_j \geq 0.
+   \end{array}
+
+*pyDEA* solves it as one linear program with the Charnes-Cooper
+transformation (a scalar :math:`t > 0`, :math:`\Lambda = t\lambda`,
+:math:`S = ts`). The input-oriented score drops the output term
+(:math:`\rho = 1 - \frac{1}{m}\sum s^-_i / x_{oi}`), the output-oriented
+score drops the input term (:math:`\rho = 1 / (1 + \frac{1}{s}\sum s^+_j /
+y_{oj})`). Under VRS, :math:`\sum \lambda_r = 1`.
+
+How to read the results:
+
+-  :math:`0 < \rho \le 1`. The non-oriented :math:`\rho = 1` exactly when
+   the DMU is efficient with zero slacks, that is, when the two-phase
+   model gives an efficiency score of 1 and no slacks. The input-oriented
+   score ignores output slacks and the output-oriented score ignores input
+   slacks.
+
+-  An oriented :math:`\rho` is never higher than the radial score of the
+   same orientation, and the non-oriented :math:`\rho` is never higher
+   than either oriented one; the difference is the mix inefficiency that
+   the radial score leaves in the slacks.
+
+-  The score does not depend on the units of the data.
+
+-  Targets are :math:`x_o - s^-` and :math:`y_o + s^+`. They are the
+   *furthest* efficient point in the sense of the largest slacks, not the
+   nearest one, so they can ask for larger changes than radial targets.
+
+-  The weights (*InputOutputWeights*) are the duals :math:`v, u` of the
+   linear program. They are strictly positive for the categories in the
+   averages, and :math:`\rho = 1 - \sum v_i x_{oi} + \sum u_j y_{oj}`
+   (plus the dual of the VRS constraint under VRS). The score is not
+   weighted outputs over weighted inputs, so *WeightedData* is not written.
+
+-  No returns-to-scale classification is given for SBM runs. Run the
+   radial CRS and VRS models to get it.
+
+Weakly disposable categories have no slack (their constraint is an
+equality) and are left out of the averages. Non-discretionary categories
+keep their slack, but are left out of the averages, so they do not change
+the score. A category whose value is zero for the evaluated DMU is left
+out of that DMU's averages only (:math:`m` or :math:`s` is one smaller for
+that DMU), following Tone; its constraint stays, and a note on the
+*Targets* sheet names it. A shortfall in an output whose value is zero is
+therefore not counted for that DMU.
+
+
 Limits on models
 ----------------
 
@@ -418,6 +479,10 @@ Some combinations of features are not yet functional. These include the followin
 
 Two phase, super efficiency and peel the onion can be combined in any way
 (two phase needs the envelopment form).
+
+SBM is solved in the envelopment form and cannot be combined with two
+phase (it already maximises the slacks), super efficiency (Tone's
+super-efficiency SBM is a different model) or weight restrictions.
 
 Also, slack maximization and weight restrictions is not allowed, because
 it is an unbounded problem.
@@ -437,5 +502,7 @@ References
 .. [BDS00] R. S. Barr, M. L. Durchholz and L. Seiford. Peeling the DEA Onion: Layering and Rank-Ordering DMUs Using Tiered DEA. Southern Methodist University, Dallas, TX; i2 Technologies, Irving, TX; University of Massachusetts at Amherst, Amherst, MA, 2000.
 
 .. [SZ03] L. M. Seiford and J. Zhu. Context-dependent data envelopment analysis -Measuring attractiveness and progress. Omega, 31, pp. 397-408, 2003.
+
+.. [Tone01] K. Tone. A slacks-based measure of efficiency in data envelopment analysis. European Journal of Operational Research, 130(3), pp. 498-509, 2001.
 
 .. [WJ90] Y.-HB. Wong and J.E. Beasley. Restricting weight flexibility in data envelopment analysis. Journal of the Operational Research Society 41-9 pp. 829-835, 1990.
