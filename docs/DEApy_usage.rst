@@ -130,7 +130,8 @@ Browse to the location of your data file and select it.
    *pyDEA* file selection window
 
 Note that a .xlsx or .csv file must be selected, data cannot be
-read from other file formats. Also, data has to be in a very specific
+read from other file formats. A file with no extension can also be
+selected (choose *All files*); its format is found from its content. Also, data has to be in a very specific
 format, see Section :ref:`section-input-data` for details.
 
 After you have selected a file, you will be asked to select the

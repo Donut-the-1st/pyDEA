@@ -1,6 +1,7 @@
 from tkinter import StringVar, Tk
 from tkinter.ttk import Frame
 import os
+import shutil
 import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
@@ -277,3 +278,14 @@ def test_show_loaded_data_one_page(data_tab):
                     [5.0,   17.0,  18.0,  19.0,  20.0]]
 
     _check_data_and_table(data_tab, categories, coefficients)
+
+
+def test_show_loaded_data_without_extension(data_tab, tmp_path):
+    # issue #1: an xlsx file without an extension is found from its content
+    data_file = tmp_path / 'categorical_test'
+    shutil.copy('tests/categorical_test.xlsx', data_file)
+    data_tab.show_loaded_data(str(data_file))
+    assert data_tab.sheet_name == 'Sheet1'
+    assert (data_tab.params_frame.params.get_parameter_value('DATA_FILE') ==
+            str(data_file))
+    assert len(data_tab.data) > 0

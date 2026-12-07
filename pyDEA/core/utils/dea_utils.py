@@ -3,7 +3,8 @@
     Attributes:
 
         FILE_TYPES (list of tuple of str, str): list of supported
-            input file parameters.
+            input file parameters. 'All files' allows picking files with
+            no extension, whose format is found from their content.
         SOLUTION_XLSX_FILE (list of tuple of str, str): list of
             supported solution file formats (xlsx).
         TEXT_FOR_PANEL (str): text displayed in the label on the data tab before
@@ -50,7 +51,8 @@ LOG_FILE = 'logging_config.ini'
 PACKAGE = 'pyDEA'
 
 FILE_TYPES = [('Excel (xlsx)', '*.xlsx'),
-              ('Text CSV', '*.csv')]
+              ('Text CSV', '*.csv'),
+              ('All files', '*')]
 SOLUTION_XLSX_FILE = [('Excel (xlsx)', '*.xlsx')]
 TEXT_FOR_PANEL = 'File: '
 TEXT_FOR_FILE_LBL = 'Data from file: '

@@ -2,10 +2,11 @@
     input data from xlsx and csv files.
 '''
 
-import openpyxl
 import csv
-import os
 from collections import OrderedDict
+
+from pyDEA.core.data_processing.file_format import (
+    detect_file_format, load_xlsx_workbook, XLSX)
 
 from pyDEA.core.data_processing.input_data import InputData
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
@@ -31,17 +32,19 @@ def read_data(file_name, sheet_name=''):
                 * name of all DMUs if specified;
                 * name of sheet where data was read from.
 
+        Raises:
+            ValueError: if the file format is not supported. Files with
+                no extension are read as xlsx or csv depending on their
+                content, see file_format.detect_file_format.
+
         Note:
             DMUs and categories can be strings or numbers, so returned types
             depend on these types.
     '''
-    just_name, extension = os.path.splitext(file_name)
-    if extension == '.xlsx':
+    if detect_file_format(file_name) == XLSX:
         reader = XLSXReader()
-    elif extension == '.csv':
-        reader = CSVReader()
     else:
-        raise ValueError('{0} format is not supported'.format(extension))
+        reader = CSVReader()
     reader.open_file(file_name, sheet_name)
     categories = []
     coefficients = []
@@ -282,7 +285,7 @@ class XLSXReader(object):
                 file_name (str): path to file with input data.
                 sheet_name (str): sheet name.
         '''
-        book = openpyxl.load_workbook(file_name, data_only = True)
+        book = load_xlsx_workbook(file_name, data_only=True)
         if sheet_name:
             sheet = book[sheet_name]
         else:
