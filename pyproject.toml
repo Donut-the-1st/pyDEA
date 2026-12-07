@@ -1,0 +1,13 @@
+# Build configuration only: the package metadata stays in setup.py.
+# Adapted from edanssandes/pyDEA (araith/pyDEA#12).
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# PuLP 3.3 warns about every API that PuLP 4 removes; such calls must fail
+filterwarnings = [
+    "error:.*PuLP 4:DeprecationWarning",
+    "error:Spaces are not permitted in the name:UserWarning",
+]

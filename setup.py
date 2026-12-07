@@ -1,6 +1,5 @@
 import os
 from setuptools import setup, find_packages
-from setuptools.command.test import test as TestCommand
 
 
 # Utility function to read the README file.
@@ -10,24 +9,9 @@ from setuptools.command.test import test as TestCommand
 def read(fname):
     return open(os.path.join(os.path.dirname(__file__), fname)).read()
 
-
-class PyTest(TestCommand):
-    user_options = [('pytest-args=', 'a', "Arguments to pass to pytest")]
-
-    def initialize_options(self):
-        TestCommand.initialize_options(self)
-        self.pytest_args = []
-
-    def run_tests(self):
-        # import here, cause outside the eggs aren't loaded
-        import pytest
-        errno = pytest.main(self.pytest_args)
-        sys.exit(errno)
-
-
 setup(
     name="pyDEA",
-    version="1.6",
+    version="1.7",
     author="Andrea Raith, Olga Perederieieva",
     author_email="peredereeva@gmail.com",
     description=("Package for conducting data envelopment analysis"),
@@ -43,20 +27,27 @@ setup(
         "Intended Audience :: Science/Research",
         "Topic :: Scientific/Engineering",
         "License :: OSI Approved :: MIT License",
-        "Programming Language :: Python :: 3.3",
-        "Programming Language :: Python :: 3.4",
-        "Programming Language :: Python :: 3.5",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3 :: Only",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "Operating System :: Microsoft :: Windows",
         "Operating System :: POSIX :: Linux"
     ],
-    install_requires=['pulp>=1.6.1', 'openpyxl'],
+    # PuLP 3.3 needs Python 3.10+; importlib.resources.files needs 3.9+
+    python_requires='>=3.10',
+    install_requires=['pulp>=3,<4', 'openpyxl'],
     entry_points={
         'gui_scripts': [
             'pyDEA=pyDEA.main_gui:main',
         ],
     },
     include_package_data=True,
-    tests_require=['pytest'],
-    cmdclass={'test': PyTest},
+    extras_require = {
+        'test': ['pytest'],
+    },
     test_suite='tests',
 )

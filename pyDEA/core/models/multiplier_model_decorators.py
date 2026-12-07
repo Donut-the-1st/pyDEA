@@ -4,6 +4,10 @@
 '''
 import pulp
 
+from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
+                                      remove_from_constraint,
+                                      set_constraint_coefficient)
+
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 
@@ -38,13 +42,13 @@ class MultiplierModelVRSDecorator(MultiplierModelBase):
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
 
-        self._vrs_variable = pulp.LpVariable('VRS_variable', None, None,
-                                             pulp.LpContinuous)
+        self._vrs_variable = self.lp_model.add_variable(
+            'VRS_variable', None, None, pulp.LpContinuous)
         self._model_to_decorate.lp_model.objective += self._vrs_variable
 
         for dmu_constraint in self._model_to_decorate._dmu_constraint_names.keys():
-            self._model_to_decorate.lp_model.constraints[dmu_constraint] += (
-                self.multiplier * self._vrs_variable)
+            add_to_constraint(get_constraint(self.lp_model, dmu_constraint),
+                              self.multiplier * self._vrs_variable)
 
     def _update_lp(self, dmu_code):
         ''' Updates LP with coefficients corresponding to a given DMU.
@@ -77,16 +81,19 @@ class MultiplierModelVRSDecorator(MultiplierModelBase):
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
         model_solution.add_VRS_dual(dmu_code, self._vrs_variable.varValue)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelWithDisposableCategories(MultiplierModelBase):
@@ -156,16 +163,19 @@ class MultiplierModelWithDisposableCategories(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
@@ -206,8 +216,12 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         for category, var in variables.items():
             if category in self.categories:
                 var.lowBound = 0
-        self.lp_model.constraints['equality_constraint'] = self._get_equality_constraint(
-            dmu_code)
+        # the equality constraint contains only discretionary categories
+        equality_constraint = get_constraint(self.lp_model,
+                                             'equality_constraint')
+        for category, var in variables.items():
+            if category in self.categories:
+                remove_from_constraint(equality_constraint, var)
 
     def _update_lp(self, dmu_code):
         ''' Updates LP with coefficients corresponding to a given DMU.
@@ -223,11 +237,14 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         self._model_to_decorate._concrete_model.update_equality_constraint(
             self.input_data, dmu_code, in_vars, out_vars, self.lp_model)
         variables = self._get_variables()
+        objective = self.lp_model.objective
         for category, var in variables.items():
             if category in self.categories:
-                self.lp_model.objective[var] = (
+                objective[var] = (
                     -self._model_to_decorate.input_data.coefficients[
                         dmu_code, category])
+        # LpProblem.objective returns a copy in PuLP 4
+        self.lp_model.objective = objective
 
     def _get_variables(self):
         ''' Returns proper variables.
@@ -257,23 +274,6 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         '''
         return self._model_to_decorate._output_variables
 
-    def _get_equality_constraint(self, dmu_code):
-        ''' Returns equality constraint.
-
-            Args:
-                dmu_code (str): DMU code.
-
-            Returns:
-                pulp.LpConstraint: equality constraint.
-        '''
-        coeffs = self._model_to_decorate.input_data.coefficients
-        variables = self._get_variables()
-        sum_vars = pulp.lpSum([coeffs[dmu_code, category] * value
-                              for category, value in variables.items()
-                              if category not in self.categories])
-        assert(sum_vars)
-        return sum_vars == 1
-
     def _create_solution(self):
         ''' Creates solution object.
 
@@ -292,16 +292,19 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
 
 class MultiplierModelInputOrientedWithNonDiscVars(
@@ -479,16 +482,19 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)
 
     def _get_multiplier(self, input_category):
         ''' Returns a proper multiplier given input category.
@@ -578,12 +584,16 @@ class MultiplierModelWithVirtualWeightRestrictions(
             if lower_bound:
                 variable, constraint_name = self.lb_weight_rest_variables[
                     category]
-                self.lp_model.constraints[constraint_name][variable] = multiplier
+                set_constraint_coefficient(
+                    get_constraint(self.lp_model, constraint_name), variable,
+                    multiplier)
 
             if upper_bound:
                 variable, constraint_name = self.ub_weight_rest_variables[
                     category]
-                self.lp_model.constraints[constraint_name][variable] = multiplier
+                set_constraint_coefficient(
+                    get_constraint(self.lp_model, constraint_name), variable,
+                    multiplier)
 
     def _store_vars_lb(self, category, constraint_name, variable):
         ''' See base class.
@@ -642,15 +652,15 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
             if lower_bound:
                 self.lp_model += (variable_in_nom >= variable_in_denom *
                                   lower_bound,
-                                  'Price ratio lower bound constraint'
-                                  ' on categories {0} and {1}'.format(
+                                  'Price_ratio_lower_bound_constraint'
+                                  '_on_categories_{0}_and_{1}'.format(
                                   category_in_nom,
                                   category_in_denom))
             if upper_bound:
                 self.lp_model += (variable_in_nom <= variable_in_denom *
                                   upper_bound,
-                                  'Price ratio upper bound constraint on'
-                                  ' category {0} and {1}'.format(
+                                  'Price_ratio_upper_bound_constraint_on'
+                                  '_category_{0}_and_{1}'.format(
                                   category_in_nom,
                                   category_in_denom))
 
@@ -681,13 +691,16 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         '''
         self._model_to_decorate._fill_solution(dmu_code, model_solution)
 
-    def _get_efficiency_score(self, lambda_variable):
+    def _get_efficiency_score(self, lambda_variable, obj_value=None):
         ''' Returns efficiency score based on a given lambda variable.
 
             Args:
                 lambda_variable (double): value of the lambda variable.
+                obj_value (double, optional): objective value to use
+                    instead of the value of the objective function.
 
             Returns:
                 double: efficiency spyDEA.core.
         '''
-        return self._model_to_decorate._get_efficiency_score(lambda_variable)
+        return self._model_to_decorate._get_efficiency_score(
+            lambda_variable, obj_value)

@@ -25,8 +25,8 @@ where
    parameter files can be found in ``Data/Params/``, but you can also
    generate your own by saving it from the *pyDEA* gui.)
 
-#. ``output_file_format`` possible values: xls, xlsx and csv. The
-   default value is xls (optional, this value is used only if auto was
+#. ``output_file_format`` possible values: xlsx and csv. The
+   default value is xlsx (optional, this value is used only if auto was
    set for OUTPUT\_FILE in parameters file)
 
 #. ``output_dir`` is output directory (optional, if not specified,
@@ -58,7 +58,7 @@ File ``DEA_example_data_params.txt``:
 ::
 
     <ABS_WEIGHT_RESTRICTIONS> {}
-    <DATA_FILE> {Data\DEA_example_data.xls}
+    <DATA_FILE> {Data\DEA_example_data.xlsx}
     <USE_SUPER_EFFICIENCY> {}
     <OUTPUT_CATEGORIES> {O1;O2}
     <NON_DISCRETIONARY_CATEGORIES> {ND1}

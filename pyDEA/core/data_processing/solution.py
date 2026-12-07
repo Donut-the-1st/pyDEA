@@ -6,13 +6,17 @@
             solution IDs.
 '''
 
-from pulp import LpStatus, LpStatusOptimal
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, lp_status_text
 import pickle
 import os
 
 from pyDEA.core.utils.dea_utils import is_efficient, TMP_FOLDER
 
 _solution_id = 0
+
+# efficiency scores within this distance of 0 or 1 are treated as solver
+# roundoff and snapped to the boundary
+SCORE_ROUNDOFF_TOLERANCE = 1e-7
 
 
 class Solution(object):
@@ -25,7 +29,7 @@ class Solution(object):
             _input_data (InputData): object that stores input data.
             efficiency_scores (dict of str to double): dictionary that maps
                 DMU code to efficiency spyDEA.core.
-            lp_status (dict of str to pulp.LpStatus): dictionary that maps
+            lp_status (dict of str to int): dictionary that maps
                 DMU code to LP status (optimal, unbounded, etc).
             input_duals (dict of str to dict of str to double): dictionary
                 that maps DMU code to another dictionary that maps input
@@ -52,12 +56,40 @@ class Solution(object):
         self.input_duals = dict()
         self.output_duals = dict()
         self.return_to_scale = dict()
+        self.numerical_warnings = dict()
         for dmu_code in input_data.DMU_codes:
             self.input_duals[dmu_code] = dict()
             self.output_duals[dmu_code] = dict()
 
         if not os.path.exists(TMP_FOLDER):
             os.makedirs(TMP_FOLDER)
+
+    def add_numerical_warning(self, dmu_code, message):
+        ''' Records a warning about the numerical reliability of the
+            solution of a given DMU, for example if the values returned by
+            the solver are inconsistent.
+
+            Args:
+                dmu_code (str): DMU code.
+                message (str): description of the problem.
+        '''
+        self.numerical_warnings.setdefault(dmu_code, []).append(message)
+
+    def get_numerical_warnings(self, dmu_code=None):
+        ''' Returns warnings about numerical reliability of the solution.
+
+            Args:
+                dmu_code (str, optional): DMU code. If None, warnings of
+                    all DMUs are returned.
+
+            Returns:
+                list of str or dict of str to list of str: warnings of the
+                    given DMU, or dictionary that maps DMU codes to their
+                    warnings.
+        '''
+        if dmu_code is None:
+            return self.numerical_warnings
+        return self.numerical_warnings.get(dmu_code, [])
 
     def add_efficiency_score(self, dmu_code, efficiency_score):
         ''' Adds efficiency score of a given DMU to internal
@@ -71,6 +103,13 @@ class Solution(object):
                 ValueError: if dmu_code does not exist or has invalid
                     value.
         '''
+        # CBC's text solution rounds weights to roughly eight digits.
+        # Normalize only boundary roundoff, not genuinely invalid scores.
+        # From edanssandes/pyDEA (araith/pyDEA#12).
+        if abs(efficiency_score - 1) <= SCORE_ROUNDOFF_TOLERANCE:
+            efficiency_score = 1.0
+        elif -SCORE_ROUNDOFF_TOLERANCE <= efficiency_score < 0:
+            efficiency_score = 0.0
         self._check_efficiency_score(efficiency_score)
         self._check_if_dmu_code_exists(dmu_code)
         self.efficiency_scores[dmu_code] = efficiency_score
@@ -111,7 +150,7 @@ class Solution(object):
             Returns:
                 bool: True if a given DMU is efficient, False otherwise.
         '''
-        if self.lp_status[dmu_code] != LpStatusOptimal:
+        if self.lp_status[dmu_code] != LP_STATUS_OPTIMAL:
             return False
         file_name = self._get_pickle_name(dmu_code)
         if not lambda_variables:
@@ -260,7 +299,7 @@ class Solution(object):
 
             Args:
                 dmu_code (str): DMU code.
-                lp_status (pulp.LpStatus): LP status.
+                lp_status (int): LP status code.
         '''
         self._check_if_dmu_code_exists(dmu_code)
         self.lp_status[dmu_code] = lp_status
@@ -276,8 +315,8 @@ class Solution(object):
         print('code: ', dmu_code)
         if self.lp_status.get(dmu_code):
             print('LP status: {status}'.format(
-                status=LpStatus[self.lp_status.get(dmu_code)]))
-            if self.lp_status.get(dmu_code) == LpStatusOptimal:
+                status=lp_status_text(self.lp_status.get(dmu_code))))
+            if self.lp_status.get(dmu_code) == LP_STATUS_OPTIMAL:
                 print('Efficiency score: {score}'.format(
                     score=self.efficiency_scores.get(dmu_code)))
                 print('Lambda variables: {vars}'.format(

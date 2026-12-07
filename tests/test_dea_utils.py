@@ -202,7 +202,10 @@ def test_clean_up_pickled_files():
         with open(os.path.join(dea_utils.TMP_FOLDER, file_name2), 'w'):
             pass
     dea_utils.clean_up_pickled_files()
-    assert os.path.exists(file_name) is False
+    # mps files in the working directory may belong to the user and
+    # must not be removed (PuLP keeps its temporary files in %TEMP%)
+    assert os.path.exists(file_name) is True
+    os.remove(file_name)
     for i in range(5):
         file_name2 = 'tmp_{0}.p'.format(i)
         assert os.path.exists(os.path.join(
@@ -215,13 +218,13 @@ def test_auto_name_if_needed():
     params.update_parameter('OUTPUT_FILE', file_name)
     assert dea_utils.auto_name_if_needed(params, 'txt') == file_name
     params.update_parameter('OUTPUT_FILE', '')
-    data_file_name = 'dataFileForAutoName.xls'
+    data_file_name = 'dataFileForAutoName'
     params.update_parameter('DATA_FILE', data_file_name)
     assert dea_utils.auto_name_if_needed(
         params, 'csv') == 'dataFileForAutoName_result.csv'
     params.update_parameter('OUTPUT_FILE', 'auto')
     assert dea_utils.auto_name_if_needed(
-        params, 'xls') == 'dataFileForAutoName_result.xls'
+        params, 'xlsx') == 'dataFileForAutoName_result.xlsx'
     with pytest.raises(ValueError) as excinfo:
         dea_utils.auto_name_if_needed(params, 'haha')
     assert str(excinfo.value) == 'haha is not supported output format'
