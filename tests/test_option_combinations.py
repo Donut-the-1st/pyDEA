@@ -58,11 +58,11 @@ def _run(params, output_dir):
         workbook.close()
 
 
-def _blocks(rows, value_column):
+def _blocks(rows, value_column, heading_offset=2):
     ''' Splits a sheet into blocks, one per written model. Returns a
-        dictionary that maps the model description (the first cell two rows
-        above the 'DMU' header) to a dictionary that maps DMU name to the
-        value in the given column.
+        dictionary that maps the model description (the first cell
+        heading_offset rows above the 'DMU' header) to a dictionary that
+        maps DMU name to the value in the given column.
     '''
     blocks = {}
     for count, row in enumerate(rows):
@@ -74,7 +74,7 @@ def _blocks(rows, value_column):
                 break
             values[dmu_row[0]] = (dmu_row[value_column]
                                   if len(dmu_row) > value_column else None)
-        blocks[rows[count - 2][0]] = values
+        blocks[rows[count - heading_offset][0]] = values
     return blocks
 
 
@@ -220,3 +220,50 @@ def test_no_within_tier_column_without_super_efficiency(tmp_path):
     rows = _run(_params('VRS', 'input'), tmp_path / 'out')['OnionRank']
     assert rows[2][:3] == ('DMU', 'Efficiency', 'Tier / Rank')
     assert len(rows[2]) == 3 or rows[2][3] is None
+
+
+@pytest.mark.parametrize('rts', ['CRS', 'VRS', 'both'])
+def test_two_phase_super_efficiency_and_peel_together(rts, tmp_path,
+                                                      capsys):
+    standard = _onion_ranks(_run(_params(rts, 'both'),
+                                 tmp_path / 'standard'))
+    capsys.readouterr()
+    sheets = _run(_params(rts, 'both', 'yes', 'yes'), tmp_path / 'all')
+    output = capsys.readouterr().out
+    assert 'Peel the onion stopped early' not in output
+    assert 'Successfully solved' in output
+
+    # tiers and their headings match plain peel the onion
+    assert _onion_ranks(sheets) == standard
+    within = _blocks(sheets['OnionRank'], 3)
+    for heading, values in within.items():
+        assert set(values) == set(standard[heading]), heading
+        assert all(value is not None for value in values.values()), heading
+
+    # every first and second phase solution is written, and every Targets
+    # block has the super efficiency note
+    efficiency = _blocks(sheets['EfficiencyScores'], 1, heading_offset=1)
+    assert set(efficiency) == (
+        set(standard) | {heading + ' second phase' for heading in standard})
+    notes = [row for row in sheets['Targets']
+             if row[0] == SUPER_EFFICIENCY_TARGETS_NOTE]
+    assert len(notes) == len(efficiency)
+
+
+def test_two_phase_super_efficiency_and_peel_with_categories(tmp_path,
+                                                             capsys):
+    def params(maximize_slacks, super_efficiency):
+        p = _params('VRS', 'input', maximize_slacks, super_efficiency)
+        p.update_parameter('DATA_FILE', 'tests/categorical_test.xlsx')
+        p.update_parameter('INPUT_CATEGORIES', 'rein')
+        p.update_parameter('OUTPUT_CATEGORIES', 'aus')
+        p.update_parameter('CATEGORICAL_CATEGORY', 'category')
+        return p
+
+    standard = _onion_ranks(_run(params('', ''), tmp_path / 'standard'))
+    capsys.readouterr()
+    sheets = _run(params('yes', 'yes'), tmp_path / 'all')
+    assert 'Peel the onion stopped early' not in capsys.readouterr().out
+    assert _onion_ranks(sheets) == standard
+    within = next(iter(_blocks(sheets['OnionRank'], 3).values()))
+    assert set(within) == set(next(iter(standard.values())))
