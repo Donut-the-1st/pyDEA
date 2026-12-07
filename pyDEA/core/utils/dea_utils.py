@@ -343,10 +343,12 @@ def certificate_measures(lp_model):
     row_upper = np.asarray(lp.row_upper_, dtype=np.float64)
     num_row = len(row_lower)
     num_col = len(x)
-    start = np.asarray(matrix.start_, dtype=np.int64)
-    rows = np.asarray(matrix.index_, dtype=np.int64)[:start[-1]]
+    # positions and indices in numpy's index type (np.repeat and
+    # np.bincount accept no other on 32-bit Python, where it is int32)
+    start = np.asarray(matrix.start_).astype(_INDEX_DTYPE)
+    rows = np.asarray(matrix.index_).astype(_INDEX_DTYPE)[:start[-1]]
     values = np.asarray(matrix.value_, dtype=np.float64)[:start[-1]]
-    cols = np.repeat(np.arange(num_col), np.diff(start))
+    cols = np.repeat(np.arange(num_col, dtype=_INDEX_DTYPE), np.diff(start))
 
     # primal feasibility of rows and columns
     terms = values * x[cols]
@@ -383,6 +385,10 @@ def certificate_measures(lp_model):
     gap = (abs(primal_terms.sum() - dual_parts.sum()) /
            (1 + np.abs(primal_terms).sum() + np.abs(dual_parts).sum()))
     return {'primal': primal, 'dual': dual, 'gap': gap}
+
+
+# numpy's index type: int64 on 64-bit Python, int32 on 32-bit Python
+_INDEX_DTYPE = np.intp
 
 
 def _largest(array):

@@ -314,3 +314,55 @@ def test_certificate_rejects_a_maximisation_model():
         getLp=lambda: lp, getSolution=lambda: solution))
     assert solution.value_valid and solution.dual_valid
     assert dea_utils.certificate_measures(stand_in) is None
+
+
+def _with_int64_matrix(lp_model):
+    ''' A stand-in for lp_model whose HiGHS matrix positions and indices
+        are int64 arrays, whatever the interpreter's bitness.
+    '''
+    highs = lp_model.solverModel
+    lp = highs.getLp()
+    matrix = types.SimpleNamespace(
+        format_=lp.a_matrix_.format_,
+        start_=np.array(lp.a_matrix_.start_, dtype=np.int64),
+        index_=np.array(lp.a_matrix_.index_, dtype=np.int64),
+        value_=np.array(lp.a_matrix_.value_, dtype=np.float64))
+    stand_in_lp = types.SimpleNamespace(
+        sense_=lp.sense_, a_matrix_=matrix, col_cost_=lp.col_cost_,
+        col_lower_=lp.col_lower_, col_upper_=lp.col_upper_,
+        row_lower_=lp.row_lower_, row_upper_=lp.row_upper_)
+    solution = highs.getSolution()
+    return types.SimpleNamespace(solverModel=types.SimpleNamespace(
+        getLp=lambda: stand_in_lp, getSolution=lambda: solution))
+
+
+def test_certificate_accepts_int64_matrix_indices():
+    lp_model, x, y = _small_lp(pulp.LpMinimize)
+    dea_utils.solve_lp(lp_model)
+    measures = dea_utils.certificate_measures(_with_int64_matrix(lp_model))
+    assert max(measures.values()) < 1e-12
+
+
+def test_certificate_uses_numpy_index_type(monkeypatch):
+    # On 32-bit Python numpy's index type is int32, and np.repeat and
+    # np.bincount refuse int64 counts and indices (they cast them with the
+    # 'safe' rule). Emulate that on any interpreter: make int32 the index
+    # type and check every index argument as 32-bit numpy would.
+    monkeypatch.setattr(dea_utils, '_INDEX_DTYPE', np.int32)
+
+    def as_index(array):
+        return np.asarray(array).astype(np.int32, casting='safe')
+
+    real_np = dea_utils.np
+    checked = types.SimpleNamespace(**{
+        name: getattr(real_np, name) for name in dir(real_np)
+        if not name.startswith('__')})
+    checked.repeat = lambda a, repeats: real_np.repeat(a, as_index(repeats))
+    checked.bincount = lambda x, **kwargs: real_np.bincount(as_index(x),
+                                                            **kwargs)
+    monkeypatch.setattr(dea_utils, 'np', checked)
+
+    lp_model, x, y = _small_lp(pulp.LpMinimize)
+    dea_utils.solve_lp(lp_model)
+    measures = dea_utils.certificate_measures(_with_int64_matrix(lp_model))
+    assert max(measures.values()) < 1e-12
