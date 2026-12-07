@@ -131,6 +131,10 @@ class SheetOnionRank(object):
             work_sheet.write(start_row_index + 2, 0, 'DMU')
             work_sheet.write(start_row_index + 2, 1, 'Efficiency')
             work_sheet.write(start_row_index + 2, 2, 'Tier / Rank')
+            within_tier = getattr(ranks, 'super_efficiency', None)
+            if within_tier is not None:
+                work_sheet.write(start_row_index + 2, 3,
+                                 'Super efficiency within tier')
             ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
             row_index = start_row_index + 3
             for dmu_code in ordered_dmu_codes:
@@ -148,6 +152,8 @@ class SheetOnionRank(object):
                 # even if its LP in this model (e.g. super efficiency under
                 # VRS) is infeasible
                 work_sheet.write(row_index, 2, ranks[dmu_code])
+                if within_tier is not None and dmu_code in within_tier:
+                    work_sheet.write(row_index, 3, within_tier[dmu_code])
                 row_index += 1
             return row_index
         # nothing written: the next solution starts at the same row

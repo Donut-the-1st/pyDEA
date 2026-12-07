@@ -84,8 +84,15 @@ class RunMethodBase(object):
                                                           model_input)
                             if tier_model is not None:
                                 tier_model = self.decorate_model(tier_model)
+                            within_tier_model = (
+                                build_within_tier_super_efficiency_model(
+                                    all_params[count], model_input))
+                            if within_tier_model is not None:
+                                within_tier_model = self.decorate_model(
+                                    within_tier_model)
                             model_solution, ranks, peel_state = (
-                                peel_the_onion_method(model, tier_model))
+                                peel_the_onion_method(model, tier_model,
+                                                      within_tier_model))
                             all_ranks.append(ranks)
                             if not peel_state:
                                 failed_peel_runs.append(str_to_write)
@@ -450,6 +457,30 @@ def build_tier_model(params, model_input):
     tier_params.update_parameter('USE_SUPER_EFFICIENCY', '')
     tier_params.update_parameter('MAXIMIZE_SLACKS', '')
     return model_factory.create_model(tier_params, model_input)
+
+
+def build_within_tier_super_efficiency_model(params, model_input):
+    ''' Creates the super efficiency model used to compute the super
+        efficiency of each peel the onion tier against the DMUs still in
+        play when that tier is peeled. Two phase is switched off, because
+        only efficiency scores are needed. All other parameters are kept.
+
+        Args:
+            params (Parameters): parameters of one model (RETURN_TO_SCALE
+                and ORIENTATION are not both).
+            model_input (InputData): data instance, shared with the model
+                that is peeled.
+
+        Returns:
+            ModelBase or None: the super efficiency model, or None if
+                super efficiency is not used.
+    '''
+    if not params.get_parameter_value('USE_SUPER_EFFICIENCY'):
+        return None
+    super_efficiency_params = Parameters()
+    super_efficiency_params.copy_all_params(params)
+    super_efficiency_params.update_parameter('MAXIMIZE_SLACKS', '')
+    return model_factory.create_model(super_efficiency_params, model_input)
 
 
 def build_standard_models_for_rts(params, model_input):

@@ -7,6 +7,11 @@ from openpyxl import load_workbook
 
 import pyDEA.core.utils.run_routine as run_routine
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.data_processing.read_data import (
+    construct_input_data_instance, convert_to_dictionary, read_data)
+from pyDEA.core.models.peel_the_onion import EXTREME_EFFICIENT
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.utils.model_builder import build_models
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files
 from pyDEA.core.data_processing.write_data import (
     SUPER_EFFICIENCY_TARGETS_NOTE)
@@ -154,3 +159,64 @@ def test_peel_with_super_efficiency_has_standard_tiers(dea_form, rts,
     for ranks in super_eff.values():
         assert all(isinstance(rank, int) for rank in ranks.values()), ranks
 
+
+def _super_efficiency_scores(rts, orientation, dmu_names):
+    ''' Super efficiency scores of the given DMUs, computed against the
+        given DMUs only.
+    '''
+    categories, xls_data, _, _ = read_data(DATA_FILE)
+    coefficients, _ = convert_to_dictionary(xls_data)
+    coefficients = {name: values for name, values in coefficients.items()
+                    if name in dmu_names}
+    model_input = construct_input_data_instance(categories, coefficients)
+    params = _params(rts, orientation, super_efficiency='yes', peel='')
+    models, _ = build_models(params, model_input)
+    solution = models[0].run()
+    scores = {}
+    for code in model_input.DMU_codes:
+        name = model_input.get_dmu_user_name(code)
+        if solution.lp_status[code] == LP_STATUS_OPTIMAL:
+            scores[name] = solution.get_efficiency_score(code)
+        else:
+            scores[name] = EXTREME_EFFICIENT
+    return scores
+
+
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+@pytest.mark.parametrize('orientation', ['input', 'output'])
+def test_super_efficiency_within_tier(rts, orientation, tmp_path):
+    sheets = _run(_params(rts, orientation, super_efficiency='yes'),
+                  tmp_path / 'out')
+    rows = sheets['OnionRank']
+    assert rows[2][:4] == ('DMU', 'Efficiency', 'Tier / Rank',
+                           'Super efficiency within tier')
+    tiers = _blocks(rows, 2)
+    within = _blocks(rows, 3)
+    assert len(tiers) == len(within) == 1
+    tiers = next(iter(tiers.values()))
+    within = next(iter(within.values()))
+    assert set(within) == set(tiers)
+    if rts == 'VRS':
+        # infeasible VRS super efficiency LPs of extreme DMUs
+        extreme = 'H14' if orientation == 'input' else 'H1'
+        assert within[extreme] == EXTREME_EFFICIENT
+        assert tiers[extreme] == 1
+    for tier in sorted(set(tiers.values())):
+        in_play = [name for name, rank in tiers.items() if rank >= tier]
+        expected = _super_efficiency_scores(rts, orientation, in_play)
+        for name, rank in tiers.items():
+            if rank != tier:
+                continue
+            if isinstance(expected[name], str):
+                assert within[name] == expected[name], name
+            else:
+                assert within[name] == pytest.approx(expected[name],
+                                                     abs=1e-6), name
+                if tier < max(tiers.values()):
+                    assert within[name] >= 1 - 1e-6, name
+
+
+def test_no_within_tier_column_without_super_efficiency(tmp_path):
+    rows = _run(_params('VRS', 'input'), tmp_path / 'out')['OnionRank']
+    assert rows[2][:3] == ('DMU', 'Efficiency', 'Tier / Rank')
+    assert len(rows[2]) == 3 or rows[2][3] is None

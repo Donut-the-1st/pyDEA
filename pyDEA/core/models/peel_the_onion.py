@@ -3,6 +3,42 @@
 
 import copy
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.utils.lp_utils import LP_STATUS_INFEASIBLE
+from pyDEA.core.utils.lp_utils import LP_STATUS_UNBOUNDED
+from pyDEA.core.utils.lp_utils import lp_status_text
+
+# within-tier super efficiency of a DMU whose super efficiency LP is
+# infeasible (envelopment form) or unbounded (multiplier form): no
+# combination of the other DMUs of its tier and below can produce it, which
+# happens under VRS for DMUs at the extremes of the frontier
+EXTREME_EFFICIENT = 'Extreme efficient (super efficiency infeasible)'
+
+
+class OnionRanks(dict):
+    ''' Dictionary that maps DMU code to peel the onion rank (tier).
+
+        Attributes:
+            super_efficiency (dict of str to double or str, or None):
+                if super efficiency is used, dictionary that maps DMU code
+                to its super efficiency score within its tier, that is,
+                against the DMUs of its tier and of lower tiers; a string
+                if the LP has no optimal solution. None otherwise.
+    '''
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.super_efficiency = None
+
+
+def _within_tier_value(solution, dmu_code):
+    ''' Returns the super efficiency score of a given DMU, or a string
+        that describes why it has none.
+    '''
+    status = solution.lp_status[dmu_code]
+    if status == LP_STATUS_OPTIMAL:
+        return solution.get_efficiency_score(dmu_code)
+    if status in (LP_STATUS_INFEASIBLE, LP_STATUS_UNBOUNDED):
+        return EXTREME_EFFICIENT
+    return lp_status_text(status)
 
 
 def restore_base(model, first_solution, copy_of_dmu_codes, max_slack_solution):
@@ -22,7 +58,8 @@ def restore_base(model, first_solution, copy_of_dmu_codes, max_slack_solution):
     assert(first_solution)
 
 
-def peel_the_onion_method(model, tier_model=None):
+def peel_the_onion_method(model, tier_model=None,
+                          super_efficiency_model=None):
     ''' Runs the peel the onion model and returns solution that corresponds to
         the first run and ranking of all DMUs.
 
@@ -34,24 +71,37 @@ def peel_the_onion_method(model, tier_model=None):
         super efficiency or two phase) with the same parameters as model;
         if it is not given, model itself is used.
 
+        If super_efficiency_model is given, the super efficiency of the
+        DMUs of each tier is computed against the DMUs still in play when
+        that tier is peeled (the DMUs of that tier and of lower tiers), as
+        in PIONEER, and stored in ranks.super_efficiency. For the first
+        tier the scores of the first solution are used, so model must then
+        be a super efficiency model too.
+
         Args:
             model (ModelBase): DEA model that must be called in the peel
                 the onion.
             tier_model (ModelBase, optional): standard DEA model that
                 decides tier membership. Defaults to None, in which case
                 model is used. It must share input data with model.
+            super_efficiency_model (ModelBase, optional): super efficiency
+                model used to compute within-tier super efficiency of
+                tiers 2 and higher. Defaults to None. It must share input
+                data with model.
 
         Returns:
-            tuple of Solution, dict of str to int, bool: tuple with the first
+            tuple of Solution, OnionRanks, bool: tuple with the first
                 solution of the problem, dictionary that maps DMU code to peel
                 the onion rank, boolean value which is true if all peel the
                 onion runs were successful, false otherwise.
     '''
     copy_of_dmu_codes = copy.deepcopy(model.input_data.DMU_codes)
     current_rank = 1
-    ranks = dict()
+    ranks = OnionRanks()
     for dmu_code in model.input_data.DMU_codes:
         ranks[dmu_code] = 'Infeasible/unbounded'
+    if super_efficiency_model is not None:
+        ranks.super_efficiency = dict()
 
     first_solution = model.run()
     max_slack_solution = getattr(model, 'second_solution', None)
@@ -60,7 +110,10 @@ def peel_the_onion_method(model, tier_model=None):
         solution = first_solution
     else:
         solution = tier_model.run()
+    super_efficiency_solution = first_solution
     while True:
+        if super_efficiency_model is not None and current_rank > 1:
+            super_efficiency_solution = super_efficiency_model.run()
         dmus_to_remove = []
         not_efficient_dmus = []
 
@@ -83,6 +136,10 @@ def peel_the_onion_method(model, tier_model=None):
             for dmu in not_efficient_dmus:
                 ranks[dmu] = current_rank
             dmus_to_remove = not_efficient_dmus
+        if ranks.super_efficiency is not None:
+            for dmu_code in dmus_to_remove:
+                ranks.super_efficiency[dmu_code] = _within_tier_value(
+                    super_efficiency_solution, dmu_code)
         for dmu_code in dmus_to_remove:
             tier_model.input_data.DMU_codes.remove(dmu_code)
         if not tier_model.input_data.DMU_codes:
