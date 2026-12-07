@@ -273,9 +273,12 @@ def test_sbm_lambdas_and_slacks():
     model_input, solution, _, codes = _run(SMALL_CATEGORIES, SMALL_DATA,
                                            ['I1', 'I2'], ['O1', 'O2'],
                                            'non', 'CRS')
+    # E is projected onto B, but the optimum is not unique: with lambda_B = k
+    # for any k in [1, 2] the score is 3k/8 / k = 3/8 (CBC returns k = 1,
+    # HiGHS k = 2), so check the range rather than one vertex
     lambdas = solution.get_lambda_variables(codes['E'])
     assert set(lambdas) == {codes['B']}
-    assert abs(lambdas[codes['B']] - 1) < TOL
+    assert 1 - TOL <= lambdas[codes['B']] <= 2 + TOL
     for code in codes.values():
         lambdas = solution.get_lambda_variables(code)
         for category in ['I1', 'I2', 'O1', 'O2']:
