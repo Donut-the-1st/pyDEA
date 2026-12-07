@@ -25,7 +25,8 @@ class Solution(object):
         Attributes:
             _solution_id (int): solution ID.
             orientation (str): problem orientation, can take values
-                input or output.
+                input or output, and non for non-oriented SBM.
+            model_type (str): kind of efficiency measure, radial or SBM.
             _input_data (InputData): object that stores input data.
             efficiency_scores (dict of str to double): dictionary that maps
                 DMU code to efficiency spyDEA.core.
@@ -49,6 +50,7 @@ class Solution(object):
         _solution_id += 1
         self._solution_id = _solution_id
         self.orientation = ''
+        self.model_type = 'radial'
         self._input_data = input_data
 
         self.efficiency_scores = dict()

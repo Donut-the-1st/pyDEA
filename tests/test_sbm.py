@@ -5,17 +5,22 @@
     oriented models without the Charnes-Cooper transformation, and the
     non-oriented model with its own transformation.
 '''
+import datetime
+
 import pulp
 import pytest
+from openpyxl import load_workbook
 
 import pyDEA.core.utils.model_factory as factory
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.read_data import (construct_input_data_instance,
                                                   convert_to_dictionary,
                                                   read_data)
 from pyDEA.core.models.peel_the_onion import peel_the_onion_method
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files, solve_lp
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 TOL = 1e-6
 
@@ -387,3 +392,112 @@ def test_sbm_peel_the_onion(rts):
             assert ranks[code] == tier, (dmu, ranks[code], tier)
         remaining -= tier_dmus
         tier += 1
+
+
+# end-to-end output of SBM runs, through the terminal routine and the
+# written xlsx file
+
+PAGE181 = 'tests/dataFromDEAbook_page181.xlsx'
+
+
+def _terminal_params(rts, orientation, **extra):
+    params = _make_params(['Doctors', 'Nurses'],
+                          ['Outpatients', 'Inpatients'], orientation, rts,
+                          **extra)
+    params.update_parameter('DATA_FILE', PAGE181)
+    return params
+
+
+def _run_terminal(params, output_dir, output_format='xlsx'):
+    ''' Runs the terminal routine and returns the rows of every sheet of
+        the written xlsx file, or the names of the written files for csv.
+    '''
+    output_dir.mkdir()
+    RunMethodTerminal(params, '', output_format, str(output_dir)).run(params)
+    if output_format != 'xlsx':
+        return sorted(path.name for path in output_dir.iterdir())
+    output_files = list(output_dir.glob('*.xlsx'))
+    assert len(output_files) == 1, 'no output file was written'
+    workbook = load_workbook(output_files[0], data_only=True)
+    try:
+        return {sheet.title: list(sheet.values)
+                for sheet in workbook.worksheets}
+    finally:
+        workbook.close()
+
+
+def test_sbm_output_sheets(tmp_path):
+    sheets = _run_terminal(_terminal_params('CRS', 'non'), tmp_path / 'out')
+    assert 'WeightedData' not in sheets
+    assert {'EfficiencyScores', 'Peers', 'PeerCount', 'InputOutputWeights',
+            'Targets', 'Parameters'} <= set(sheets)
+    assert sheets['EfficiencyScores'][0][0] == 'SBM non-oriented, CRS'
+    parameters = {row[0]: row[1] for row in sheets['Parameters'][3:]}
+    assert parameters['MODEL_TYPE'] == 'SBM'
+
+    categories, data = _load(PAGE181)
+    model_input, solution, _, codes = _run(
+        categories, data, ['Doctors', 'Nurses'],
+        ['Outpatients', 'Inpatients'], 'non', 'CRS')
+    rows = sheets['Targets']
+    header = next(count for count, row in enumerate(rows)
+                  if row[0] == 'DMU')
+    assert rows[header][:6] == ('DMU', 'Category', 'Original', 'Target',
+                                'Radial', 'Non-radial')
+    dmu = None
+    checked = 0
+    for row in rows[header + 1:]:
+        if isinstance(row[0], str):
+            dmu = row[0]  # the row below a DMU's name holds its score
+        if row[1] is None:
+            continue
+        original, target, radial, non_radial = row[2:6]
+        # all of the gap is non-radial in SBM
+        assert radial == 0
+        assert abs(target - original - non_radial) < 1e-9
+        # CBC reports about 8 significant digits, so compare relative to
+        # the size of the data
+        tol = 1e-7 * max(1, abs(original))
+        if row[1] in ('Doctors', 'Nurses'):
+            assert target <= original + tol
+        else:
+            assert target >= original - tol
+        checked += 1
+        assert abs(solution.get_efficiency_score(codes[dmu]) -
+                   dict((r[0], r[1]) for r in sheets['EfficiencyScores'][2:]
+                        if r[0] is not None)[dmu]) < 1e-9
+    assert checked == 4 * len(data)
+
+
+def test_sbm_output_zero_data_note(tmp_path):
+    # a zero value is reported on the Targets sheet of the DMU it belongs to
+    params = _make_params(['I1', 'I2'], ['O1', 'O2'], 'non', 'CRS')
+    data = dict(SMALL_DATA)
+    data['F'] = [0, 2, 1, 1]
+    _, solution, _, codes = _run(SMALL_CATEGORIES, data, ['I1', 'I2'],
+                                 ['O1', 'O2'], 'non', 'CRS')
+    writer_sheets = {}
+
+    class Sheet:
+        def __init__(self, name):
+            self.name = name
+            self.cells = {}
+
+        def write(self, row, column, value):
+            self.cells[row, column] = value
+
+    class Writer:
+        def add_sheet(self, name):
+            sheet = Sheet(name)
+            writer_sheets[name] = sheet
+            return sheet
+
+    file_writer = FileWriter(params, Writer(), datetime.datetime.today(), 0)
+    file_writer.write_data(solution, 'SBM non-oriented, CRS')
+    targets = next(sheet for sheet in writer_sheets.values()
+                   if sheet.name == 'Targets')
+    notes = [value for (row, column), value in targets.cells.items()
+             if column == 0 and isinstance(value, str) and
+             'left out of the average' in value]
+    assert notes == ['F: SBM: I1 is zero and is left out of the average of '
+                     'slack ratios of this DMU']

@@ -528,14 +528,19 @@ def center_window(widget, width=None, height=None):
 
 def create_params_str(params):
     ''' Creates string from values of ORIENTATION and RETURN_TO_SCALE
-        specified in parameters.
+        specified in parameters. SBM models are marked as such, so that
+        they are never mistaken for radial models in the output.
 
         Args:
             params (Parameters): parameters.
     '''
-    return '{0} orientation, {1}'.format(
-        params.get_parameter_value('ORIENTATION'),
-        params.get_parameter_value('RETURN_TO_SCALE'))
+    orientation = params.get_parameter_value('ORIENTATION')
+    rts = params.get_parameter_value('RETURN_TO_SCALE')
+    if params.get_parameter_value('MODEL_TYPE').strip() == 'SBM':
+        if orientation == 'non':
+            return 'SBM non-oriented, {0}'.format(rts)
+        return 'SBM {0} orientation, {1}'.format(orientation, rts)
+    return '{0} orientation, {1}'.format(orientation, rts)
 
 
 def is_valid_coeff(coeff):

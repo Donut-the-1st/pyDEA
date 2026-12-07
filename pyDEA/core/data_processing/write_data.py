@@ -417,6 +417,15 @@ class SheetWithCategoricalVar(object):
         if self.super_efficiency:
             start_row_index += 1
             work_sheet.write(start_row_index, 0, SUPER_EFFICIENCY_TARGETS_NOTE)
+        is_sbm = solution.model_type == 'SBM'
+        if is_sbm:
+            # zero values left out of the averages of SBM (Tone's rule)
+            for dmu_code in solution._input_data.DMU_codes_in_added_order:
+                for warning in solution.get_numerical_warnings(dmu_code):
+                    start_row_index += 1
+                    work_sheet.write(start_row_index, 0, '{0}: {1}'.format(
+                        solution._input_data.get_dmu_user_name(dmu_code),
+                        warning))
         work_sheet.write(start_row_index + 1, 0, 'DMU')
         work_sheet.write(start_row_index + 1, 1, 'Category')
         work_sheet.write(start_row_index + 1, 2, 'Original')
@@ -447,10 +456,14 @@ class SheetWithCategoricalVar(object):
 
                     target = calculate_target(category, all_lambda_vars,
                                               solution._input_data.coefficients)
-                    radial_reduction = calculate_radial_reduction(
-                        dmu_code, category, solution._input_data,
-                        solution.get_efficiency_score(dmu_code),
-                        solution.orientation)
+                    if is_sbm:
+                        # SBM has no radial part: the whole gap is slack
+                        radial_reduction = 0
+                    else:
+                        radial_reduction = calculate_radial_reduction(
+                            dmu_code, category, solution._input_data,
+                            solution.get_efficiency_score(dmu_code),
+                            solution.orientation)
                     non_radial_reduction = calculate_non_radial_reduction(
                         target, radial_reduction, original)
                     if abs(non_radial_reduction) < ZERO_TOLERANCE:
@@ -561,6 +574,12 @@ class FileWriter(object):
             sheet_with_categorical_var.create_sheet_input_output_data,
             sheet_with_categorical_var.create_sheet_weighted_data,
             sheet_with_categorical_var.create_sheet_targets]
+        if self.params.get_parameter_value('MODEL_TYPE').strip() == 'SBM':
+            # the SBM score is 1 - sum(v * x) + sum(u * y), not weighted
+            # outputs over weighted inputs, so weighted data would mislead;
+            # the weights are still written on InputOutputWeights
+            worksheets.remove(
+                sheet_with_categorical_var.create_sheet_weighted_data)
         if self.ranks:
             onion_rank_sheet = SheetOnionRank(self.ranks)
             worksheets.append(onion_rank_sheet.create_sheet_onion_rank)
