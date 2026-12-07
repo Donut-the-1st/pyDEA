@@ -10,6 +10,8 @@ The latest source version is available on github: https://github.com/araith/pyDE
 Installation
 ============
 
+*pyDEA* needs Python 3.12 or later. It solves its linear programmes with the `HiGHS <https://highs.dev>`_ solver, which pip installs with the other dependencies (the *highspy* and *pulp* packages).
+
 The *pyDEA* package can be installed via pip, easy_install or from source. In order to install it via pip open terminal and use the following command:
 
 *>> pip install pyDEA*
@@ -39,7 +41,7 @@ A standalone Windows build (no Python installation required) can be created with
 
 *>> powershell -ExecutionPolicy Bypass -File build_exe.ps1*
 
-This produces *dist\\pyDEA\\pyDEA.exe* (copy the whole *dist\\pyDEA* folder to distribute it). If `Inno Setup 6 <https://jrsoftware.org/isinfo.php>`_ is installed, an installer *dist\\pyDEA-setup.exe* is also created. The executable stores its log file and temporary files in *%LOCALAPPDATA%\\pyDEA*.
+This produces *dist\\pyDEA\\pyDEA.exe* (copy the whole *dist\\pyDEA* folder to distribute it). The licences of the bundled third-party software (HiGHS, PuLP, pybind11 and NumPy) are in the *licenses* folder. If `Inno Setup 6 <https://jrsoftware.org/isinfo.php>`_ is installed, an installer *dist\\pyDEA-setup.exe* is also created. The executable stores its log file and temporary files in *%LOCALAPPDATA%\\pyDEA*.
 
 To install PyInstaller run:
 *>> pip install pyinstaller*
