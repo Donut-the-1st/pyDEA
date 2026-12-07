@@ -1,8 +1,6 @@
 ''' This module contains class DataTabFrame that creates tab with all data.
 '''
 
-from openpyxl import load_workbook
-import os
 
 from tkinter import StringVar, E, N, W, S, Toplevel
 from tkinter.ttk import Frame, Button, LabelFrame
@@ -17,6 +15,8 @@ from pyDEA.core.utils.dea_utils import calculate_nb_pages
 from pyDEA.core.data_processing.read_data import read_data
 from pyDEA.core.gui_modules.load_xlsx_gui import AskSheetName
 from pyDEA.core.data_processing.save_data_to_file import save_data_to_xlsx
+from pyDEA.core.data_processing.file_format import (
+    detect_file_format, load_xlsx_workbook, XLSX)
 
 
 def remove_star(file_name):
@@ -240,7 +240,8 @@ class DataTabFrame(Frame):
     def load_file(self):
         ''' Asks user which data file should be loaded and loads specified file.
 
-            Only xlsx and csv files are allowed.
+            Only xlsx and csv files are allowed. Files with no extension
+            are loaded as xlsx or csv depending on their content.
         '''
         file_name = self._call_open_file_dialogue()
         if file_name:
@@ -307,10 +308,9 @@ class DataTabFrame(Frame):
             Args:
                 file_name (str): data file
         '''
-        just_name, extension = os.path.splitext(file_name)
         should_proceed = False
-        if extension == '.xlsx':
-            book = load_workbook(file_name, data_only = True)
+        if detect_file_format(file_name) == XLSX:
+            book = load_xlsx_workbook(file_name, data_only=True)
             names = book.sheetnames
             nb_names = len(names)
             if nb_names == 0:

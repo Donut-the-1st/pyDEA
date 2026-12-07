@@ -141,7 +141,8 @@ class SolutionTabFrame(Frame):
             if file_name or dir_name:
                 print(file_name)
                 self.status_lbl.config(text='Saving solution to file...')
-                if file_name.endswith('.xlsx'):
+                if file_name:
+                    # the user chose xlsx, whatever extension the name has
                     work_book = XlsxWorkbook()
                 else:
                     # all not supported formats will be written to csv

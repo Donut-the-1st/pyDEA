@@ -7,6 +7,11 @@ All input files must be Excel (.xlsx) or CSV files. The .xlsx files can be gener
 .csv can be generated using basic text editors or obtained via data
 exporting tools. Data must be in the correct format as outlined below.
 
+A file name may also have no extension. Such a file is read as Excel if
+its content is an .xlsx workbook, and as CSV otherwise. When data is saved
+to a new file with no extension, it is written as .xlsx; an existing file
+with no extension keeps its format. Other extensions are not supported.
+
 Data Format
 -----------
 
