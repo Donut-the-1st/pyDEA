@@ -104,8 +104,8 @@ def test_failed_peel_is_reported_for_any_model(monkeypatch, tmp_path,
     original = run_routine.peel_the_onion_method
     calls = []
 
-    def peel_that_fails_first(model):
-        solution, ranks, state = original(model)
+    def peel_that_fails_first(*args):
+        solution, ranks, state = original(*args)
         calls.append(state)
         return solution, ranks, state and len(calls) > 1
 
@@ -132,3 +132,25 @@ def test_targets_note_with_super_efficiency(super_efficiency, tmp_path):
     notes = [row[0] for row in rows
              if row[0] == SUPER_EFFICIENCY_TARGETS_NOTE]
     assert len(notes) == (2 if super_efficiency else 0)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_peel_with_super_efficiency_has_standard_tiers(dea_form, rts,
+                                                       tmp_path, capsys):
+    # Tiers come from the standard model. Super efficiency used to decide
+    # them, so under VRS the peel stopped in tier 1 (the VRS super
+    # efficiency LP is infeasible for H14 in input and H1 in output
+    # orientation) and other DMUs were ranked 'Infeasible/unbounded'.
+    standard = _onion_ranks(_run(_params(rts, 'both', dea_form=dea_form),
+                                 tmp_path / 'standard'))
+    capsys.readouterr()
+    super_eff = _onion_ranks(_run(_params(rts, 'both', super_efficiency='yes',
+                                          dea_form=dea_form),
+                                  tmp_path / 'super'))
+    output = capsys.readouterr().out
+    assert 'Peel the onion stopped early' not in output
+    assert super_eff == standard
+    for ranks in super_eff.values():
+        assert all(isinstance(rank, int) for rank in ranks.values()), ranks
+

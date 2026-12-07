@@ -140,11 +140,14 @@ class SheetOnionRank(object):
                 if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     work_sheet.write(row_index, 1,
                                      solution.get_efficiency_score(dmu_code))
-                    work_sheet.write(row_index, 2, ranks[dmu_code])
                 else:
                     work_sheet.write(
                         row_index, 1,
                         lp_status_text(solution.lp_status[dmu_code]))
+                # tiers come from the standard model, so a DMU has a tier
+                # even if its LP in this model (e.g. super efficiency under
+                # VRS) is infeasible
+                work_sheet.write(row_index, 2, ranks[dmu_code])
                 row_index += 1
             return row_index
         # nothing written: the next solution starts at the same row
