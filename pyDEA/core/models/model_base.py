@@ -38,7 +38,11 @@ class ModelBase(object):
         check_input_and_output_categories(self.input_data)
         model_solution = self._create_solution()
         self._create_lp()
-        for count, dmu_code in enumerate(self.input_data.DMU_codes):
+        # a fixed order: with model reuse (dea_utils.LP_REUSE) each solve
+        # starts from the previous DMU's solution, so the set's order, which
+        # changes between runs, would change which of several optimal
+        # weights and lambdas are reported
+        for count, dmu_code in enumerate(sorted(self.input_data.DMU_codes)):
             self.run_for_one_DMU(dmu_code, model_solution)
             # self.lp_model.writeLP("dmu_{0}.txt".format(dmu_code))
             self.update_dmu_str_var()
