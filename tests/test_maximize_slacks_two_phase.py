@@ -26,10 +26,10 @@ from pyDEA.core.data_processing.read_data import construct_input_data_instance
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files
 
 TOL = 1e-6
-# Slacks are sums of lambda * data. CBC reports solutions with about 8
-# significant digits and phase 2 fixes theta/phi within a relative band of
-# 1e-7, so slacks are compared with a tolerance relative to the data of the
-# DMU (see _slack_tol).
+# Slacks are sums of lambda * data. Solutions are accurate to the solver's
+# tolerances (CBC, used before HiGHS, reported about 8 significant digits)
+# and phase 2 fixes theta/phi within a relative band of 1e-7, so slacks are
+# compared with a tolerance relative to the data of the DMU (see _slack_tol).
 SLACK_REL_TOL = 1e-6
 
 
