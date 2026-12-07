@@ -1,11 +1,10 @@
 ''' This module contains helper functions for building and editing PuLP
     linear programs, and the LP status codes and texts used by pyDEA.
 
-    PuLP 3 and PuLP 4 differ in how an existing constraint or the objective
-    is edited: in PuLP 3 the terms of a constraint live in constraint.expr,
-    in PuLP 4 they are edited on the constraint itself, and LpProblem.objective
-    returns a new expression every time it is read. All edits of existing
-    constraints and of the objective go through the functions below.
+    LpProblem.objective returns a new expression every time it is read, and
+    PuLP records edits of an LP so that a resolve can update the model the
+    solver already holds. All edits of existing constraints and of the
+    objective go through the functions below.
 
     Attributes:
         LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL, LP_STATUS_INFEASIBLE,
@@ -61,10 +60,10 @@ def in_name_order(indices):
     ''' Sorts indices of variables created with LpProblem.add_variable_dicts
         in the order of the variable names PuLP generates for them.
 
-        PuLP 4 passes variables to the solver in the order they were created,
-        PuLP 3 sorted by name. The order can decide which of several optimal
-        solutions the solver returns, so pyDEA creates variables in name
-        order to get the same solutions with both versions.
+        PuLP passes variables to the solver in the order they were created
+        (PuLP 3 sorted them by name). The order can decide which of several
+        optimal solutions the solver returns, so pyDEA creates variables in
+        name order.
 
         Args:
             indices (iterable of str): indices, e.g. category names.
@@ -116,11 +115,7 @@ def set_constraint_coefficient(constraint, variable, value):
             variable (pulp.LpVariable): variable.
             value (double): new coefficient.
     '''
-    expr = getattr(constraint, 'expr', None)
-    if expr is not None:  # PuLP 3
-        expr[variable] = value
-    else:
-        constraint[variable] = value
+    constraint[variable] = value
 
 
 def add_to_constraint(constraint, expression):
@@ -143,18 +138,13 @@ def remove_from_constraint(constraint, variable):
             constraint (pulp.LpConstraint): constraint.
             variable (pulp.LpVariable): variable.
     '''
-    expr = getattr(constraint, 'expr', None)
-    if expr is not None:  # PuLP 3
-        if variable in expr:
-            del expr[variable]
-    else:
-        del constraint[variable]
+    del constraint[variable]
 
 
 def set_objective_coefficient(lp_model, variable, value):
     ''' Sets the coefficient of a given variable in the objective function
-        of an LP. In PuLP 4, LpProblem.objective returns a copy, so the
-        changed expression is assigned back.
+        of an LP. LpProblem.objective returns a copy, so the changed
+        expression is assigned back.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
@@ -168,7 +158,8 @@ def set_objective_coefficient(lp_model, variable, value):
 
 def finite_bound(bound):
     ''' Returns a given variable bound, or None if the variable has no such
-        bound. PuLP 3 uses None for a missing bound, PuLP 4 uses infinity.
+        bound (PuLP uses infinity for a missing bound; None is also
+        accepted).
 
         Args:
             bound (double or None): lowBound or upBound of a variable.

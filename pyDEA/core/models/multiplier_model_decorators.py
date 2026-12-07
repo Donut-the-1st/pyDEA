@@ -243,7 +243,7 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
                 objective[var] = (
                     -self._model_to_decorate.input_data.coefficients[
                         dmu_code, category])
-        # LpProblem.objective returns a copy in PuLP 4
+        # LpProblem.objective returns a copy
         self.lp_model.objective = objective
 
     def _get_variables(self):
