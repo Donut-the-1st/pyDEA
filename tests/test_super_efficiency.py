@@ -17,7 +17,10 @@ from pyDEA.core.data_processing.read_data import (
     convert_to_dictionary,
     read_data,
 )
+from pyDEA.core.models import model_base
 from pyDEA.core.utils.dea_utils import create_params_str
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE,
+                                      LP_STATUS_INFEASIBLE_OR_UNBOUNDED)
 from pyDEA.core.utils.model_builder import build_models
 
 import tests.utils_for_tests as utils_for_tests
@@ -138,3 +141,28 @@ def test_multiplier_super_efficiency_scores_match_envelopment():
     assert envelopment['input orientation, VRS']['H10'] == pytest.approx(
         1.4706, abs=1e-4)
     assert max(multiplier['input orientation, CRS'].values()) > 1
+
+
+def test_infeasible_or_unbounded_super_efficiency_lp_gives_no_score(
+        monkeypatch):
+    # HiGHS may prove in presolve that an LP has no optimal solution
+    # without saying whether it is infeasible or unbounded. Such DMUs get
+    # no super efficiency score, like DMUs with infeasible LPs.
+    real_solve_lp = model_base.solve_lp
+    statuses = []
+
+    def solve_lp(lp_model, options=None):
+        status = real_solve_lp(lp_model, options)
+        if status == LP_STATUS_INFEASIBLE:
+            status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
+            lp_model.pydea_lp_status = status
+        statuses.append(status)
+        return status
+
+    monkeypatch.setattr(model_base, 'solve_lp', solve_lp)
+    envelopment = _solve_super_efficiency_models('env')
+    assert LP_STATUS_INFEASIBLE_OR_UNBOUNDED in statuses
+    assert 'H14' not in envelopment['input orientation, VRS']
+    assert 'H1' not in envelopment['output orientation, VRS']
+    assert envelopment['input orientation, VRS']['H10'] == pytest.approx(
+        1.4706, abs=1e-4)

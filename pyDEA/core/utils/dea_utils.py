@@ -40,9 +40,12 @@ from importlib.resources import files
 import logging
 from logging.config import fileConfig
 
+import highspy
 import pulp
 
-from pyDEA.core.utils.lp_utils import LP_STATUS_NOT_SOLVED
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+                                      LP_STATUS_NOT_SOLVED,
+                                      LP_STATUS_UNDEFINED)
 
 LOG_FILE = 'logging_config.ini'
 PACKAGE = 'pyDEA'
@@ -192,8 +195,29 @@ def solve_lp(lp_model, options=None):
     '''
     result = lp_model.solve(get_lp_solver(options))
     status = int(result.status)
+    if (status == LP_STATUS_UNDEFINED and
+            _highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnboundedOrInfeasible):
+        status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
     lp_model.pydea_lp_status = status
     return status
+
+
+def _highs_model_status(lp_model):
+    ''' Returns HiGHS's own status of the last solve of a given LP.
+
+        PuLP reports HiGHS's "infeasible or unbounded" (the LP has no
+        optimal solution, but HiGHS did not establish which of the two
+        holds, typically in presolve) as undefined, together with solver
+        errors; this status tells them apart.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program solved by HiGHS.
+
+        Returns:
+            highspy.HighsModelStatus: model status.
+    '''
+    return lp_model.solverModel.getModelStatus()
 
 
 def get_lp_status(lp_model):

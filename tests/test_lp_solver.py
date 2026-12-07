@@ -3,12 +3,14 @@
 '''
 import math
 
+import highspy
 import pulp
 import pytest
 
 from pyDEA.core.utils import dea_utils
 from pyDEA.core.utils.lp_utils import (
-    LP_STATUS_INFEASIBLE, LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL,
+    LP_STATUS_INFEASIBLE, LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+    LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL,
     LP_STATUS_UNBOUNDED, LP_STATUS_UNDEFINED, add_to_constraint, finite_bound,
     get_constraint, in_name_order, lp_status_text, remove_from_constraint,
     set_constraint_coefficient, set_objective_coefficient)
@@ -78,17 +80,50 @@ def test_solve_lp_returns_and_stores_status():
     assert dea_utils.get_lp_status(infeasible) == LP_STATUS_INFEASIBLE
 
 
+def test_infeasible_or_unbounded_status(monkeypatch):
+    # PuLP reports HiGHS's "infeasible or unbounded" as undefined, like a
+    # solver error; solve_lp tells them apart
+    def undefined(self, lp, result=None):
+        return pulp.LpSolveStatus.Undefined, False
+
+    monkeypatch.setattr(pulp.HiGHS, 'findSolutionValues', undefined)
+    lp_model, x, y = _small_lp(pulp.LpMinimize)
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_UNDEFINED
+    monkeypatch.setattr(
+        dea_utils, '_highs_model_status',
+        lambda lp: highspy.HighsModelStatus.kUnboundedOrInfeasible)
+    assert (dea_utils.solve_lp(lp_model) ==
+            LP_STATUS_INFEASIBLE_OR_UNBOUNDED)
+    assert (dea_utils.get_lp_status(lp_model) ==
+            LP_STATUS_INFEASIBLE_OR_UNBOUNDED)
+
+
 @pytest.mark.parametrize('code, text', [
     (LP_STATUS_NOT_SOLVED, 'Not Solved'), (LP_STATUS_OPTIMAL, 'Optimal'),
     (LP_STATUS_INFEASIBLE, 'Infeasible'), (LP_STATUS_UNBOUNDED, 'Unbounded'),
-    (LP_STATUS_UNDEFINED, 'Undefined')])
+    (LP_STATUS_UNDEFINED, 'Not solved: solver error'),
+    (LP_STATUS_INFEASIBLE_OR_UNBOUNDED, 'Infeasible or unbounded'),
+    (-4, 'Not solved: time limit reached'),
+    (-5, 'Not solved: memory limit reached'),
+    (-6, 'Not solved: node limit reached'),
+    (-7, 'Not solved: gap limit reached'),
+    (-8, 'Not solved: iteration limit reached'),
+    (-9, 'Not solved: solution limit reached'),
+    (-10, 'Not solved: interrupted'),
+    (-11, 'Not solved: stopped'),
+    (-12, 'Not solved: numerical error')])
 def test_lp_status_text(code, text):
-    # these texts appear in solution files and must not change
+    # these texts appear in solution files
     assert lp_status_text(code) == text
 
 
+def test_every_pulp_status_has_text():
+    for status in pulp.LpSolveStatus:
+        assert not lp_status_text(status).startswith('Unknown')
+
+
 def test_lp_status_text_of_unknown_code():
-    assert isinstance(lp_status_text(-99), str)
+    assert lp_status_text(-99) == 'Unknown status -99'
 
 
 def test_get_lp_solver_returns_same_solver():

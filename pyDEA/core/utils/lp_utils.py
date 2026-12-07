@@ -10,24 +10,39 @@
         LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL, LP_STATUS_INFEASIBLE,
         LP_STATUS_UNBOUNDED, LP_STATUS_UNDEFINED (int): LP status codes,
             the same values as PuLP's status codes.
+        LP_STATUS_INFEASIBLE_OR_UNBOUNDED (int): pyDEA's code for an LP
+            that HiGHS proved infeasible or unbounded without saying which.
 '''
 import math
-
-import pulp
 
 LP_STATUS_NOT_SOLVED = 0
 LP_STATUS_OPTIMAL = 1
 LP_STATUS_INFEASIBLE = -1
 LP_STATUS_UNBOUNDED = -2
 LP_STATUS_UNDEFINED = -3
+# pyDEA's own code, not a PuLP status: HiGHS proved that the LP is
+# infeasible or unbounded, but not which (PuLP reports this as undefined)
+LP_STATUS_INFEASIBLE_OR_UNBOUNDED = -100
 
-# texts shown to the user (solution files and GUI)
+# texts shown to the user (solution files and GUI). Codes -4 to -12 are
+# PuLP 4's statuses for a solver that stopped early; they can only occur
+# with solver limits, which pyDEA does not set.
 _LP_STATUS_TEXT = {
     LP_STATUS_NOT_SOLVED: 'Not Solved',
     LP_STATUS_OPTIMAL: 'Optimal',
     LP_STATUS_INFEASIBLE: 'Infeasible',
     LP_STATUS_UNBOUNDED: 'Unbounded',
-    LP_STATUS_UNDEFINED: 'Undefined',
+    LP_STATUS_UNDEFINED: 'Not solved: solver error',
+    LP_STATUS_INFEASIBLE_OR_UNBOUNDED: 'Infeasible or unbounded',
+    -4: 'Not solved: time limit reached',
+    -5: 'Not solved: memory limit reached',
+    -6: 'Not solved: node limit reached',
+    -7: 'Not solved: gap limit reached',
+    -8: 'Not solved: iteration limit reached',
+    -9: 'Not solved: solution limit reached',
+    -10: 'Not solved: interrupted',
+    -11: 'Not solved: stopped',
+    -12: 'Not solved: numerical error',
 }
 
 
@@ -41,15 +56,8 @@ def lp_status_text(lp_status):
             str: status text.
     '''
     lp_status = int(lp_status)
-    text = _LP_STATUS_TEXT.get(lp_status)
-    if text is None:
-        # status codes that only newer PuLP versions return (e.g. time limit)
-        status_enum = getattr(pulp, 'LpSolveStatus', None)
-        try:
-            text = status_enum(lp_status).name
-        except (TypeError, ValueError):
-            text = 'Unknown status {0}'.format(lp_status)
-    return text
+    return _LP_STATUS_TEXT.get(lp_status,
+                               'Unknown status {0}'.format(lp_status))
 
 
 # characters that PuLP replaces by '_' in variable names
