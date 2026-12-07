@@ -5,11 +5,11 @@
     Why this is needed: the optimal face of a multiplier model can be
     unbounded along directions that involve free variables (the VRS
     intercept, weights of weakly disposable categories) or weights of
-    categories that are zero for the DMU under consideration. CBC's dual
-    simplex may then leave such variables at its internal "fake" bound
-    (about 1e10). CBC reports values with only about 8 significant digits,
-    so at this magnitude the reported weights no longer satisfy the
-    constraints or reproduce the optimal objective value.
+    categories that are zero for the DMU under consideration. A simplex
+    solver may then return a vertex with very large weights (CBC, used
+    before HiGHS, returned weights of about 1e10). At such magnitudes the
+    weights lose their precision: they no longer satisfy the constraints
+    or reproduce the optimal objective value within the tolerances below.
 
     The functions below detect such solutions (check_primal), compute a
     certified optimal objective value from the dual solution
@@ -19,12 +19,15 @@
     this selection does not change efficiency scores; the choice of the
     particular optimal point is arbitrary.
 
-    A second problem has the same symptoms: with badly scaled data, CBC may
+    A second problem has the same symptoms: with badly scaled data, a
+    solver that checks feasibility on its internally scaled problem may
     return a slightly infeasible point and a non-optimal dual solution as
-    optimal (see STRICT_SOLVER_OPTIONS). Then the objective value itself is
-    wrong. Before the selection above, such LPs are solved again with
-    stricter solver options (MultiplierModelBase._resolve_if_inaccurate),
-    using is_solution_consistent, save_solution and restore_solution.
+    optimal (CBC did this on tests/dataFromDEAbook_page181.xlsx and
+    tests/Book1.xlsx). Then the objective value itself is wrong. Before the
+    selection above, such LPs are solved again with stricter solver
+    options (STRICT_SOLVER_OPTIONS, MultiplierModelBase.
+    _resolve_if_inaccurate), using is_solution_consistent, save_solution
+    and restore_solution.
 '''
 import pulp
 
@@ -35,21 +38,28 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, finite_bound,
 # relative tolerance for objective gap and constraint violations
 FEASIBILITY_TOLERANCE = 1e-5
 # maximum allowed ratio between the sum of absolute terms of a row and its
-# value; CBC reports about 8 significant digits, so the absolute error of a
-# recomputed row is roughly this ratio times 1e-8
+# value: the absolute error of a recomputed row grows with this ratio times
+# the relative precision of the reported values (about 1e-8 for CBC's text
+# output, which this limit was set for; HiGHS reports doubles)
 MAX_CANCELLATION_RATIO = 1e6
 # relative tolerance used when checking signs of dual values
 DUAL_SIGN_TOLERANCE = 1e-6
 # relative tolerances of the objective bound in the second stage
 SECOND_STAGE_TOLERANCES = (1e-9, 1e-7, 1e-5)
-# CBC options tried, in this order, when a solution fails the checks below.
-# CBC checks primal feasibility on its internally scaled problem with an
-# absolute tolerance of 1e-7. When the rows are scaled down by a factor of
-# about 1e5 (data of order 1e5), the original constraints may be violated by
-# about 1e-2, and CBC reports this point and a non-optimal dual solution as
-# optimal; see MultiplierModelBase._resolve_if_inaccurate.
-STRICT_SOLVER_OPTIONS = ({'primal_feasibility_tolerance': 1e-10},
-                         {'simplex_scale_strategy': 0})
+# HiGHS options tried, in this order, when a solution fails the checks
+# below (see MultiplierModelBase._resolve_if_inaccurate). The simplex method
+# checks feasibility on the scaled (and presolved) problem with absolute
+# tolerances of 1e-7. With data of very different magnitudes, a point that
+# passes there may violate the original constraints, and its dual solution
+# may not be optimal. Each set adds to the previous one: feasibility
+# tolerances of 1e-10, then presolve off, then scaling off.
+_STRICT_TOLERANCES = {'primal_feasibility_tolerance': 1e-10,
+                      'dual_feasibility_tolerance': 1e-10}
+STRICT_SOLVER_OPTIONS = (
+    _STRICT_TOLERANCES,
+    dict(_STRICT_TOLERANCES, presolve='off'),
+    dict(_STRICT_TOLERANCES, presolve='off', simplex_scale_strategy=0),
+)
 
 
 def _sense_sign(lp_model):
@@ -317,7 +327,7 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
 
     for relative_tolerance in SECOND_STAGE_TOLERANCES:
         tolerance = relative_tolerance * scale
-        # PuLP 4 copies the variables, PuLP 3 shares them with lp_model
+        # the copy has its own variables, matched to lp_model's by name
         second_stage = lp_model.deepcopy()
         second_stage.name = 'Multiplier_model_weight_selection'
         copies = second_stage.variablesDict()

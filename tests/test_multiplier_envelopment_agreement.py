@@ -24,7 +24,8 @@ from pyDEA.core.data_processing.read_data import (
     construct_input_data_instance, convert_to_dictionary, read_data)
 from pyDEA.core.models import multiplier_model_base
 from pyDEA.core.models.multiplier_solution_check import (
-    check_primal, is_solution_consistent, restore_solution, save_solution)
+    STRICT_SOLVER_OPTIONS, check_primal, is_solution_consistent,
+    restore_solution, save_solution)
 from pyDEA.core.utils import dea_utils
 from pyDEA.core.utils.dea_utils import create_params_str
 from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE, LP_STATUS_OPTIMAL,
@@ -155,3 +156,41 @@ def test_bound_violation_is_scaled_by_coefficients():
     v.varValue = 0
     w.varValue = 1
     assert check_primal(lp_model)[0]
+
+
+def test_price_ratio_multiplier_score_of_h11():
+    # CBC from cbcbox 2.929 returned an infeasible point labelled optimal
+    # for this LP (0.86518); see pulp4-cbc-issue-repro.py
+    categories, xls_data, dmu_name, sheet_name = read_data(
+        'tests/dataFromDEAbook_page181.xlsx')
+    coefficients, has_same_dmus = convert_to_dictionary(xls_data)
+    model_input = construct_input_data_instance(categories, coefficients)
+    params = Parameters()
+    params.update_parameter('INPUT_CATEGORIES', 'Doctors; Nurses')
+    params.update_parameter('OUTPUT_CATEGORIES', 'Outpatients; Inpatients')
+    params.update_parameter('DEA_FORM', 'multi')
+    params.update_parameter('RETURN_TO_SCALE', 'CRS')
+    params.update_parameter('ORIENTATION', 'input')
+    params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0')
+    params.update_parameter(
+        'PRICE_RATIO_RESTRICTIONS',
+        'Nurses/Doctors >= 0.2; Nurses/Doctors <= 5; '
+        'Inpatients/Outpatients >= 0.2; Inpatients/Outpatients <= 5')
+    models, all_params = build_models(params, model_input)
+    solution = models[0].run()
+    h11 = model_input._DMU_user_name_to_code['H11']
+    assert solution.efficiency_scores[h11] == pytest.approx(0.8494263,
+                                                            abs=1e-7)
+    assert solution.get_numerical_warnings() == {}
+
+
+@pytest.mark.parametrize('options', STRICT_SOLVER_OPTIONS)
+def test_strict_solver_options_are_accepted(options):
+    lp_model = pulp.LpProblem('small_lp', pulp.LpMaximize)
+    x = lp_model.add_variable('x', 0)
+    y = lp_model.add_variable('y', 0)
+    lp_model += 3 * x + 2 * y
+    lp_model += (x + y <= 4, 'c1')
+    lp_model += (2 * x + y <= 6, 'c2')
+    assert dea_utils.solve_lp(lp_model, options) == LP_STATUS_OPTIMAL
+    assert is_solution_consistent(lp_model)
