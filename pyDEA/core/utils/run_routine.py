@@ -119,7 +119,11 @@ class RunMethodBase(object):
                                                       rts_solutions),
                             param_strs, solutions)
                     elif (params.get_parameter_value('RETURN_TO_SCALE') ==
-                            'both'):
+                            'both' and model_factory.get_model_type(params)
+                            != model_factory.MODEL_TYPE_SBM):
+                        # SBM runs get no returns-to-scale labels: the
+                        # lambda-sum test belongs to radial projections;
+                        # radial CRS and VRS runs give the labels
                         derive_returns_to_scale_classification(param_strs,
                                                                solutions)
 

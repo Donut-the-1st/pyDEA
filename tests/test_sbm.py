@@ -501,3 +501,38 @@ def test_sbm_output_zero_data_note(tmp_path):
              'left out of the average' in value]
     assert notes == ['F: SBM: I1 is zero and is left out of the average of '
                      'slack ratios of this DMU']
+
+
+@pytest.mark.parametrize('orientation', ['both', 'non'])
+def test_sbm_no_returns_to_scale_labels(orientation, tmp_path):
+    ''' SBM runs with RTS = both get no returns-to-scale labels, so the
+        Peers sheet has no classification column; the CRS and VRS blocks
+        are both written.
+    '''
+    sheets = _run_terminal(_terminal_params('both', orientation),
+                           tmp_path / 'out')
+    headings = [row[0] for row in sheets['EfficiencyScores']
+                if isinstance(row[0], str) and row[0].startswith('SBM')]
+    expected = 4 if orientation == 'both' else 2
+    assert len(headings) == expected
+    for row in sheets['Peers']:
+        assert 'Classification' not in row
+
+
+def test_sbm_everything_supported_together(tmp_path):
+    ''' Peel the onion, categorical DMUs, weakly disposable and
+        non-discretionary categories and RTS = both in one SBM run, written
+        to xlsx and to csv.
+    '''
+    params = _make_params(['Area', 'Books', 'Staff'], ['Regist', 'Borrow'],
+                          'non', 'both', PEEL_THE_ONION='yes',
+                          CATEGORICAL_CATEGORY='Category',
+                          WEAKLY_DISPOSAL_CATEGORIES='Staff',
+                          NON_DISCRETIONARY_CATEGORIES='Area')
+    params.update_parameter('DATA_FILE',
+                            'tests/categorical_test_from_book.xlsx')
+    sheets = _run_terminal(params, tmp_path / 'xlsx')
+    assert 'OnionRank' in sheets
+    assert 'WeightedData' not in sheets
+    files = _run_terminal(params, tmp_path / 'csv', 'csv')
+    assert files
