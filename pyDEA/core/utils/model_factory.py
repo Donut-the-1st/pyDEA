@@ -31,6 +31,7 @@ from pyDEA.core.models.bound_generators import generate_lower_bound_for_efficien
 from pyDEA.core.models.super_efficiency_model import SupperEfficiencyModel
 from pyDEA.core.models.maximize_slacks import MaximizeSlacksModel
 from pyDEA.core.models.categorical_dmus import ModelWithCategoricalDMUs
+from pyDEA.core.models.sbm_model import SBMModel, SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED
 import pyDEA.core.utils.dea_utils as dea_utils
 
 
@@ -545,8 +546,7 @@ def create_model(params, model_input):
                 ModelBase: allocated DEA model.
         '''
         if get_model_type(params) == MODEL_TYPE_SBM:
-            check_sbm_options(params)
-            raise ValueError('SBM models are not implemented yet')
+            return create_sbm_model(params, model_input)
         if params.get_parameter_value('ORIENTATION') == ORIENTATION_NON:
             raise ValueError('Orientation <non> (non-oriented) is only '
                              'available with <MODEL_TYPE> SBM')
@@ -558,3 +558,57 @@ def create_model(params, model_input):
         else:
             raise ValueError('Invalid value of parameter <DEA_FORM>')
 
+
+def create_sbm_model(params, model_input):
+    ''' Allocates a slacks-based measure (SBM) model based on given
+        parameters and input data.
+
+        Args:
+            params (Parameters): model parameters.
+            model_input (InputData): object that stores input data.
+
+        Raises:
+            ValueError: if SBM is combined with an option it does not
+                support, or if orientation, returns to scale or categories
+                have invalid values.
+
+        Returns:
+            ModelBase: allocated SBM model.
+    '''
+    check_sbm_options(params)
+    orientation = params.get_parameter_value('ORIENTATION')
+    if orientation not in (SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED):
+        raise ValueError('Unexpected value of parameter <ORIENTATION>')
+    return_to_scale = params.get_parameter_value('RETURN_TO_SCALE')
+    if return_to_scale not in ('CRS', 'VRS'):
+        raise ValueError('Unexpected value of parameter <RETURN_TO_SCALE>')
+    weakly_disposal_categories = params.get_set_of_parameters(
+        'WEAKLY_DISPOSAL_CATEGORIES')
+    if weakly_disposal_categories:
+        dea_utils.check_categories(weakly_disposal_categories,
+                                   model_input.categories)
+    non_discr_categories = params.get_set_of_parameters(
+        'NON_DISCRETIONARY_CATEGORIES')
+    if non_discr_categories:
+        if orientation == SBM_INPUT:
+            dea_utils.check_categories(non_discr_categories,
+                                       model_input.input_categories,
+                                       'For input-oriented model only'
+                                       ' input categories can be'
+                                       ' non-discretionary')
+        elif orientation == SBM_OUTPUT:
+            dea_utils.check_categories(non_discr_categories,
+                                       model_input.output_categories,
+                                       'For output-oriented model only'
+                                       ' output categories can be'
+                                       ' non-discretionary')
+        else:
+            dea_utils.check_categories(non_discr_categories,
+                                       model_input.categories)
+    model = SBMModel(model_input, orientation, return_to_scale == 'VRS',
+                     weakly_disposal_categories, non_discr_categories)
+    categorical_category = params.get_parameter_value(
+        'CATEGORICAL_CATEGORY')
+    if categorical_category:
+        model = ModelWithCategoricalDMUs(model, categorical_category)
+    return model

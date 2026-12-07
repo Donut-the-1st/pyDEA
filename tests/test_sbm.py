@@ -1,0 +1,389 @@
+''' Tests for the slacks-based measure (SBM) model of Tone (2001).
+
+    Scores are compared with hand-derived values and with an independent
+    reference written directly with PuLP from Tone's formulation: the
+    oriented models without the Charnes-Cooper transformation, and the
+    non-oriented model with its own transformation.
+'''
+import pulp
+import pytest
+
+import pyDEA.core.utils.model_factory as factory
+from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.data_processing.read_data import (construct_input_data_instance,
+                                                  convert_to_dictionary,
+                                                  read_data)
+from pyDEA.core.models.peel_the_onion import peel_the_onion_method
+from pyDEA.core.utils.dea_utils import clean_up_pickled_files, solve_lp
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+
+TOL = 1e-6
+
+SMALL_CATEGORIES = ['I1', 'I2', 'O1', 'O2']
+SMALL_DATA = {'A': [1, 3, 1, 1],
+              'B': [2, 1, 1, 1],
+              'C': [3, 1, 1, 1],
+              'D': [2, 1, 1, 0.5],
+              'E': [4, 4, 1, 1]}
+
+# hand-derived SBM scores of SMALL_DATA under CRS: C has an input slack of 1
+# (dominated by B), D an output slack of 0.5 (dominated by B) and E is
+# projected onto B with input slacks 2 and 3
+EXPECTED_SMALL_CRS = {
+    'input': {'A': 1, 'B': 1, 'C': 5 / 6, 'D': 1, 'E': 3 / 8},
+    'output': {'A': 1, 'B': 1, 'C': 1, 'D': 2 / 3, 'E': 5 / 12},
+    'non': {'A': 1, 'B': 1, 'C': 5 / 6, 'D': 2 / 3, 'E': 3 / 8}}
+
+
+@pytest.fixture(autouse=True)
+def remove_pickled_files(request):
+    request.addfinalizer(clean_up_pickled_files)
+
+
+def _make_params(inputs, outputs, orientation, rts, model_type='SBM',
+                 **extra):
+    params = Parameters()
+    params.update_parameter('INPUT_CATEGORIES', '; '.join(inputs))
+    params.update_parameter('OUTPUT_CATEGORIES', '; '.join(outputs))
+    params.update_parameter('DEA_FORM', 'env')
+    params.update_parameter('RETURN_TO_SCALE', rts)
+    params.update_parameter('ORIENTATION', orientation)
+    params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0')
+    params.update_parameter('MODEL_TYPE', model_type)
+    for name, value in extra.items():
+        params.update_parameter(name, value)
+    return params
+
+
+def _run(categories, data, inputs, outputs, orientation, rts, **extra):
+    ''' Builds the model the same way the application does and runs it.
+
+        Returns:
+            tuple: (input data, solution, model, dict that maps DMU names to
+                    internal DMU codes)
+    '''
+    model_input = construct_input_data_instance(categories, data)
+    params = _make_params(inputs, outputs, orientation, rts, **extra)
+    factory.add_input_and_output_categories(params, model_input)
+    model = factory.create_model(params, model_input)
+    solution = model.run()
+    codes = {name: code for code, name in
+             model_input.DMU_code_to_user_name.items()}
+    return model_input, solution, model, codes
+
+
+def _load(file_name):
+    categories, xls_data, _, _ = read_data(file_name)
+    coefficients, has_same_dmus = convert_to_dictionary(xls_data)
+    assert has_same_dmus is False
+    return categories, coefficients
+
+
+def _reference(categories, data, inputs, outputs, orientation, rts,
+               weakly=(), non_discretionary=(), reference_set=None):
+    ''' Independent SBM scores, written directly with PuLP from Tone's
+        model. Categories that are weakly disposable have no slack;
+        non-discretionary categories and categories with a zero value for
+        the DMU under consideration are left out of the averages.
+
+        Returns:
+            dict of str to double: DMU name to score.
+    '''
+    def value(dmu, category):
+        return data[dmu][categories.index(category)]
+
+    scores = {}
+    for dmu_o in data:
+        dmus = list(data) if reference_set is None else reference_set(dmu_o)
+        problem = pulp.LpProblem('reference', pulp.LpMinimize)
+        lambdas = {dmu: problem.add_variable('l_{0}'.format(dmu), 0)
+                   for dmu in dmus}
+        s_in = {i: problem.add_variable('sin_{0}'.format(i), 0) for i in inputs
+                if i not in weakly}
+        s_out = {r: problem.add_variable('sout_{0}'.format(r), 0)
+                 for r in outputs if r not in weakly}
+        avg_in = [i for i in s_in if i not in non_discretionary and
+                  value(dmu_o, i) != 0]
+        avg_out = [r for r in s_out if r not in non_discretionary and
+                   value(dmu_o, r) != 0]
+        if orientation == 'non':
+            t = problem.add_variable('t', 0)
+            scale = t
+        else:
+            t = None
+            scale = 1
+        for i in inputs:
+            row = pulp.lpSum(lambdas[d] * value(d, i) for d in dmus)
+            if i in s_in:
+                row += s_in[i]
+            problem += row == scale * value(dmu_o, i)
+        for r in outputs:
+            row = pulp.lpSum(lambdas[d] * value(d, r) for d in dmus)
+            if r in s_out:
+                row -= s_out[r]
+            problem += row == scale * value(dmu_o, r)
+        if rts == 'VRS':
+            problem += pulp.lpSum(lambdas.values()) == scale
+        input_term = pulp.lpSum(s_in[i] * (1 / (len(avg_in) *
+                                                value(dmu_o, i)))
+                                for i in avg_in)
+        output_term = pulp.lpSum(s_out[r] * (1 / (len(avg_out) *
+                                                  value(dmu_o, r)))
+                                 for r in avg_out)
+        if orientation == 'input':
+            problem += 1 - input_term
+        elif orientation == 'output':
+            problem.sense = pulp.LpMaximize
+            problem += output_term + 0
+        else:
+            problem += t - input_term
+            problem += t + output_term == 1
+        assert solve_lp(problem) == LP_STATUS_OPTIMAL, dmu_o
+        objective = pulp.value(problem.objective)
+        if orientation == 'output':
+            scores[dmu_o] = 1 / (1 + objective)
+        else:
+            scores[dmu_o] = objective
+    return scores
+
+
+def _assert_scores(solution, codes, expected, tol=TOL):
+    for name, score in expected.items():
+        code = codes[name]
+        assert solution.lp_status[code] == LP_STATUS_OPTIMAL, name
+        assert abs(solution.get_efficiency_score(code) - score) < tol, (
+            name, solution.get_efficiency_score(code), score)
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+def test_sbm_small_hand_checked(orientation):
+    _, solution, _, codes = _run(SMALL_CATEGORIES, SMALL_DATA,
+                                 ['I1', 'I2'], ['O1', 'O2'],
+                                 orientation, 'CRS')
+    _assert_scores(solution, codes, EXPECTED_SMALL_CRS[orientation])
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_matches_reference(orientation, rts):
+    for categories, data in [(SMALL_CATEGORIES, SMALL_DATA),
+                             _load('tests/DEA_example_data.xlsx')]:
+        _, solution, _, codes = _run(categories, data, ['I1', 'I2'],
+                                     ['O1', 'O2'], orientation, rts)
+        _assert_scores(solution, codes, _reference(
+            categories, data, ['I1', 'I2'], ['O1', 'O2'], orientation, rts))
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_strong_duality(orientation, rts):
+    ''' The score equals 1 - sum(v * x_o) + sum(u * y_o) (+ the VRS dual),
+        and the weights are bounded below as in Tone's dual.
+    '''
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    model_input, solution, _, codes = _run(categories, data, ['I1', 'I2'],
+                                           ['O1', 'O2'], orientation, rts)
+    for code in codes.values():
+        score = solution.get_efficiency_score(code)
+        x_term = sum(solution.get_input_dual(code, i) *
+                     model_input.coefficients[code, i] for i in ['I1', 'I2'])
+        y_term = sum(solution.get_output_dual(code, r) *
+                     model_input.coefficients[code, r] for r in ['O1', 'O2'])
+        vrs_term = solution.get_VRS_dual(code) if rts == 'VRS' else 0
+        assert abs(1 - x_term + y_term + vrs_term - score) < 1e-5, code
+        if orientation != 'output':
+            for i in ['I1', 'I2']:
+                assert solution.get_input_dual(code, i) * 2 * \
+                    model_input.coefficients[code, i] > 1 - 1e-5
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_units_invariance(orientation, rts):
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    scaled = {dmu: [value * 1000 if index == categories.index('I1') else
+                    value for index, value in enumerate(values)]
+              for dmu, values in data.items()}
+    _, solution, _, codes = _run(categories, data, ['I1', 'I2'],
+                                 ['O1', 'O2'], orientation, rts)
+    _, scaled_solution, _, scaled_codes = _run(
+        categories, scaled, ['I1', 'I2'], ['O1', 'O2'], orientation, rts)
+    for name, code in codes.items():
+        assert abs(solution.get_efficiency_score(code) -
+                   scaled_solution.get_efficiency_score(
+                       scaled_codes[name])) < 1e-6, name
+
+
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_properties_against_radial(rts):
+    ''' SBM scores never exceed radial scores of the same orientation, the
+        non-oriented score never exceeds either oriented score, VRS scores
+        are never below CRS scores, and a DMU is SBM efficient exactly when
+        the two-phase model gives theta = 1 and zero slacks.
+    '''
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    args = (categories, data, ['I1', 'I2'], ['O1', 'O2'])
+    sbm = {o: _run(*args, o, rts)[1] for o in ['input', 'output', 'non']}
+    _, _, _, codes = _run(*args, 'non', rts)
+    for orientation in ['input', 'output']:
+        model_input, radial, _, _ = _run(*args, orientation, rts,
+                                         model_type='radial')
+        for code in codes.values():
+            assert sbm[orientation].get_efficiency_score(code) <= \
+                radial.get_efficiency_score(code) + TOL
+            assert sbm['non'].get_efficiency_score(code) <= \
+                sbm[orientation].get_efficiency_score(code) + TOL
+    if rts == 'VRS':
+        crs = _run(*args, 'non', 'CRS')[1]
+        for code in codes.values():
+            assert sbm['non'].get_efficiency_score(code) >= \
+                crs.get_efficiency_score(code) - TOL
+
+    two_phase_input = construct_input_data_instance(categories, data)
+    params = _make_params(['I1', 'I2'], ['O1', 'O2'], 'input', rts,
+                          model_type='radial', MAXIMIZE_SLACKS='yes')
+    factory.add_input_and_output_categories(params, two_phase_input)
+    model = factory.create_model(params, two_phase_input)
+    first = model.run()
+    second = model.second_solution
+    for code in codes.values():
+        lambdas = second.get_lambda_variables(code)
+        theta = first.get_efficiency_score(code)
+        coeff = two_phase_input.coefficients
+        slack_total = sum(
+            abs(theta * coeff[code, i] - sum(v * coeff[d, i] for d, v in
+                                             lambdas.items()))
+            for i in ['I1', 'I2']) + sum(
+            abs(sum(v * coeff[d, r] for d, v in lambdas.items()) -
+                coeff[code, r]) for r in ['O1', 'O2'])
+        strongly_efficient = abs(theta - 1) < TOL and slack_total < 1e-4
+        assert (abs(sbm['non'].get_efficiency_score(code) - 1) < TOL) == \
+            strongly_efficient, code
+
+
+def test_sbm_lambdas_and_slacks():
+    ''' Lambda variables are L / t: their targets equal x - s- and y + s+,
+        so no target exceeds the input or falls short of the output.
+    '''
+    model_input, solution, _, codes = _run(SMALL_CATEGORIES, SMALL_DATA,
+                                           ['I1', 'I2'], ['O1', 'O2'],
+                                           'non', 'CRS')
+    lambdas = solution.get_lambda_variables(codes['E'])
+    assert set(lambdas) == {codes['B']}
+    assert abs(lambdas[codes['B']] - 1) < TOL
+    for code in codes.values():
+        lambdas = solution.get_lambda_variables(code)
+        for category in ['I1', 'I2', 'O1', 'O2']:
+            target = sum(value * model_input.coefficients[dmu, category]
+                         for dmu, value in lambdas.items())
+            original = model_input.coefficients[code, category]
+            if category.startswith('I'):
+                assert target <= original + TOL
+            else:
+                assert target >= original - TOL
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_does_not_depend_on_previous_dmu(orientation, rts):
+    ''' The LP is updated for each DMU: solving each DMU on a fresh LP must
+        give the same scores as solving all DMUs in a row.
+    '''
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    model_input, solution, model, codes = _run(
+        categories, data, ['I1', 'I2'], ['O1', 'O2'], orientation, rts)
+    for code in sorted(codes.values(), reverse=True):
+        fresh = model._create_solution()
+        model._create_lp()
+        model.run_for_one_DMU(code, fresh)
+        assert abs(fresh.get_efficiency_score(code) -
+                   solution.get_efficiency_score(code)) < TOL, code
+
+
+@pytest.mark.parametrize('orientation', ['output', 'non'])
+def test_sbm_weakly_disposable(orientation):
+    _, solution, _, codes = _run(SMALL_CATEGORIES, SMALL_DATA,
+                                 ['I1', 'I2'], ['O1', 'O2'], orientation,
+                                 'CRS', WEAKLY_DISPOSAL_CATEGORIES='O2')
+    expected = _reference(SMALL_CATEGORIES, SMALL_DATA, ['I1', 'I2'],
+                          ['O1', 'O2'], orientation, 'CRS', weakly={'O2'})
+    _assert_scores(solution, codes, expected)
+    # without a slack on O2, D's shortfall in O2 is no longer counted
+    assert abs(solution.get_efficiency_score(codes['D']) - 1) < TOL
+
+
+@pytest.mark.parametrize('orientation, category', [
+    ('input', 'I1'), ('output', 'O2'), ('non', 'I1'), ('non', 'O2')])
+def test_sbm_non_discretionary(orientation, category):
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    _, solution, _, codes = _run(categories, data, ['I1', 'I2'],
+                                 ['O1', 'O2'], orientation, 'VRS',
+                                 NON_DISCRETIONARY_CATEGORIES=category)
+    _assert_scores(solution, codes, _reference(
+        categories, data, ['I1', 'I2'], ['O1', 'O2'], orientation, 'VRS',
+        non_discretionary={category}))
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+def test_sbm_zero_data(orientation):
+    ''' A zero value leaves that category out of the averages of that DMU
+        only, and a warning names the category.
+    '''
+    data = dict(SMALL_DATA)
+    data['F'] = [0, 2, 1, 0]
+    data['G'] = [3, 3, 1, 0.5]
+    _, solution, model, codes = _run(SMALL_CATEGORIES, data, ['I1', 'I2'],
+                                     ['O1', 'O2'], orientation, 'CRS')
+    _assert_scores(solution, codes, _reference(
+        SMALL_CATEGORIES, data, ['I1', 'I2'], ['O1', 'O2'], orientation,
+        'CRS'))
+    warnings = solution.get_numerical_warnings(codes['F'])
+    assert (any('I1' in warning for warning in warnings) ==
+            (orientation != 'output'))
+    assert (any('O2' in warning for warning in warnings) ==
+            (orientation != 'input'))
+    assert solution.get_numerical_warnings(codes['G']) == []
+
+
+def test_sbm_categorical():
+    ''' Each DMU is compared with the DMUs of its own and lower categories.
+    '''
+    categories, data = _load('tests/categorical_test_from_book.xlsx')
+    inputs, outputs = ['Area', 'Books', 'Staff'], ['Regist', 'Borrow']
+    _, solution, _, codes = _run(categories, data, inputs, outputs, 'non',
+                                 'VRS', CATEGORICAL_CATEGORY='Category')
+    index = categories.index('Category')
+
+    def reference_set(dmu_o):
+        return [dmu for dmu in data
+                if int(data[dmu][index]) <= int(data[dmu_o][index])]
+    _assert_scores(solution, codes, _reference(
+        categories, data, inputs, outputs, 'non', 'VRS',
+        reference_set=reference_set))
+
+
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_sbm_peel_the_onion(rts):
+    ''' Peel tiers are strong-efficiency tiers: DMUs whose reference SBM
+        score is 1 among the DMUs still in play.
+    '''
+    categories, data = _load('tests/DEA_example_data.xlsx')
+    model_input = construct_input_data_instance(categories, data)
+    params = _make_params(['I1', 'I2'], ['O1', 'O2'], 'non', rts,
+                          PEEL_THE_ONION='yes')
+    factory.add_input_and_output_categories(params, model_input)
+    model = factory.create_model(params, model_input)
+    _, ranks, state = peel_the_onion_method(model)
+    assert state is True
+    remaining = set(data)
+    tier = 1
+    while remaining:
+        scores = _reference(categories, {d: data[d] for d in remaining},
+                            ['I1', 'I2'], ['O1', 'O2'], 'non', rts)
+        tier_dmus = {d for d, score in scores.items()
+                     if abs(score - 1) < TOL} or set(remaining)
+        for dmu in tier_dmus:
+            code = model_input._DMU_user_name_to_code[dmu]
+            assert ranks[code] == tier, (dmu, ranks[code], tier)
+        remaining -= tier_dmus
+        tier += 1
