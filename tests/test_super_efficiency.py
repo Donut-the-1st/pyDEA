@@ -151,8 +151,8 @@ def test_infeasible_or_unbounded_super_efficiency_lp_gives_no_score(
     real_solve_lp = model_base.solve_lp
     statuses = []
 
-    def solve_lp(lp_model, options=None):
-        status = real_solve_lp(lp_model, options)
+    def solve_lp(lp_model, options=None, **kwargs):
+        status = real_solve_lp(lp_model, options, **kwargs)
         if status == LP_STATUS_INFEASIBLE:
             status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
             lp_model.pydea_lp_status = status

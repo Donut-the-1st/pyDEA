@@ -41,10 +41,12 @@ import logging
 from logging.config import fileConfig
 
 import highspy
+import numpy as np
 import pulp
 
 from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
                                       LP_STATUS_NOT_SOLVED,
+                                      LP_STATUS_OPTIMAL,
                                       LP_STATUS_UNDEFINED)
 
 LOG_FILE = 'logging_config.ini'
@@ -97,6 +99,30 @@ class ObserverStringVar(StringVar):
 # used for DEA LPs runs on one thread anyway.
 HIGHS_THREADS = 1
 
+# How solve_lp(lp, reuse=True) solves an LP that HiGHS has solved before
+# and that was edited since (as ModelBase.run does for each DMU):
+#   'hot':  update the HiGHS model in place and start from the last basis;
+#   'cold': update the HiGHS model in place, but start without a basis;
+#   'off':  build the HiGHS model again, as for solve_lp(lp).
+# With 'hot' and 'cold', every solution of an updated model is checked (see
+# is_certified_optimal) and the LP is solved again from scratch if the check
+# fails: HiGHS can return a wrong optimum after a hot start (HiGHS issue
+# #3294), and on tests/dataFromDEAbook_page181.xlsx HiGHS 1.16 returns
+# status "unknown" after one hot start.
+# Efficiency scores are the same in every mode. With 'hot', degenerate LPs
+# (efficient DMUs) can end at another optimal vertex, so weights, duals and
+# lambdas pinned by some tests change. Until that is approved the default
+# is 'off'.
+LP_REUSE_MODES = ('hot', 'cold', 'off')
+LP_REUSE = 'off'
+
+# Relative tolerance of is_certified_optimal for primal and dual
+# feasibility and for the gap between the primal and dual objectives. On
+# the test data (including the 1000-DMU Book1) every measure stays below
+# 1e-12, after hot starts as well as fresh builds. A solution that fails
+# only costs a solve from scratch.
+CERTIFICATE_TOLERANCE = 1e-9
+
 # HiGHS options set for every DEA LP: the dual simplex method (which also
 # gives a basic solution with dual values), and a fixed random seed so that
 # results are the same on every run
@@ -125,6 +151,22 @@ class _DEASolver(pulp.HiGHS):
         '''
         return self._solve_as_minimisation(super().actualResolve, lp,
                                            **kwargs)
+
+    def buildSolverModel(self, lp):
+        ''' Builds the HiGHS model of a given LP from scratch.
+        '''
+        lp.pydea_model_reused = False
+        super().buildSolverModel(lp)
+
+    def applyChanges(self, lp, changes):
+        ''' Updates the HiGHS model of a given LP with the edits made since
+            its last solve (see pulp.LpProblem.resolve). With LP_REUSE set to
+            'cold', the basis of the last solve is dropped afterwards.
+        '''
+        super().applyChanges(lp, changes)
+        lp.pydea_model_reused = True
+        if LP_REUSE == 'cold':
+            lp.solverModel.clearSolver()
 
     @staticmethod
     def _solve_as_minimisation(solve, lp, **kwargs):
@@ -180,7 +222,13 @@ def get_lp_solver(options=None):
     return solver
 
 
-def solve_lp(lp_model, options=None):
+# counts of solve_lp(lp, reuse=True) calls that updated a HiGHS model in
+# place ('reused'), and of those whose solution was rejected and solved
+# again from scratch ('rejected'); for diagnostics and tests
+lp_reuse_counts = {'reused': 0, 'rejected': 0}
+
+
+def solve_lp(lp_model, options=None, reuse=False):
     ''' Solves a given LP with the solver returned by get_lp_solver().
         The status is also stored in the LP (see get_lp_status), because
         model decorators share the LP, but not their attributes.
@@ -189,18 +237,163 @@ def solve_lp(lp_model, options=None):
             lp_model (pulp.LpProblem): linear program.
             options (dict of str to object, optional): additional HiGHS
                 options, see get_lp_solver.
+            reuse (bool, optional): if True, and the LP was last solved
+                with the same options and only edited since, the HiGHS
+                model is updated instead of built again, as LP_REUSE says.
+                The solution of an updated model is accepted only if it is
+                optimal and passes is_certified_optimal; otherwise the LP is
+                solved again from scratch. Defaults to False.
 
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
-    result = lp_model.solve(get_lp_solver(options))
+    solver = get_lp_solver(options)
+    if reuse and LP_REUSE != 'off':
+        status = _lp_status(lp_model, lp_model.resolve(solver))
+        if getattr(lp_model, 'pydea_model_reused', False):
+            lp_reuse_counts['reused'] += 1
+            if (status != LP_STATUS_OPTIMAL or
+                    not is_certified_optimal(lp_model)):
+                lp_reuse_counts['rejected'] += 1
+                logging.getLogger().info(
+                    'Solution of an updated HiGHS model (status %s) was '
+                    'rejected; solving the LP again from scratch.', status)
+                status = _lp_status(lp_model, lp_model.solve(solver))
+    else:
+        status = _lp_status(lp_model, lp_model.solve(solver))
+    lp_model.pydea_lp_status = status
+    return status
+
+
+def _lp_status(lp_model, result):
+    ''' Returns pyDEA's status code of a solve.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS.
+            result (pulp.LpSolveStats): what solve() or resolve() returned.
+
+        Returns:
+            int: LP status code (see pyDEA.core.utils.lp_utils).
+    '''
     status = int(result.status)
     if (status == LP_STATUS_UNDEFINED and
             _highs_model_status(lp_model) ==
             highspy.HighsModelStatus.kUnboundedOrInfeasible):
         status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
-    lp_model.pydea_lp_status = status
     return status
+
+
+def is_certified_optimal(lp_model, tolerance=None):
+    ''' Checks the last HiGHS solution of a given LP independently of the
+        solver: the primal values must satisfy the rows and bounds of the
+        model HiGHS holds, the dual values must be feasible for its dual,
+        and the primal and dual objective values must agree. Together these
+        prove the solution optimal, up to the tolerance.
+
+        Row activities and reduced costs are recomputed from the model's
+        matrix, not taken from HiGHS. Violations and the gap are measured
+        relative to 1 plus the magnitude of the terms they are made of.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS
+                (always a minimisation problem for HiGHS, see _DEASolver).
+            tolerance (double, optional): relative tolerance, defaults to
+                CERTIFICATE_TOLERANCE.
+
+        Returns:
+            bool: True if the solution is certified optimal.
+    '''
+    measures = certificate_measures(lp_model)
+    if measures is None:
+        return False
+    if tolerance is None:
+        tolerance = CERTIFICATE_TOLERANCE
+    return max(measures.values()) <= tolerance
+
+
+def certificate_measures(lp_model):
+    ''' Returns the measures checked by is_certified_optimal.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS.
+
+        Returns:
+            dict of str to double: largest relative primal infeasibility
+                ('primal'), largest relative dual infeasibility ('dual') and
+                relative gap between primal and dual objective ('gap'); None
+                if HiGHS has no primal and dual solution or the model is a
+                maximisation problem.
+    '''
+    highs = lp_model.solverModel
+    solution = highs.getSolution()
+    lp = highs.getLp()
+    if (not solution.value_valid or not solution.dual_valid or
+            lp.sense_ != highspy.ObjSense.kMinimize):
+        return None
+    matrix = lp.a_matrix_
+    if matrix.format_ != highspy.MatrixFormat.kColwise:
+        return None
+    inf = highspy.kHighsInf
+    x = np.asarray(solution.col_value, dtype=np.float64)
+    y = np.asarray(solution.row_dual, dtype=np.float64)
+    cost = np.asarray(lp.col_cost_, dtype=np.float64)
+    col_lower = np.asarray(lp.col_lower_, dtype=np.float64)
+    col_upper = np.asarray(lp.col_upper_, dtype=np.float64)
+    row_lower = np.asarray(lp.row_lower_, dtype=np.float64)
+    row_upper = np.asarray(lp.row_upper_, dtype=np.float64)
+    num_row = len(row_lower)
+    num_col = len(x)
+    start = np.asarray(matrix.start_, dtype=np.int64)
+    rows = np.asarray(matrix.index_, dtype=np.int64)[:start[-1]]
+    values = np.asarray(matrix.value_, dtype=np.float64)[:start[-1]]
+    cols = np.repeat(np.arange(num_col), np.diff(start))
+
+    # primal feasibility of rows and columns
+    terms = values * x[cols]
+    activity = np.bincount(rows, weights=terms, minlength=num_row)
+    row_size = 1 + np.bincount(rows, weights=np.abs(terms),
+                               minlength=num_row)
+    row_violation = np.maximum(row_lower - activity, activity - row_upper)
+    col_violation = np.maximum(col_lower - x, x - col_upper)
+    primal = max(_largest(row_violation / row_size),
+                 _largest(col_violation / (1 + np.abs(x))))
+
+    # dual feasibility: a positive dual (reduced cost) needs a finite lower
+    # bound, a negative one a finite upper bound
+    dual_terms = values * y[rows]
+    reduced_cost = cost - np.bincount(cols, weights=dual_terms,
+                                      minlength=num_col)
+    col_size = 1 + np.abs(cost) + np.bincount(cols,
+                                              weights=np.abs(dual_terms),
+                                              minlength=num_col)
+    row_bound = np.where(y > 0, row_lower, row_upper)
+    col_bound = np.where(reduced_cost > 0, col_lower, col_upper)
+    row_unbounded = np.abs(row_bound) >= inf
+    col_unbounded = np.abs(col_bound) >= inf
+    dual = max(_largest(np.where(row_unbounded, np.abs(y), 0) /
+                        (1 + np.abs(y))),
+               _largest(np.where(col_unbounded, np.abs(reduced_cost), 0) /
+                        col_size))
+
+    # gap between the primal and dual objective values
+    primal_terms = cost * x
+    dual_parts = np.concatenate((
+        y * np.where(row_unbounded, 0, row_bound),
+        reduced_cost * np.where(col_unbounded, 0, col_bound)))
+    gap = (abs(primal_terms.sum() - dual_parts.sum()) /
+           (1 + np.abs(primal_terms).sum() + np.abs(dual_parts).sum()))
+    return {'primal': primal, 'dual': dual, 'gap': gap}
+
+
+def _largest(array):
+    ''' Largest value of an array, 0 for an empty array or if all values
+        are negative, infinity if a value is NaN.
+    '''
+    if not len(array):
+        return 0.0
+    if np.isnan(array).any():
+        return float('inf')
+    return max(0.0, float(array.max()))
 
 
 def _highs_model_status(lp_model):

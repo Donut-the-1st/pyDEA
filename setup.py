@@ -41,8 +41,9 @@ setup(
     # lambdas) is returned; update the pin only after comparing results with
     # the current version.
     python_requires='>=3.12',
+    # numpy comes with highspy; pyDEA also uses it to check solutions
     install_requires=['pulp[highs]>=4.3,<5', 'highspy>=1.16,<1.17',
-                      'openpyxl'],
+                      'numpy', 'openpyxl'],
     entry_points={
         'gui_scripts': [
             'pyDEA=pyDEA.main_gui:main',

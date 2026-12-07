@@ -60,7 +60,9 @@ class ModelBase(object):
                 model_solution (Solution): solution.
         '''
         self._update_lp(dmu_code)
-        solve_lp(self.lp_model)
+        # the LP was solved for the previous DMU and only edited since:
+        # HiGHS can update its model instead of building it again
+        solve_lp(self.lp_model, reuse=True)
         self._fill_solution(dmu_code, model_solution)
 
     def _fill_solution(self, dmu_code, model_solution):
