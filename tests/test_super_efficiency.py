@@ -10,6 +10,7 @@ from pyDEA.core.models.envelopment_model import EnvelopmentModelInputOriented
 from pyDEA.core.models.envelopment_model_decorators import DefaultConstraintCreator
 from pyDEA.core.models.envelopment_model_decorators import EnvelopmentModelVRSDecorator
 from pyDEA.core.models.bound_generators import generate_supper_efficiency_upper_bound
+from pyDEA.core.models.bound_generators import generate_upper_bound_for_efficiency_score
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
@@ -90,8 +91,33 @@ def test_superefficiency_and_peel_the_onion(categorical_data):
         EnvelopmentModelInputOriented(generate_supper_efficiency_upper_bound),
         DefaultConstraintCreator())
     super_efficiency_model = SupperEfficiencyModel(model)
+    standard_model = EnvelopmentModelBase(
+        categorical_data,
+        EnvelopmentModelInputOriented(
+            generate_upper_bound_for_efficiency_score),
+        DefaultConstraintCreator())
+    _, standard_ranks, standard_state = peel_the_onion_method(
+        standard_model)
+    assert standard_state is True
+
+    # tiers decided by super efficiency itself (no tier model) are the
+    # same under CRS
     model_solution, ranks, state = peel_the_onion_method(
         super_efficiency_model)
+    assert state is True
+    assert dict(ranks) == dict(standard_ranks)
+    assert ranks.super_efficiency is None
+
+    model_solution, ranks, state = peel_the_onion_method(
+        super_efficiency_model, standard_model, super_efficiency_model)
+    assert state is True
+    assert dict(ranks) == dict(standard_ranks)
+    assert set(ranks.super_efficiency) == set(ranks)
+    for dmu_code, rank in ranks.items():
+        if rank == 1:
+            assert (ranks.super_efficiency[dmu_code] ==
+                    model_solution.get_efficiency_score(dmu_code))
+            assert ranks.super_efficiency[dmu_code] >= 1 - 1e-7
 
 
 def _solve_super_efficiency_models(dea_form):

@@ -324,3 +324,19 @@ def test_two_phase_with_super_efficiency_matches_reference():
         tol = _slack_tol(model_input, code)
         assert all(slack > -tol for slack in slacks.values()), (name, slacks)
         assert abs(sum(slacks.values()) - ref[1]) < tol, (name, slacks, ref)
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+def test_two_phase_with_super_efficiency_and_one_dmu(orientation, rts):
+    # With a single DMU super efficiency solves no LP and gives score 1.
+    # Phase 2 used to read the status of that unsolved LP, so the second
+    # solution had status 'Not Solved' and no efficiency score.
+    model_input, first, second, codes = _run(
+        ['x', 'y'], {'A': [2, 3]}, ['x'], ['y'], orientation, rts,
+        super_efficiency='yes')
+    code = codes['A']
+    for solution in (first, second):
+        assert solution.lp_status[code] == LP_STATUS_OPTIMAL
+        assert solution.get_efficiency_score(code) == 1
+        assert solution.get_lambda_variables(code) == {}

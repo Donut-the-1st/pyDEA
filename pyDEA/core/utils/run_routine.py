@@ -16,6 +16,7 @@ from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
 import pyDEA.core.utils.model_builder as model_builder
+import pyDEA.core.utils.model_factory as model_factory
 from pyDEA.core.models.model_progress_bar_decorator import ProgressBarDecorator
 from pyDEA.core.models.peel_the_onion import peel_the_onion_method
 from pyDEA.core.data_processing.solution_text_writer import TxtWriter
@@ -64,30 +65,47 @@ class RunMethodBase(object):
 
                     solutions = []
 
-                    state = True
+                    failed_peel_runs = []
                     param_strs = []
+                    # one entry per entry of solutions: the peel the onion
+                    # ranks for a first phase solution, None for a second
+                    # phase solution
                     all_ranks = []
+                    call_peel_the_onion = params.get_parameter_value(
+                        'PEEL_THE_ONION')
                     run_date = datetime.datetime.today()
                     start_time = datetime.datetime.now()
                     for count, model_obj in enumerate(models):
                         model = self.decorate_model(model_obj)
-
-                        call_peel_the_onion = params.get_parameter_value(
-                            'PEEL_THE_ONION')
+                        str_to_write = create_params_str(all_params[count])
 
                         if call_peel_the_onion:
-                            model_solution, ranks, state = (
-                                peel_the_onion_method(model))
+                            tier_model = build_tier_model(all_params[count],
+                                                          model_input)
+                            if tier_model is not None:
+                                tier_model = self.decorate_model(tier_model)
+                            within_tier_model = (
+                                build_within_tier_super_efficiency_model(
+                                    all_params[count], model_input))
+                            if within_tier_model is not None:
+                                within_tier_model = self.decorate_model(
+                                    within_tier_model)
+                            model_solution, ranks, peel_state = (
+                                peel_the_onion_method(model, tier_model,
+                                                      within_tier_model))
                             all_ranks.append(ranks)
+                            if not peel_state:
+                                failed_peel_runs.append(str_to_write)
                         else:
                             model_solution = model.run()
 
-                        str_to_write = create_params_str(all_params[count])
                         param_strs.append(str_to_write)
                         solutions.append(model_solution)
                         try:
                             solutions.append(model.second_solution)
                             param_strs.append(str_to_write + ' second phase')
+                            if call_peel_the_onion:
+                                all_ranks.append(None)
                         except AttributeError:
                             pass
 
@@ -112,11 +130,13 @@ class RunMethodBase(object):
                                                 all_ranks, run_date,
                                                 total_seconds)
 
-                    if state is False:
-                        self.show_error('For one of the runs of the '
-                                        'peel-the-onion problem is infeasible'
-                                        ' or unbounded')
-                    self.show_success()
+                    if failed_peel_runs:
+                        self.show_error(
+                            'Peel the onion stopped early because an LP is '
+                            'infeasible or unbounded in: ' +
+                            '; '.join(failed_peel_runs))
+                    else:
+                        self.show_success()
                 except Exception as excinfo:
                     self.show_error(excinfo)
                 else:
@@ -408,6 +428,59 @@ def needs_standard_models_for_rts(params):
     '''
     return (params.get_parameter_value('RETURN_TO_SCALE') == 'both' and
             bool(params.get_parameter_value('USE_SUPER_EFFICIENCY')))
+
+
+def build_tier_model(params, model_input):
+    ''' Creates the standard model that decides peel the onion tiers.
+        Tier membership is radial efficiency in the standard model, so
+        super efficiency and two phase do not change it: super efficiency
+        removes a DMU from its own reference set (under VRS its LP can be
+        infeasible for efficient DMUs), and the second phase does not
+        change the efficiency score. All other parameters are kept.
+
+        Args:
+            params (Parameters): parameters of one model (RETURN_TO_SCALE
+                and ORIENTATION are not both).
+            model_input (InputData): data instance, shared with the model
+                that is peeled.
+
+        Returns:
+            ModelBase or None: the standard model, or None if neither
+                super efficiency nor two phase is used, in which case the
+                peeled model decides tiers itself.
+    '''
+    if not (params.get_parameter_value('USE_SUPER_EFFICIENCY') or
+            params.get_parameter_value('MAXIMIZE_SLACKS')):
+        return None
+    tier_params = Parameters()
+    tier_params.copy_all_params(params)
+    tier_params.update_parameter('USE_SUPER_EFFICIENCY', '')
+    tier_params.update_parameter('MAXIMIZE_SLACKS', '')
+    return model_factory.create_model(tier_params, model_input)
+
+
+def build_within_tier_super_efficiency_model(params, model_input):
+    ''' Creates the super efficiency model used to compute the super
+        efficiency of each peel the onion tier against the DMUs still in
+        play when that tier is peeled. Two phase is switched off, because
+        only efficiency scores are needed. All other parameters are kept.
+
+        Args:
+            params (Parameters): parameters of one model (RETURN_TO_SCALE
+                and ORIENTATION are not both).
+            model_input (InputData): data instance, shared with the model
+                that is peeled.
+
+        Returns:
+            ModelBase or None: the super efficiency model, or None if
+                super efficiency is not used.
+    '''
+    if not params.get_parameter_value('USE_SUPER_EFFICIENCY'):
+        return None
+    super_efficiency_params = Parameters()
+    super_efficiency_params.copy_all_params(params)
+    super_efficiency_params.update_parameter('MAXIMIZE_SLACKS', '')
+    return model_factory.create_model(super_efficiency_params, model_input)
 
 
 def build_standard_models_for_rts(params, model_input):

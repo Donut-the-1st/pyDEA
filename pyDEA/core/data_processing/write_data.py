@@ -76,6 +76,12 @@ class SheetWithParameters(object):
         return row_index
 
 
+SUPER_EFFICIENCY_TARGETS_NOTE = (
+    'Super efficiency: for a DMU with efficiency above 1, targets and '
+    'slacks refer to the frontier of the other DMUs. Non-zero slacks of '
+    'such a DMU do not mean that it is weakly efficient.')
+
+
 class SheetOnionRank(object):
     ''' Writes information about peel the onion solution to a given output.
 
@@ -111,10 +117,13 @@ class SheetOnionRank(object):
                 int: index of the last row where data were written plus 1.
         '''
         work_sheet.name = 'OnionRank'
-        # in case of max_slacks and peel-the-onion we should not
-        # write ranks twice
+        # ranks has one entry per written solution; it is None for a
+        # second phase solution, whose ranks are those of its first phase
+        ranks = None
         if self.count < len(self.ranks):
-
+            ranks = self.ranks[self.count]
+        self.count += 1
+        if ranks is not None:
             work_sheet.write(start_row_index, 0, params_str)
             work_sheet.write(
                 start_row_index + 1, 0,
@@ -122,6 +131,10 @@ class SheetOnionRank(object):
             work_sheet.write(start_row_index + 2, 0, 'DMU')
             work_sheet.write(start_row_index + 2, 1, 'Efficiency')
             work_sheet.write(start_row_index + 2, 2, 'Tier / Rank')
+            within_tier = getattr(ranks, 'super_efficiency', None)
+            if within_tier is not None:
+                work_sheet.write(start_row_index + 2, 3,
+                                 'Super efficiency within tier')
             ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
             row_index = start_row_index + 3
             for dmu_code in ordered_dmu_codes:
@@ -131,16 +144,20 @@ class SheetOnionRank(object):
                 if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     work_sheet.write(row_index, 1,
                                      solution.get_efficiency_score(dmu_code))
-                    work_sheet.write(row_index, 2,
-                                     self.ranks[self.count][dmu_code])
                 else:
                     work_sheet.write(
                         row_index, 1,
                         lp_status_text(solution.lp_status[dmu_code]))
+                # tiers come from the standard model, so a DMU has a tier
+                # even if its LP in this model (e.g. super efficiency under
+                # VRS) is infeasible
+                work_sheet.write(row_index, 2, ranks[dmu_code])
+                if within_tier is not None and dmu_code in within_tier:
+                    work_sheet.write(row_index, 3, within_tier[dmu_code])
                 row_index += 1
-            self.count += 1
             return row_index
-        return -1
+        # nothing written: the next solution starts at the same row
+        return start_row_index - 1
 
 
 class SheetWithCategoricalVar(object):
@@ -149,12 +166,17 @@ class SheetWithCategoricalVar(object):
 
         Attributes:
             categorical (str): name of categorical category.
+            super_efficiency (bool): True if solutions come from a super
+                efficiency model.
 
         Args:
             categorical (str): name of categorical category.
+            super_efficiency (bool, optional): True if solutions come from
+                a super efficiency model. Defaults to False.
     '''
-    def __init__(self, categorical=None):
+    def __init__(self, categorical=None, super_efficiency=False):
         self.categorical = categorical
+        self.super_efficiency = super_efficiency
 
     def create_sheet_efficiency_scores(self, work_sheet, solution,
                                        start_row_index, params_str):
@@ -392,6 +414,9 @@ class SheetWithCategoricalVar(object):
         work_sheet.name = 'Targets'
 
         work_sheet.write(start_row_index, 0, params_str)
+        if self.super_efficiency:
+            start_row_index += 1
+            work_sheet.write(start_row_index, 0, SUPER_EFFICIENCY_TARGETS_NOTE)
         work_sheet.write(start_row_index + 1, 0, 'DMU')
         work_sheet.write(start_row_index + 1, 1, 'Category')
         work_sheet.write(start_row_index + 1, 2, 'Original')
@@ -528,7 +553,8 @@ class FileWriter(object):
                 list of func: list of functions.
         '''
         sheet_with_categorical_var = SheetWithCategoricalVar(
-            self.categorical)
+            self.categorical,
+            bool(self.params.get_parameter_value('USE_SUPER_EFFICIENCY')))
         worksheets = [
             sheet_with_categorical_var.create_sheet_efficiency_scores,
             create_sheet_peers, create_sheet_peer_count,

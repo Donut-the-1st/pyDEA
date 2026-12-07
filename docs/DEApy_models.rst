@@ -395,11 +395,29 @@ efficient when rank 1 and 2 DMUs are removed, etc. This is described in
      |      `CurrentRank = CurrentRank + 1`
      | **End**
 
+A DMU is efficient in this procedure if it is radially efficient in the
+standard model: its efficiency score is 1 or its own lambda variable is
+positive. Two phase and super efficiency do not change the tiers. With
+two phase, tiers are radial, so a weakly efficient DMU (score 1 with
+non-zero slacks) stays in its tier, and second phase results are given for
+the run on all DMUs only.
+
+With super efficiency, each DMU also gets its super efficiency within its
+tier, as in PIONEER [BDS00]_: its super efficiency score against the DMUs
+of its own tier and of lower tiers. Tier membership itself is not decided
+with super efficiency. Under VRS the super efficiency model can be
+infeasible for an efficient DMU at an extreme of the frontier, because no
+convex combination of the other DMUs can produce it; such a DMU is shown
+as *Extreme efficient (super efficiency infeasible)*.
+
 
 Limits on models
 ----------------
 
 Some combinations of features are not yet functional. These include the following. Any of the multiplier models cannot run with two-phase.
+
+Two phase, super efficiency and peel the onion can be combined in any way
+(two phase needs the envelopment form).
 
 Also, slack maximization and weight restrictions is not allowed, because
 it is an unbounded problem.
