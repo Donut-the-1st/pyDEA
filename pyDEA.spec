@@ -1,15 +1,25 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import (collect_data_files,
+                                     collect_delvewheel_libs_directory)
 
-# pyDEA: logging_config.ini and logo files; pulp: bundled CBC solver binaries.
-datas = collect_data_files('pyDEA') + collect_data_files('pulp')
+# pyDEA: logging_config.ini and logo files; licenses/: the licence texts of the
+# bundled third-party packages. PuLP no longer ships solver binaries: the solver
+# is HiGHS, in the highspy extension module.
+datas = collect_data_files('pyDEA') + [('licenses', 'licenses'),
+                                       ('License.txt', '.')]
+
+# On Windows highspy loads its C++ runtime from highspy.libs. NumPy ships a DLL
+# with the same name in numpy.libs, and PyInstaller's dependency search may
+# collect only one of the two copies, so collect highspy.libs explicitly.
+datas, binaries = collect_delvewheel_libs_directory('highspy', datas=datas,
+                                                    binaries=[])
 
 a = Analysis(
     ['run_pyDEA.py'],
     pathex=[],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
-    hiddenimports=['logging.handlers'],
+    hiddenimports=['logging.handlers', 'highspy'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

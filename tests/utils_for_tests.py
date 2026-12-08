@@ -113,9 +113,12 @@ def check_optimal_solution_status_and_sizes(model_solution, data):
 
 
 def check_VRS_duals(dmus, expected_values, model_solution, data):
+    # within EQ_TOLERANCE, not exactly: with model reuse
+    # (dea_utils.LP_REUSE) the VRS duals can differ in the last ulp between
+    # runs, because the LP's rows and columns follow string-hash order
     for count, dmu in enumerate(dmus):
-        assert model_solution.get_VRS_dual(data._DMU_user_name_to_code[
-                                           dmu]) == expected_values[count]
+        assert abs(model_solution.get_VRS_dual(data._DMU_user_name_to_code[
+            dmu]) - expected_values[count]) <= EQ_TOLERANCE
 
 
 MULTIPLIER_CONSISTENCY_TOLERANCE = 1e-6

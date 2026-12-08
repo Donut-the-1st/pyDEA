@@ -39,13 +39,15 @@ def test_VRS_multi_input_oriented_small(model, data):
     utils_for_tests.check_categories_for_dmu(
         'B', ['x1', 'x2', 'q'], [0.25, 0.125, 0], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.055555556, 0.11111111,
-                                             0.44444444],
+                                             1 / 18, 1 / 9, 4 / 9],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu(
         'D', ['x1', 'x2', 'q'], [0.25, 0.125, 0], model_solution, data)
     utils_for_tests.check_categories_for_dmu(
         'E', ['x1', 'x2', 'q'], [0, 0.5, 0], model_solution, data)
 
+    # the VRS duals of these efficient DMUs are not unique: these are the
+    # values HiGHS returns with a hot start from the previous DMU's basis
+    # (see dea_utils.LP_REUSE)
     utils_for_tests.check_VRS_duals(
-        dmus, [1, 1, -0.33333333, 1, 1], model_solution, data)
+        dmus, [1, 1, -0.3333333333333333, 1, 1], model_solution, data)

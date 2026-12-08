@@ -1,2 +1,4 @@
-pulp>=3,<4
+pulp[highs]>=4.3,<5
+highspy>=1.16,<1.17
+numpy
 openpyxl

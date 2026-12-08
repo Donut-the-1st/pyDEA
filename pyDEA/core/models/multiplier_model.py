@@ -60,7 +60,7 @@ class MultiplierInputOrientedModel(InputOrientedModel):
         for category in input_data.output_categories:
             objective[output_variables[category]] = input_data.coefficients[
                 dmu_code, category]
-        # LpProblem.objective returns a copy in PuLP 4
+        # LpProblem.objective returns a copy
         lp_model.objective = objective
 
     def get_equality_constraint(self, input_data, dmu_code, input_variables,
@@ -157,7 +157,7 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
         for category in input_data.input_categories:
             objective[input_variables[category]] = input_data.coefficients[
                 dmu_code, category]
-        # LpProblem.objective returns a copy in PuLP 4
+        # LpProblem.objective returns a copy
         lp_model.objective = objective
 
     def get_equality_constraint(self, input_data, dmu_code, input_variables,

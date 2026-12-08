@@ -39,12 +39,15 @@ import os
 from importlib.resources import files
 import logging
 from logging.config import fileConfig
-import sys
-import types
 
+import highspy
+import numpy as np
 import pulp
 
-from pyDEA.core.utils.lp_utils import LP_STATUS_NOT_SOLVED
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+                                      LP_STATUS_NOT_SOLVED,
+                                      LP_STATUS_OPTIMAL,
+                                      LP_STATUS_UNDEFINED)
 
 LOG_FILE = 'logging_config.ini'
 PACKAGE = 'pyDEA'
@@ -89,79 +92,98 @@ class ObserverStringVar(StringVar):
         self.input_categories = []
 
 
-class _NoConsoleSubprocess(object):
-    ''' Stand-in for the subprocess module that PuLP's CBC launcher uses.
-        Every attribute is taken from the real module, except Popen, which
-        also passes CREATE_NO_WINDOW so that cbc.exe never gets a console.
+# Number of threads HiGHS may use. HiGHS creates its thread pool at the
+# first solve in a process and keeps it: a later solve that asks for a
+# different number of threads is not carried out (status "not solved").
+# So every solver pyDEA creates passes this same value. The simplex method
+# used for DEA LPs runs on one thread anyway.
+HIGHS_THREADS = 1
 
-        Without it, Windows creates a new console for every LP solved
-        (one per DMU) whenever pyDEA has no console of its own (the packaged
-        exe, pythonw, some IDE runs). That costs 0.2-0.3 s per solve when
-        pyDEA is in the background and around 5 s per solve when it is in
-        the foreground.
-    '''
-    def __init__(self, module):
-        self._module = module
+# How solve_lp(lp, reuse=True) solves an LP that HiGHS has solved before
+# and that was edited since (as ModelBase.run does for each DMU):
+#   'hot':  update the HiGHS model in place and start from the last basis;
+#   'cold': update the HiGHS model in place, but start without a basis;
+#   'off':  build the HiGHS model again, as for solve_lp(lp).
+# With 'hot' and 'cold', every solution of an updated model is checked (see
+# is_certified_optimal) and the LP is solved again from scratch if the check
+# fails: HiGHS can return a wrong optimum after a hot start (HiGHS issue
+# #3294), and on tests/dataFromDEAbook_page181.xlsx HiGHS 1.16 returns
+# status "unknown" after one hot start.
+# Efficiency scores are the same in every mode. With 'hot', degenerate LPs
+# (efficient DMUs) can end at another optimal vertex than with a fresh
+# build, so their weights, duals and lambdas can differ between modes.
+LP_REUSE_MODES = ('hot', 'cold', 'off')
 
-    def __getattr__(self, name):
-        return getattr(self._module, name)
+# HiGHS options of the second solve when HiGHS ends with model status
+# "unknown" (see solve_lp). HiGHS 1.16.1's dual simplex can prove an LP
+# infeasible on the scaled model and then return "unknown" for the
+# original one: it did for the VRS super efficiency LP of dmu_53 in
+# tests/dataFromDEAbook_page181.xlsx, in some row and column orders.
+# Primal simplex returns "infeasible" for it.
+PRIMAL_SIMPLEX_OPTIONS = {'simplex_strategy': 4}
+LP_REUSE = 'hot'
 
-    def Popen(self, *args, **kwargs):
-        kwargs['creationflags'] = (kwargs.get('creationflags', 0) |
-                                   self._module.CREATE_NO_WINDOW)
-        return self._module.Popen(*args, **kwargs)
+# Relative tolerance of is_certified_optimal for primal and dual
+# feasibility and for the gap between the primal and dual objectives. On
+# the test data (including the 1000-DMU Book1) every measure stays below
+# 1e-12, after hot starts as well as fresh builds. A solution that fails
+# only costs a solve from scratch.
+CERTIFICATE_TOLERANCE = 1e-9
 
-
-def _hide_cbc_console():
-    ''' Makes PuLP start cbc.exe without a console window on Windows, by
-        replacing the subprocess module used by the module that defines
-        pulp.COIN_CMD (pulp.apis.coin_api in PuLP 3, pulp.apis.coin in
-        PuLP 4) with _NoConsoleSubprocess. If that module does not launch
-        CBC through a module-level subprocess any more, nothing is changed.
-
-        Returns:
-            bool: True if CBC is started without a console window.
-    '''
-    if os.name != 'nt':
-        return False
-    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
-    current = getattr(coin_module, 'subprocess', None)
-    if isinstance(current, _NoConsoleSubprocess):
-        return True
-    if (not isinstance(current, types.ModuleType) or
-            not hasattr(current, 'Popen') or
-            not hasattr(current, 'CREATE_NO_WINDOW')):
-        logging.getLogger(__name__).debug(
-            'CBC console window cannot be hidden: %s has no module-level '
-            'subprocess.', getattr(coin_module, '__name__', coin_module))
-        return False
-    coin_module.subprocess = _NoConsoleSubprocess(current)
-    return True
+# HiGHS options set for every DEA LP: the dual simplex method (which also
+# gives a basic solution with dual values), and a fixed random seed so that
+# results are the same on every run
+_FIXED_HIGHS_OPTIONS = {'solver': 'simplex', 'random_seed': 0}
 
 
-class _DEASolver(pulp.COIN_CMD):
-    ''' CBC solver used for all DEA linear programs.
+class _DEASolver(pulp.HiGHS):
+    ''' HiGHS solver used for all DEA linear programs.
 
-        Maximisation problems are passed to CBC as minimisation of the
+        Maximisation problems are passed to HiGHS as minimisation of the
         negated objective, and the signs of the dual values (constraint.pi)
         are flipped back afterwards; the LP's sense and objective are
-        restored. Dual values of a minimisation problem have the same sign
-        convention in every PuLP version, whereas for maximisation problems
-        PuLP 4 returns them with the wrong sign (the objective is negated in
-        the MPS file, but the duals are not converted back). Reduced costs
-        and the objective value stored in PuLP's solve statistics are not
-        converted; pyDEA uses neither.
+        restored. This keeps dual values in one sign convention, whatever
+        convention PuLP or the solver uses for maximisation problems (PuLP
+        issue #21). Reduced costs and the objective value stored in PuLP's
+        solve statistics are not converted; pyDEA uses neither.
     '''
     def actualSolve(self, lp, **kwargs):
         ''' Solves a given LP, see class description.
         '''
+        return self._solve_as_minimisation(super().actualSolve, lp, **kwargs)
+
+    def actualResolve(self, lp, **kwargs):
+        ''' Solves a given LP again, updating the model HiGHS already holds
+            (see pulp.LpProblem.resolve), see class description.
+        '''
+        return self._solve_as_minimisation(super().actualResolve, lp,
+                                           **kwargs)
+
+    def buildSolverModel(self, lp):
+        ''' Builds the HiGHS model of a given LP from scratch.
+        '''
+        lp.pydea_model_reused = False
+        super().buildSolverModel(lp)
+
+    def applyChanges(self, lp, changes):
+        ''' Updates the HiGHS model of a given LP with the edits made since
+            its last solve (see pulp.LpProblem.resolve). With LP_REUSE set to
+            'cold', the basis of the last solve is dropped afterwards.
+        '''
+        super().applyChanges(lp, changes)
+        lp.pydea_model_reused = True
+        if LP_REUSE == 'cold':
+            lp.solverModel.clearSolver()
+
+    @staticmethod
+    def _solve_as_minimisation(solve, lp, **kwargs):
         if lp.sense != pulp.LpMaximize:
-            return super().actualSolve(lp, **kwargs)
+            return solve(lp, **kwargs)
         objective = lp.objective
         lp.sense = pulp.LpMinimize
         lp.objective = -objective
         try:
-            result = super().actualSolve(lp, **kwargs)
+            result = solve(lp, **kwargs)
         finally:
             lp.objective = objective
             lp.sense = pulp.LpMaximize
@@ -171,97 +193,252 @@ class _DEASolver(pulp.COIN_CMD):
         return result
 
 
-def _cbc_path():
-    ''' Returns the path of the CBC executable used by pyDEA: the binary
-        bundled with PuLP 3, or the one from the cbcbox package (installed
-        with pulp[cbc]) used by PuLP 4.
-
-        Warning:
-            The CBC in cbcbox 2.929 (the newest version allowed by
-            pulp[cbc] 4.3.1) returns infeasible points labelled optimal for
-            some multiplier models, giving wrong efficiency scores; pyDEA
-            therefore stays on PuLP 3 for now. Check this before switching.
-
-        Returns:
-            str or None: path, or None if no CBC binary was found.
-    '''
-    coin_module = sys.modules.get(getattr(pulp.COIN_CMD, '__module__', ''))
-    bundled = getattr(coin_module, 'pulp_cbc_path', None)
-    if bundled is not None:
-        return bundled
-    try:
-        import cbcbox
-        return cbcbox.cbc_bin_path()
-    except Exception:
-        return None
+# solvers by their additional HiGHS options, see get_lp_solver
+_lp_solvers = dict()
 
 
-_lp_solver = None
-
-
-# solvers with additional CBC options, see get_lp_solver
-_lp_solvers_with_options = dict()
-
-
-def get_lp_solver(options=()):
-    ''' Returns the solver used for all DEA linear programs: CBC (see
-        _cbc_path), with its output switched off.
-
-        On Windows, the first call also makes PuLP start cbc.exe without a
-        console window (see _hide_cbc_console). If PuLP's internals ever
-        change so that this cannot be done, only msg=False is applied.
+def get_lp_solver(options=None):
+    ''' Returns the solver used for all DEA linear programs: HiGHS (through
+        highspy, in the same process), with its output switched off.
 
         Args:
-            options (tuple of str, optional): additional CBC command line
-                options without the leading dash, such as
-                'primalTolerance 1e-10'. The same instance is returned for
-                the same options.
+            options (dict of str to object, optional): additional HiGHS
+                options, such as {'primal_feasibility_tolerance': 1e-10}.
+                The same instance is returned for the same options. An
+                unknown option or invalid value raises pulp.PulpSolverError
+                when an LP is solved.
 
         Returns:
             pulp.LpSolver: solver instance to pass to LpProblem.solve().
 
         Raises:
-            RuntimeError: if the CBC solver is not available.
+            RuntimeError: if HiGHS (highspy) is not available.
     '''
-    global _lp_solver
-    options = tuple(options)
-    if not options and _lp_solver is not None:
-        return _lp_solver
-    if options in _lp_solvers_with_options:
-        return _lp_solvers_with_options[options]
-    _hide_cbc_console()
-    path = _cbc_path()
-    solver = (_DEASolver(msg=False, path=path, options=list(options))
-              if path else None)
-    if solver is None or not solver.available():
-        raise RuntimeError('The CBC solver was not found or cannot be '
-                           'executed. Install PuLP with CBC: '
-                           'pip install "pulp[cbc]".')
-    if options:
-        _lp_solvers_with_options[options] = solver
-    else:
-        _lp_solver = solver
+    options = dict(options or {})
+    key = tuple(sorted(options.items()))
+    solver = _lp_solvers.get(key)
+    if solver is not None:
+        return solver
+    solver_options = dict(_FIXED_HIGHS_OPTIONS)
+    solver_options.update(options)
+    solver = _DEASolver(msg=False, threads=HIGHS_THREADS, **solver_options)
+    if not solver.available():
+        raise RuntimeError('The HiGHS solver is not available. Install '
+                           'PuLP with HiGHS: pip install "pulp[highs]".')
+    _lp_solvers[key] = solver
     return solver
 
 
-def solve_lp(lp_model, options=()):
+# counts of solve_lp(lp, reuse=True) calls that updated a HiGHS model in
+# place ('reused'), and of those whose solution was rejected and solved
+# again from scratch ('rejected'); for diagnostics and tests
+lp_reuse_counts = {'reused': 0, 'rejected': 0}
+
+
+def solve_lp(lp_model, options=None, reuse=False):
     ''' Solves a given LP with the solver returned by get_lp_solver().
         The status is also stored in the LP (see get_lp_status), because
         model decorators share the LP, but not their attributes.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
-            options (tuple of str, optional): additional CBC options, see
-                get_lp_solver.
+            options (dict of str to object, optional): additional HiGHS
+                options, see get_lp_solver.
+            reuse (bool, optional): if True, and the LP was last solved
+                with the same options and only edited since, the HiGHS
+                model is updated instead of built again, as LP_REUSE says.
+                The solution of an updated model is accepted only if it is
+                optimal and passes is_certified_optimal; otherwise the LP is
+                solved again from scratch. Defaults to False.
+
+        If HiGHS ends with model status "unknown" (it could not settle the
+        LP), the LP is solved again from scratch with primal simplex
+        (PRIMAL_SIMPLEX_OPTIONS) before a solver error is reported.
 
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
-    result = lp_model.solve(get_lp_solver(options))
-    # PuLP 3 returns the status code, PuLP 4 a statistics object
-    status = int(getattr(result, 'status', result))
+    solver = get_lp_solver(options)
+    if reuse and LP_REUSE != 'off':
+        status = _lp_status(lp_model, lp_model.resolve(solver))
+        if getattr(lp_model, 'pydea_model_reused', False):
+            lp_reuse_counts['reused'] += 1
+            if (status != LP_STATUS_OPTIMAL or
+                    not is_certified_optimal(lp_model)):
+                lp_reuse_counts['rejected'] += 1
+                logging.getLogger().info(
+                    'Solution of an updated HiGHS model (status %s) was '
+                    'rejected; solving the LP again from scratch.', status)
+                status = _lp_status(lp_model, lp_model.solve(solver))
+    else:
+        status = _lp_status(lp_model, lp_model.solve(solver))
+    if (status == LP_STATUS_UNDEFINED and
+            _highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnknown):
+        primal_options = dict(options or {})
+        primal_options.update(PRIMAL_SIMPLEX_OPTIONS)
+        if primal_options != dict(options or {}):
+            logging.getLogger().info(
+                'HiGHS returned status unknown; solving the LP again with '
+                'primal simplex.')
+            status = _lp_status(
+                lp_model, lp_model.solve(get_lp_solver(primal_options)))
     lp_model.pydea_lp_status = status
     return status
+
+
+def _lp_status(lp_model, result):
+    ''' Returns pyDEA's status code of a solve.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS.
+            result (pulp.LpSolveStats): what solve() or resolve() returned.
+
+        Returns:
+            int: LP status code (see pyDEA.core.utils.lp_utils).
+    '''
+    status = int(result.status)
+    if (status == LP_STATUS_UNDEFINED and
+            _highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnboundedOrInfeasible):
+        status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
+    return status
+
+
+def is_certified_optimal(lp_model, tolerance=None):
+    ''' Checks the last HiGHS solution of a given LP independently of the
+        solver: the primal values must satisfy the rows and bounds of the
+        model HiGHS holds, the dual values must be feasible for its dual,
+        and the primal and dual objective values must agree. Together these
+        prove the solution optimal, up to the tolerance.
+
+        Row activities and reduced costs are recomputed from the model's
+        matrix, not taken from HiGHS. Violations and the gap are measured
+        relative to 1 plus the magnitude of the terms they are made of.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS
+                (always a minimisation problem for HiGHS, see _DEASolver).
+            tolerance (double, optional): relative tolerance, defaults to
+                CERTIFICATE_TOLERANCE.
+
+        Returns:
+            bool: True if the solution is certified optimal.
+    '''
+    measures = certificate_measures(lp_model)
+    if measures is None:
+        return False
+    if tolerance is None:
+        tolerance = CERTIFICATE_TOLERANCE
+    return max(measures.values()) <= tolerance
+
+
+def certificate_measures(lp_model):
+    ''' Returns the measures checked by is_certified_optimal.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program just solved by HiGHS.
+
+        Returns:
+            dict of str to double: largest relative primal infeasibility
+                ('primal'), largest relative dual infeasibility ('dual') and
+                relative gap between primal and dual objective ('gap'); None
+                if HiGHS has no primal and dual solution or the model is a
+                maximisation problem.
+    '''
+    highs = lp_model.solverModel
+    solution = highs.getSolution()
+    lp = highs.getLp()
+    if (not solution.value_valid or not solution.dual_valid or
+            lp.sense_ != highspy.ObjSense.kMinimize):
+        return None
+    matrix = lp.a_matrix_
+    if matrix.format_ != highspy.MatrixFormat.kColwise:
+        return None
+    inf = highspy.kHighsInf
+    x = np.asarray(solution.col_value, dtype=np.float64)
+    y = np.asarray(solution.row_dual, dtype=np.float64)
+    cost = np.asarray(lp.col_cost_, dtype=np.float64)
+    col_lower = np.asarray(lp.col_lower_, dtype=np.float64)
+    col_upper = np.asarray(lp.col_upper_, dtype=np.float64)
+    row_lower = np.asarray(lp.row_lower_, dtype=np.float64)
+    row_upper = np.asarray(lp.row_upper_, dtype=np.float64)
+    num_row = len(row_lower)
+    num_col = len(x)
+    # positions and indices in numpy's index type (np.repeat and
+    # np.bincount accept no other on 32-bit Python, where it is int32)
+    start = np.asarray(matrix.start_).astype(_INDEX_DTYPE)
+    rows = np.asarray(matrix.index_).astype(_INDEX_DTYPE)[:start[-1]]
+    values = np.asarray(matrix.value_, dtype=np.float64)[:start[-1]]
+    cols = np.repeat(np.arange(num_col, dtype=_INDEX_DTYPE), np.diff(start))
+
+    # primal feasibility of rows and columns
+    terms = values * x[cols]
+    activity = np.bincount(rows, weights=terms, minlength=num_row)
+    row_size = 1 + np.bincount(rows, weights=np.abs(terms),
+                               minlength=num_row)
+    row_violation = np.maximum(row_lower - activity, activity - row_upper)
+    col_violation = np.maximum(col_lower - x, x - col_upper)
+    primal = max(_largest(row_violation / row_size),
+                 _largest(col_violation / (1 + np.abs(x))))
+
+    # dual feasibility: a positive dual (reduced cost) needs a finite lower
+    # bound, a negative one a finite upper bound
+    dual_terms = values * y[rows]
+    reduced_cost = cost - np.bincount(cols, weights=dual_terms,
+                                      minlength=num_col)
+    col_size = 1 + np.abs(cost) + np.bincount(cols,
+                                              weights=np.abs(dual_terms),
+                                              minlength=num_col)
+    row_bound = np.where(y > 0, row_lower, row_upper)
+    col_bound = np.where(reduced_cost > 0, col_lower, col_upper)
+    row_unbounded = np.abs(row_bound) >= inf
+    col_unbounded = np.abs(col_bound) >= inf
+    dual = max(_largest(np.where(row_unbounded, np.abs(y), 0) /
+                        (1 + np.abs(y))),
+               _largest(np.where(col_unbounded, np.abs(reduced_cost), 0) /
+                        col_size))
+
+    # gap between the primal and dual objective values
+    primal_terms = cost * x
+    dual_parts = np.concatenate((
+        y * np.where(row_unbounded, 0, row_bound),
+        reduced_cost * np.where(col_unbounded, 0, col_bound)))
+    gap = (abs(primal_terms.sum() - dual_parts.sum()) /
+           (1 + np.abs(primal_terms).sum() + np.abs(dual_parts).sum()))
+    return {'primal': primal, 'dual': dual, 'gap': gap}
+
+
+# numpy's index type: int64 on 64-bit Python, int32 on 32-bit Python
+_INDEX_DTYPE = np.intp
+
+
+def _largest(array):
+    ''' Largest value of an array, 0 for an empty array or if all values
+        are negative, infinity if a value is NaN.
+    '''
+    if not len(array):
+        return 0.0
+    if np.isnan(array).any():
+        return float('inf')
+    return max(0.0, float(array.max()))
+
+
+def _highs_model_status(lp_model):
+    ''' Returns HiGHS's own status of the last solve of a given LP.
+
+        PuLP reports HiGHS's "infeasible or unbounded" (the LP has no
+        optimal solution, but HiGHS did not establish which of the two
+        holds, typically in presolve) as undefined, together with solver
+        errors; this status tells them apart.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program solved by HiGHS.
+
+        Returns:
+            highspy.HighsModelStatus: model status.
+    '''
+    return lp_model.solverModel.getModelStatus()
 
 
 def get_lp_status(lp_model):

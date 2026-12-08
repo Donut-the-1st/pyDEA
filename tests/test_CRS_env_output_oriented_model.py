@@ -48,8 +48,7 @@ def test_CRS_env_output_oriented_small(model, data):
                                              [0.1, 0.2, 0.5], model_solution,
                                              data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'],
-                                             [0.066666667, 0.13333333,
-                                              0.33333333],
+                                             [1 / 15, 2 / 15, 1 / 3],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu('D', ['x1', 'x2', 'q'],
                                              [0.2, 0.4, 1], model_solution,
@@ -82,10 +81,10 @@ def test_CRS_env_output_oriented_non_disc_vars():
     utils_for_tests.check_optimal_solution_status_and_sizes(model_solution,
                                                             data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 1, 1 / 1.1698685, 1,
-                                                   1 / 2.3749162, 1,
-                                                   1, 1 / 1.3198374,
-                                                   1 / 1.2115385,
+    utils_for_tests.check_efficiency_scores(dmus, [1, 1, 0.8547969378816542,
+                                                   1, 0.4210674878111369, 1,
+                                                   1, 0.7576690895651103,
+                                                   52 / 63,
                                                    0.5, 1], model_solution,
                                             data)
     clean_up_pickled_files()

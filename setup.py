@@ -29,17 +29,21 @@ setup(
         "License :: OSI Approved :: MIT License",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3 :: Only",
-        "Programming Language :: Python :: 3.10",
-        "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
         "Operating System :: Microsoft :: Windows",
         "Operating System :: POSIX :: Linux"
     ],
-    # PuLP 3.3 needs Python 3.10+; importlib.resources.files needs 3.9+
-    python_requires='>=3.10',
-    install_requires=['pulp>=3,<4', 'openpyxl'],
+    # LPs are solved with HiGHS through PuLP 4's highspy interface (PuLP 4
+    # needs Python 3.10+). highspy is pinned to one minor version, because
+    # HiGHS releases can change which of several optimal solutions (weights,
+    # lambdas) is returned; update the pin only after comparing results with
+    # the current version.
+    python_requires='>=3.12',
+    # numpy comes with highspy; pyDEA also uses it to check solutions
+    install_requires=['pulp[highs]>=4.3,<5', 'highspy>=1.16,<1.17',
+                      'numpy', 'openpyxl'],
     entry_points={
         'gui_scripts': [
             'pyDEA=pyDEA.main_gui:main',

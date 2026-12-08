@@ -177,13 +177,14 @@ class MultiplierModelBase(ModelBase):
             settings if the solution returned by the solver fails the checks
             of multiplier_solution_check (see is_solution_consistent).
 
-            CBC checks feasibility on its internally scaled problem. With
-            data of very different magnitudes (e.g. outputs of order 1e5 and
-            weights of order 1e-6) it may then return a point that violates
-            constraints of the original problem by a few percent, together
+            The simplex method checks feasibility on the internally scaled
+            problem. With data of very different magnitudes (e.g. outputs of
+            order 1e5 and weights of order 1e-6) a solver may then return a
+            point that violates constraints of the original problem, together
             with a dual solution that is not optimal either, and report both
-            as optimal. The efficiency score computed from either of them is
-            wrong, see STRICT_SOLVER_OPTIONS.
+            as optimal (CBC did; HiGHS has not on the test data). The
+            efficiency score computed from either of them would be wrong, see
+            STRICT_SOLVER_OPTIONS.
 
             If no stricter setting yields a consistent solution, the
             original solution is restored and handled by
@@ -202,7 +203,8 @@ class MultiplierModelBase(ModelBase):
                     'Multiplier model, DMU %s: the solution returned by the '
                     'solver was inconsistent; the LP was solved again with '
                     'the solver options %s.', self._get_dmu_name(dmu_code),
-                    ', '.join(options))
+                    ', '.join('{0}={1}'.format(key, value)
+                              for key, value in sorted(options.items())))
                 return
         restore_solution(self.lp_model, original_solution)
 

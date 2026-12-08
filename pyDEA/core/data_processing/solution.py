@@ -105,8 +105,10 @@ class Solution(object):
                 ValueError: if dmu_code does not exist or has invalid
                     value.
         '''
-        # CBC's text solution rounds weights to roughly eight digits.
-        # Normalize only boundary roundoff, not genuinely invalid scores.
+        # Solver scores carry roundoff: HiGHS works to feasibility
+        # tolerances of about 1e-7, and CBC, used before HiGHS, also rounded
+        # its text solution to roughly eight digits. Normalize only
+        # boundary roundoff, not genuinely invalid scores.
         # From edanssandes/pyDEA (araith/pyDEA#12).
         if abs(efficiency_score - 1) <= SCORE_ROUNDOFF_TOLERANCE:
             efficiency_score = 1.0

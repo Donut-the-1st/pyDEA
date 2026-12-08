@@ -26,31 +26,32 @@ def test_CRS_multi_input_oriented_small(model, data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.5, 1, 0.83333334, 0.71428571, 1], model_solution, data)
+        dmus, [0.5, 1, 5 / 6, 5 / 7, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables('A', 'B', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables('B', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'E', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'B', 0.21428571, model_solution, data)
+        'D', 'B', 3 / 14, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'E', 0.28571429, model_solution, data)
+        'D', 'E', 2 / 7, model_solution, data)
     utils_for_tests.check_lambda_variables('E', 'E', 1, model_solution, data)
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
     # not the same in Python3
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.055555556, 0.11111111,
-                                             0.27777778],
+                                             1 / 18, 1 / 9, 5 / 18],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu('D', ['x1', 'x2', 'q'], [
-                                             0.14285714, 0.28571429,
-                                             0.71428571],
+                                             1 / 7, 2 / 7, 5 / 7],
                                              model_solution, data)
+    # E is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
 
 
 def test_CRS_multi_input_oriented_with_weakly_disposable_vars_small(data):
@@ -62,29 +63,31 @@ def test_CRS_multi_input_oriented_with_weakly_disposable_vars_small(data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.5, 1, 0.83333334, 0.71428571, 1], model_solution, data)
+        dmus, [0.5, 1, 5 / 6, 5 / 7, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables('A', 'B', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables('B', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('C', 'E', 0.5, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'B', 0.21428571, model_solution, data)
+        'D', 'B', 3 / 14, model_solution, data)
     utils_for_tests.check_lambda_variables(
-        'D', 'E', 0.28571429, model_solution, data)
+        'D', 'E', 2 / 7, model_solution, data)
     utils_for_tests.check_lambda_variables('E', 'E', 1, model_solution, data)
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+    # B is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'B', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.055555556, 0.11111111,
-                                             0.27777778], model_solution,
-                                             data)
+                                             1 / 18, 1 / 9, 5 / 18],
+                                             model_solution, data)
     utils_for_tests.check_categories_for_dmu('D', ['x1', 'x2', 'q'], [
-                                             0.14285714, 0.28571429,
-                                             0.71428571], model_solution, data)
+                                             1 / 7, 2 / 7, 5 / 7],
+                                             model_solution, data)
     utils_for_tests.check_categories_for_dmu(
         'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
 
@@ -99,7 +102,7 @@ def test_CRS_multi_input_oriented_with_non_discretionary_vars(data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.3, 1, 0.750000012, 0.5, 1], model_solution, data)
+        dmus, [0.3, 1, 0.75, 0.5, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables(
         'A', 'B', 0.25, model_solution, data)
@@ -118,13 +121,15 @@ def test_CRS_multi_input_oriented_with_non_discretionary_vars(data):
     utils_for_tests.check_categories_for_dmu(
         'B', ['x1', 'x2', 'q'], [0.125, 0.25, 0.625], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.083333333, 0.16666667,
-                                             0.41666667], model_solution,
-                                             data)
+                                             1 / 12, 1 / 6, 5 / 12],
+                                             model_solution, data)
+    # D and E: their optimal weights are not unique; these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'D', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'D', ['x1', 'x2', 'q'], [0.25, 0.5, 1.25], model_solution, data)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.25, 0.5, 1.25], model_solution, data)
 
 
 def test_with_zero_data():

@@ -6,3 +6,4 @@ include README.rst
 include tests/*.xlsx
 include tests/*.csv
 include tests/*.txt
+recursive-include licenses *

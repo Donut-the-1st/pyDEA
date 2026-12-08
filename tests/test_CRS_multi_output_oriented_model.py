@@ -28,7 +28,7 @@ def test_CRS_multi_output_oriented_small(model, data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.5, 1, 1 / 1.199999982, 1 / 1.4, 1], model_solution, data)
+        dmus, [0.5, 1, 5 / 6, 1 / 1.4, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables('A', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('B', 'B', 1, model_solution, data)
@@ -43,8 +43,7 @@ def test_CRS_multi_output_oriented_small(model, data):
     utils_for_tests.check_categories_for_dmu(
         'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.066666667,  0.13333333,
-                                             0.33333333],
+                                             1 / 15, 2 / 15, 1 / 3],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu(
         'D', ['x1', 'x2', 'q'], [0.2, 0.4, 1], model_solution, data)
@@ -61,7 +60,7 @@ def test_CRS_multi_output_oriented_with_weakly_disposable_vars_small(data):
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E']
     utils_for_tests.check_efficiency_scores(
-        dmus, [0.5, 1, 0.8333333458, 0.7142857143, 1], model_solution, data)
+        dmus, [0.5, 1, 5 / 6, 0.7142857143, 1], model_solution, data)
 
     utils_for_tests.check_lambda_variables('A', 'B', 1, model_solution, data)
     utils_for_tests.check_lambda_variables('B', 'B', 1, model_solution, data)
@@ -73,12 +72,14 @@ def test_CRS_multi_output_oriented_with_weakly_disposable_vars_small(data):
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [1, 0, 1], model_solution, data)
+    # B is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'B', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
-                                             0.066666667, 0.13333333,
-                                             0.33333333], model_solution,
-                                             data)
+                                             1 / 15, 2 / 15, 1 / 3],
+                                             model_solution, data)
 
     # The optimal weights of D and E are not unique and CBC can return
     # extreme values for them, so any valid optimal solution is accepted
@@ -116,11 +117,11 @@ def _check_large_model_CRS_multi_output_oriented_with_non_discretionary(
     utils_for_tests.check_optimal_solution_status_and_sizes(
         model_solution, data)
     dmus = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    utils_for_tests.check_efficiency_scores(dmus, [1, 0.3085412442,
-                                                   0.8305229413,
-                                                   1, 0.5294117616,
+    utils_for_tests.check_efficiency_scores(dmus, [1, 0.3085412429938748,
+                                                   0.8305229368952305,
+                                                   1, 0.5294117647019585,
                                                    1, 1, 0.1538535738, 1,
-                                                   0.2627956766, 1],
+                                                   0.2627956715989396, 1],
                                             model_solution, data)
 
 

@@ -100,7 +100,8 @@ class ModelWithCategoricalDMUs(ModelBase):
                 self.input_data.DMU_codes)
             if len(self.input_data.DMU_codes) > 0:
                 self._create_lp()
-                for dmu_code in dmu_fixed_category:
+                # a fixed order, see ModelBase.run
+                for dmu_code in sorted(dmu_fixed_category):
                     self.run_for_one_DMU(dmu_code, model_solution)
                     self.update_dmu_str_var()
 

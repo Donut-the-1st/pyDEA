@@ -1,34 +1,48 @@
 ''' This module contains helper functions for building and editing PuLP
     linear programs, and the LP status codes and texts used by pyDEA.
 
-    PuLP 3 and PuLP 4 differ in how an existing constraint or the objective
-    is edited: in PuLP 3 the terms of a constraint live in constraint.expr,
-    in PuLP 4 they are edited on the constraint itself, and LpProblem.objective
-    returns a new expression every time it is read. All edits of existing
-    constraints and of the objective go through the functions below.
+    LpProblem.objective returns a new expression every time it is read, and
+    PuLP records edits of an LP so that a resolve can update the model the
+    solver already holds. All edits of existing constraints and of the
+    objective go through the functions below.
 
     Attributes:
         LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL, LP_STATUS_INFEASIBLE,
         LP_STATUS_UNBOUNDED, LP_STATUS_UNDEFINED (int): LP status codes,
             the same values as PuLP's status codes.
+        LP_STATUS_INFEASIBLE_OR_UNBOUNDED (int): pyDEA's code for an LP
+            that HiGHS proved infeasible or unbounded without saying which.
 '''
 import math
-
-import pulp
 
 LP_STATUS_NOT_SOLVED = 0
 LP_STATUS_OPTIMAL = 1
 LP_STATUS_INFEASIBLE = -1
 LP_STATUS_UNBOUNDED = -2
 LP_STATUS_UNDEFINED = -3
+# pyDEA's own code, not a PuLP status: HiGHS proved that the LP is
+# infeasible or unbounded, but not which (PuLP reports this as undefined)
+LP_STATUS_INFEASIBLE_OR_UNBOUNDED = -100
 
-# texts shown to the user (solution files and GUI)
+# texts shown to the user (solution files and GUI). Codes -4 to -12 are
+# PuLP 4's statuses for a solver that stopped early; they can only occur
+# with solver limits, which pyDEA does not set.
 _LP_STATUS_TEXT = {
     LP_STATUS_NOT_SOLVED: 'Not Solved',
     LP_STATUS_OPTIMAL: 'Optimal',
     LP_STATUS_INFEASIBLE: 'Infeasible',
     LP_STATUS_UNBOUNDED: 'Unbounded',
-    LP_STATUS_UNDEFINED: 'Undefined',
+    LP_STATUS_UNDEFINED: 'Not solved: solver error',
+    LP_STATUS_INFEASIBLE_OR_UNBOUNDED: 'Infeasible or unbounded',
+    -4: 'Not solved: time limit reached',
+    -5: 'Not solved: memory limit reached',
+    -6: 'Not solved: node limit reached',
+    -7: 'Not solved: gap limit reached',
+    -8: 'Not solved: iteration limit reached',
+    -9: 'Not solved: solution limit reached',
+    -10: 'Not solved: interrupted',
+    -11: 'Not solved: stopped',
+    -12: 'Not solved: numerical error',
 }
 
 
@@ -42,15 +56,8 @@ def lp_status_text(lp_status):
             str: status text.
     '''
     lp_status = int(lp_status)
-    text = _LP_STATUS_TEXT.get(lp_status)
-    if text is None:
-        # status codes that only newer PuLP versions return (e.g. time limit)
-        status_enum = getattr(pulp, 'LpSolveStatus', None)
-        try:
-            text = status_enum(lp_status).name
-        except (TypeError, ValueError):
-            text = 'Unknown status {0}'.format(lp_status)
-    return text
+    return _LP_STATUS_TEXT.get(lp_status,
+                               'Unknown status {0}'.format(lp_status))
 
 
 # characters that PuLP replaces by '_' in variable names
@@ -61,10 +68,10 @@ def in_name_order(indices):
     ''' Sorts indices of variables created with LpProblem.add_variable_dicts
         in the order of the variable names PuLP generates for them.
 
-        PuLP 4 passes variables to the solver in the order they were created,
-        PuLP 3 sorted by name. The order can decide which of several optimal
-        solutions the solver returns, so pyDEA creates variables in name
-        order to get the same solutions with both versions.
+        PuLP passes variables to the solver in the order they were created
+        (PuLP 3 sorted them by name). The order can decide which of several
+        optimal solutions the solver returns, so pyDEA creates variables in
+        name order.
 
         Args:
             indices (iterable of str): indices, e.g. category names.
@@ -116,11 +123,7 @@ def set_constraint_coefficient(constraint, variable, value):
             variable (pulp.LpVariable): variable.
             value (double): new coefficient.
     '''
-    expr = getattr(constraint, 'expr', None)
-    if expr is not None:  # PuLP 3
-        expr[variable] = value
-    else:
-        constraint[variable] = value
+    constraint[variable] = value
 
 
 def add_to_constraint(constraint, expression):
@@ -143,18 +146,13 @@ def remove_from_constraint(constraint, variable):
             constraint (pulp.LpConstraint): constraint.
             variable (pulp.LpVariable): variable.
     '''
-    expr = getattr(constraint, 'expr', None)
-    if expr is not None:  # PuLP 3
-        if variable in expr:
-            del expr[variable]
-    else:
-        del constraint[variable]
+    del constraint[variable]
 
 
 def set_objective_coefficient(lp_model, variable, value):
     ''' Sets the coefficient of a given variable in the objective function
-        of an LP. In PuLP 4, LpProblem.objective returns a copy, so the
-        changed expression is assigned back.
+        of an LP. LpProblem.objective returns a copy, so the changed
+        expression is assigned back.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
@@ -168,7 +166,8 @@ def set_objective_coefficient(lp_model, variable, value):
 
 def finite_bound(bound):
     ''' Returns a given variable bound, or None if the variable has no such
-        bound. PuLP 3 uses None for a missing bound, PuLP 4 uses infinity.
+        bound (PuLP uses infinity for a missing bound; None is also
+        accepted).
 
         Args:
             bound (double or None): lowBound or upBound of a variable.

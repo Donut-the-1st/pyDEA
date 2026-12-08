@@ -85,9 +85,12 @@ packages to be installed
 
 Required packages for *pyDEA*
 
--  python 3
+-  python 3.12 or later
 
--  pulp package
+-  pulp package, version 4.3 or later, with its HiGHS interface
+   (pulp[highs])
+
+-  highspy package, version 1.16 (the HiGHS solver)
 
 -  tkinter package: python3-tk
 

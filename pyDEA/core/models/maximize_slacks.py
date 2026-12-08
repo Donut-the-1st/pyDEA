@@ -84,8 +84,9 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
                 var = self.model._variables.get(dmu, None)
                 if var is None:
                     continue
-                # the copy has its own variables (PuLP 4) or shares them
-                # with the phase-1 LP (PuLP 3); names identify them in both
+                # the copy has its own variables, which hold the phase-2
+                # values; the phase-1 variables still hold phase-1 values.
+                # Names identify the copies.
                 var = phase_two_variables.get(var.name, None)
                 if (var is not None and var.varValue is not None and
                         abs(var.varValue) > ZERO_TOLERANCE):
@@ -123,9 +124,10 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             constraint.sense = pulp.LpConstraintEQ
 
         # Fix the efficiency score (or its inverse) at its phase-1 value.
-        # CBC reports values with about 8 significant digits, so fixing the
-        # rounded value exactly can make phase 2 infeasible (e.g. 11/9
-        # reported as 1.2222222); a narrow band around it is allowed instead.
+        # The phase-1 value is only accurate to the solver's tolerances (and
+        # CBC, used before HiGHS, reported 8 significant digits, e.g. 11/9
+        # as 1.2222222), so fixing it exactly can make phase 2 infeasible; a
+        # narrow band around it is allowed instead.
         obj_var = self.model._variables['obj_var']
         obj_value = obj_var.varValue
         band = PHASE_ONE_OBJECTIVE_TOLERANCE * max(1.0, abs(obj_value))

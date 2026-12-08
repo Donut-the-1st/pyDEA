@@ -2,15 +2,15 @@
     the LP helper functions in pyDEA.core.utils.lp_utils.
 '''
 import math
-import os
-import sys
 
+import highspy
 import pulp
 import pytest
 
 from pyDEA.core.utils import dea_utils
 from pyDEA.core.utils.lp_utils import (
-    LP_STATUS_INFEASIBLE, LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL,
+    LP_STATUS_INFEASIBLE, LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+    LP_STATUS_NOT_SOLVED, LP_STATUS_OPTIMAL,
     LP_STATUS_UNBOUNDED, LP_STATUS_UNDEFINED, add_to_constraint, finite_bound,
     get_constraint, in_name_order, lp_status_text, remove_from_constraint,
     set_constraint_coefficient, set_objective_coefficient)
@@ -40,8 +40,8 @@ def _small_lp(sense):
 
 @pytest.mark.parametrize('sense', [pulp.LpMaximize, pulp.LpMinimize])
 def test_dual_values_have_textbook_signs(sense):
-    # for maximisation problems, PuLP 4 returns dual values with the wrong
-    # sign; get_lp_solver() must return correct ones for both senses
+    # get_lp_solver() must return dual values with the same sign
+    # convention for both senses (PuLP issue #21)
     lp_model, x, y = _small_lp(sense)
     assert dea_utils.solve_lp(lp_model) == LP_STATUS_OPTIMAL
     assert x.varValue == pytest.approx(2)
@@ -58,7 +58,7 @@ def test_maximisation_lp_is_restored_if_solver_fails(monkeypatch):
     def failing_solve(self, lp, **kwargs):
         raise pulp.PulpSolverError('solver failed')
 
-    monkeypatch.setattr(pulp.COIN_CMD, 'actualSolve', failing_solve)
+    monkeypatch.setattr(pulp.HiGHS, 'actualSolve', failing_solve)
     lp_model, x, y = _small_lp(pulp.LpMaximize)
     with pytest.raises(pulp.PulpSolverError):
         dea_utils.solve_lp(lp_model)
@@ -80,71 +80,99 @@ def test_solve_lp_returns_and_stores_status():
     assert dea_utils.get_lp_status(infeasible) == LP_STATUS_INFEASIBLE
 
 
+def test_infeasible_or_unbounded_status(monkeypatch):
+    # PuLP reports HiGHS's "infeasible or unbounded" as undefined, like a
+    # solver error; solve_lp tells them apart
+    def undefined(self, lp, result=None):
+        return pulp.LpSolveStatus.Undefined, False
+
+    monkeypatch.setattr(pulp.HiGHS, 'findSolutionValues', undefined)
+    lp_model, x, y = _small_lp(pulp.LpMinimize)
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_UNDEFINED
+    monkeypatch.setattr(
+        dea_utils, '_highs_model_status',
+        lambda lp: highspy.HighsModelStatus.kUnboundedOrInfeasible)
+    assert (dea_utils.solve_lp(lp_model) ==
+            LP_STATUS_INFEASIBLE_OR_UNBOUNDED)
+    assert (dea_utils.get_lp_status(lp_model) ==
+            LP_STATUS_INFEASIBLE_OR_UNBOUNDED)
+
+
 @pytest.mark.parametrize('code, text', [
     (LP_STATUS_NOT_SOLVED, 'Not Solved'), (LP_STATUS_OPTIMAL, 'Optimal'),
     (LP_STATUS_INFEASIBLE, 'Infeasible'), (LP_STATUS_UNBOUNDED, 'Unbounded'),
-    (LP_STATUS_UNDEFINED, 'Undefined')])
+    (LP_STATUS_UNDEFINED, 'Not solved: solver error'),
+    (LP_STATUS_INFEASIBLE_OR_UNBOUNDED, 'Infeasible or unbounded'),
+    (-4, 'Not solved: time limit reached'),
+    (-5, 'Not solved: memory limit reached'),
+    (-6, 'Not solved: node limit reached'),
+    (-7, 'Not solved: gap limit reached'),
+    (-8, 'Not solved: iteration limit reached'),
+    (-9, 'Not solved: solution limit reached'),
+    (-10, 'Not solved: interrupted'),
+    (-11, 'Not solved: stopped'),
+    (-12, 'Not solved: numerical error')])
 def test_lp_status_text(code, text):
-    # these texts appear in solution files and must not change
+    # these texts appear in solution files
     assert lp_status_text(code) == text
 
 
+def test_every_pulp_status_has_text():
+    for status in pulp.LpSolveStatus:
+        assert not lp_status_text(status).startswith('Unknown')
+
+
 def test_lp_status_text_of_unknown_code():
-    assert isinstance(lp_status_text(-99), str)
-
-
-@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
-def test_cbc_is_started_without_console_window(monkeypatch):
-    # pyDEA's GUI and the packaged exe have no console; without
-    # CREATE_NO_WINDOW, Windows creates one for every LP (one per DMU)
-    dea_utils.get_lp_solver()
-    coin_module = sys.modules[pulp.COIN_CMD.__module__]
-    shim = coin_module.subprocess
-    assert isinstance(shim, dea_utils._NoConsoleSubprocess)
-
-    creation_flags = []
-    real_popen = shim._module.Popen
-
-    def spy_popen(*args, **kwargs):
-        creation_flags.append(kwargs.get('creationflags', 0))
-        return real_popen(*args, **kwargs)
-
-    monkeypatch.setattr(shim._module, 'Popen', spy_popen)
-    lp_model, x, y = _small_lp(pulp.LpMinimize)
-    assert dea_utils.solve_lp(lp_model) == LP_STATUS_OPTIMAL
-    assert creation_flags
-    for flags in creation_flags:
-        assert flags & shim._module.CREATE_NO_WINDOW
-
-
-@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
-def test_solver_works_if_console_cannot_be_hidden(monkeypatch):
-    # if a future PuLP does not launch CBC through a module-level
-    # subprocess any more, the shim is skipped instead of failing
-    coin_module = sys.modules[pulp.COIN_CMD.__module__]
-    monkeypatch.delattr(coin_module, 'subprocess')
-    monkeypatch.setattr(dea_utils, '_lp_solver', None)
-    assert dea_utils._hide_cbc_console() is False
-    assert dea_utils.get_lp_solver() is not None
+    assert lp_status_text(-99) == 'Unknown status -99'
 
 
 def test_get_lp_solver_returns_same_solver():
     assert dea_utils.get_lp_solver() is dea_utils.get_lp_solver()
+    assert dea_utils.get_lp_solver() is dea_utils.get_lp_solver({})
+
+
+def test_solver_is_highs_with_fixed_options():
+    solver = dea_utils.get_lp_solver()
+    assert isinstance(solver, pulp.HiGHS)
+    assert solver.msg is False
+    assert solver.threads == dea_utils.HIGHS_THREADS
+    assert solver.optionsDict['solver'] == 'simplex'
+    assert solver.optionsDict['random_seed'] == 0
 
 
 def test_get_lp_solver_with_options():
-    options = ('primalTolerance 1e-10',)
+    options = {'primal_feasibility_tolerance': 1e-10}
     solver = dea_utils.get_lp_solver(options)
-    assert solver is dea_utils.get_lp_solver(list(options))
+    assert solver is dea_utils.get_lp_solver(dict(options))
     assert solver is not dea_utils.get_lp_solver()
-    assert solver.options == list(options)
-    assert not dea_utils.get_lp_solver().options
+    assert solver.optionsDict['primal_feasibility_tolerance'] == 1e-10
+    assert 'primal_feasibility_tolerance' not in (
+        dea_utils.get_lp_solver().optionsDict)
     assert solver.msg is False
+    assert solver.threads == dea_utils.HIGHS_THREADS
     lp_model, x, y = _small_lp(pulp.LpMaximize)
     assert dea_utils.solve_lp(lp_model, options) == LP_STATUS_OPTIMAL
     assert pulp.value(lp_model.objective) == pytest.approx(10)
     for name in ('c1', 'c2'):
         assert get_constraint(lp_model, name).pi == pytest.approx(1)
+
+
+def test_solves_with_different_options_in_a_row():
+    # HiGHS keeps the thread count of the first solve in a process: every
+    # solver must ask for the same number, or HiGHS does not solve the LP
+    option_sets = [None, {'primal_feasibility_tolerance': 1e-10},
+                   {'presolve': 'off'}, {'simplex_scale_strategy': 0}, None]
+    for options in option_sets:
+        for sense in (pulp.LpMaximize, pulp.LpMinimize):
+            lp_model, x, y = _small_lp(sense)
+            assert dea_utils.solve_lp(lp_model, options) == LP_STATUS_OPTIMAL
+            assert pulp.value(lp_model.objective) == pytest.approx(10)
+
+
+def test_unknown_solver_option_raises():
+    lp_model, x, y = _small_lp(pulp.LpMinimize)
+    with pytest.raises(pulp.PulpSolverError):
+        dea_utils.solve_lp(lp_model, {'no_such_option': 1})
 
 
 def test_constraint_and_objective_helpers():
@@ -178,3 +206,45 @@ def test_in_name_order_matches_pulp_variable_names():
     variables = lp_model.add_variable_dicts('v', indices, 0)
     by_name = sorted(indices, key=lambda index: variables[index].name)
     assert in_name_order(indices) == by_name
+
+
+# The VRS super efficiency LP of dmu_53 in dataFromDEAbook_page181.xlsx
+# (input orientation), with its rows and columns in the order a string-hash
+# order gave them: (output 0, output 1, input 0, input 1, VRS row) and
+# (score, lambdas). It is infeasible; HiGHS 1.16.1's dual simplex reports
+# "unknown" for it.
+_UNKNOWN_LP_COLUMNS = [
+    (101225, 97775, -3008, -20980), (100407, 46243, -3534, -25361),
+    (215616, 176661, -8836, -40796), (217615, 182576, -5376, -37562),
+    (167278, 98880, -4982, -33088), (193393, 136701, -4775, -39122),
+    (256575, 225138, -8046, -42958), (312877, 257370, -8554, -48955),
+    (227099, 165274, -6147, -45514), (321623, 203989, -8366, -55140),
+    (341743, 174270, -13479, -68037), (130580, 135871, -3985, -25643),
+    (168473, 133655, -4324, -26978)]
+
+
+def _unknown_status_lp():
+    lp_model = pulp.LpProblem('unknown_status_lp', pulp.LpMinimize)
+    score = lp_model.add_variable('a_score', 0)
+    lambdas = [lp_model.add_variable('lambda_{0:02d}'.format(count), 0)
+               for count in range(len(_UNKNOWN_LP_COLUMNS))]
+    lp_model += score
+    rows = list(zip(*_UNKNOWN_LP_COLUMNS))
+    lp_model += (pulp.lpDot(rows[0], lambdas) >= 487539, 'r0')
+    lp_model += (pulp.lpDot(rows[1], lambdas) >= 322990, 'r1')
+    lp_model += (21808 * score + pulp.lpDot(rows[2], lambdas) >= 0, 'r2')
+    lp_model += (78302 * score + pulp.lpDot(rows[3], lambdas) >= 0, 'r3')
+    lp_model += (pulp.lpSum(lambdas) == 1, 'r4')
+    return lp_model
+
+
+def test_dual_simplex_unknown_status_is_resolved_with_primal_simplex():
+    # the default solver alone does not settle this LP
+    lp_model = _unknown_status_lp()
+    lp_model.solve(dea_utils.get_lp_solver())
+    assert (dea_utils._highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnknown)
+    # solve_lp solves it again with primal simplex
+    lp_model = _unknown_status_lp()
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_INFEASIBLE
+    assert dea_utils.get_lp_status(lp_model) == LP_STATUS_INFEASIBLE
