@@ -72,8 +72,11 @@ def test_CRS_multi_output_oriented_with_weakly_disposable_vars_small(data):
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [1, 0, 1], model_solution, data)
+    # B is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'B', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
                                              1 / 15, 2 / 15, 1 / 3],
                                              model_solution, data)

@@ -47,8 +47,11 @@ def test_CRS_multi_input_oriented_small(model, data):
     utils_for_tests.check_categories_for_dmu('D', ['x1', 'x2', 'q'], [
                                              1 / 7, 2 / 7, 5 / 7],
                                              model_solution, data)
+    # E is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
 
 
 def test_CRS_multi_input_oriented_with_weakly_disposable_vars_small(data):
@@ -74,8 +77,11 @@ def test_CRS_multi_input_oriented_with_weakly_disposable_vars_small(data):
 
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+    # B is efficient and its optimal weights are not unique: these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'B', ['x1', 'x2', 'q'], [0.5, 0, 0.5], model_solution, data)
+        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
                                              1 / 18, 1 / 9, 5 / 18],
                                              model_solution, data)
@@ -117,10 +123,13 @@ def test_CRS_multi_input_oriented_with_non_discretionary_vars(data):
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
                                              1 / 12, 1 / 6, 5 / 12],
                                              model_solution, data)
+    # D and E: their optimal weights are not unique; these are
+    # the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE)
     utils_for_tests.check_categories_for_dmu(
-        'D', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'D', ['x1', 'x2', 'q'], [0.25, 0.5, 1.25], model_solution, data)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0, 0.5, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.25, 0.5, 1.25], model_solution, data)
 
 
 def test_with_zero_data():

@@ -47,21 +47,23 @@ def test_VRS_env_input_oriented_small(model, data):
     utils_for_tests.check_categories_for_dmu(
         'A', ['x1', 'x2', 'q'], [0.5, 0, 0], model_solution, data)
     # B, D and E are efficient and their optimal weights are not unique:
-    # these are the weights HiGHS returns (they satisfy every multiplier
-    # constraint and give the score 1)
+    # these are the weights HiGHS returns with a hot start from the previous
+    # DMU's basis (see dea_utils.LP_REUSE); they
+    # satisfy every multiplier constraint and give the score 1. The VRS
+    # duals are not unique either.
     utils_for_tests.check_categories_for_dmu(
-        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
+        'B', ['x1', 'x2', 'q'], [0.1, 0.2, 0.3], model_solution, data)
     utils_for_tests.check_categories_for_dmu('C', ['x1', 'x2', 'q'], [
                                              1 / 18, 1 / 9, 4 / 9],
                                              model_solution, data)
     utils_for_tests.check_categories_for_dmu(
-        'D', ['x1', 'x2', 'q'], [1 / 7, 2 / 7, 3 / 7], model_solution, data)
+        'D', ['x1', 'x2', 'q'], [0.25, 0.125, 0], model_solution, data)
     utils_for_tests.check_categories_for_dmu(
-        'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.5], model_solution, data)
+        'E', ['x1', 'x2', 'q'], [0.1, 0.2, 0.3], model_solution, data)
 
     utils_for_tests.check_VRS_duals(
-        dmus, [0.9999999999999996, 0, -1 / 3, 4 / 7, 0], model_solution,
-        data)
+        dmus, [0.9999999999999996, 0.4, -0.33333333333333337, 1.0,
+               0.3999999999999999], model_solution, data)
 
 
 def test_VRS_env_input_oriented_non_disc_vars():

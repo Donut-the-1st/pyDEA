@@ -253,6 +253,7 @@ def test_all_solves_use_get_lp_solver(data, monkeypatch):
     solvers = [dea_utils.get_lp_solver()] + [
         dea_utils.get_lp_solver(options) for options in STRICT_SOLVER_OPTIONS]
     original_solve = pulp.LpProblem.solve
+    original_resolve = pulp.LpProblem.resolve
     solved_problems = []
 
     def checked_solve(self, solver_arg=None, **kwargs):
@@ -260,7 +261,15 @@ def test_all_solves_use_get_lp_solver(data, monkeypatch):
         solved_problems.append(self.name)
         return original_solve(self, solver_arg, **kwargs)
 
+    # with model reuse (dea_utils.LP_REUSE) most DMUs are solved by
+    # resolve(), which must get the same solvers
+    def checked_resolve(self, solver_arg=None, **kwargs):
+        assert any(solver_arg is solver for solver in solvers)
+        solved_problems.append(self.name)
+        return original_resolve(self, solver_arg, **kwargs)
+
     monkeypatch.setattr(pulp.LpProblem, 'solve', checked_solve)
+    monkeypatch.setattr(pulp.LpProblem, 'resolve', checked_resolve)
     model = _build_model(data, 'output', True)
     model.run()
     assert len(solved_problems) >= len(DMUS)

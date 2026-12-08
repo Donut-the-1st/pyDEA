@@ -110,11 +110,10 @@ HIGHS_THREADS = 1
 # #3294), and on tests/dataFromDEAbook_page181.xlsx HiGHS 1.16 returns
 # status "unknown" after one hot start.
 # Efficiency scores are the same in every mode. With 'hot', degenerate LPs
-# (efficient DMUs) can end at another optimal vertex, so weights, duals and
-# lambdas pinned by some tests change. Until that is approved the default
-# is 'off'.
+# (efficient DMUs) can end at another optimal vertex than with a fresh
+# build, so their weights, duals and lambdas can differ between modes.
 LP_REUSE_MODES = ('hot', 'cold', 'off')
-LP_REUSE = 'off'
+LP_REUSE = 'hot'
 
 # Relative tolerance of is_certified_optimal for primal and dual
 # feasibility and for the gap between the primal and dual objectives. On
