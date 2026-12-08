@@ -113,6 +113,14 @@ HIGHS_THREADS = 1
 # (efficient DMUs) can end at another optimal vertex than with a fresh
 # build, so their weights, duals and lambdas can differ between modes.
 LP_REUSE_MODES = ('hot', 'cold', 'off')
+
+# HiGHS options of the second solve when HiGHS ends with model status
+# "unknown" (see solve_lp). HiGHS 1.16.1's dual simplex can prove an LP
+# infeasible on the scaled model and then return "unknown" for the
+# original one: it did for the VRS super efficiency LP of dmu_53 in
+# tests/dataFromDEAbook_page181.xlsx, in some row and column orders.
+# Primal simplex returns "infeasible" for it.
+PRIMAL_SIMPLEX_OPTIONS = {'simplex_strategy': 4}
 LP_REUSE = 'hot'
 
 # Relative tolerance of is_certified_optimal for primal and dual
@@ -243,6 +251,10 @@ def solve_lp(lp_model, options=None, reuse=False):
                 optimal and passes is_certified_optimal; otherwise the LP is
                 solved again from scratch. Defaults to False.
 
+        If HiGHS ends with model status "unknown" (it could not settle the
+        LP), the LP is solved again from scratch with primal simplex
+        (PRIMAL_SIMPLEX_OPTIONS) before a solver error is reported.
+
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
@@ -260,6 +272,17 @@ def solve_lp(lp_model, options=None, reuse=False):
                 status = _lp_status(lp_model, lp_model.solve(solver))
     else:
         status = _lp_status(lp_model, lp_model.solve(solver))
+    if (status == LP_STATUS_UNDEFINED and
+            _highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnknown):
+        primal_options = dict(options or {})
+        primal_options.update(PRIMAL_SIMPLEX_OPTIONS)
+        if primal_options != dict(options or {}):
+            logging.getLogger().info(
+                'HiGHS returned status unknown; solving the LP again with '
+                'primal simplex.')
+            status = _lp_status(
+                lp_model, lp_model.solve(get_lp_solver(primal_options)))
     lp_model.pydea_lp_status = status
     return status
 

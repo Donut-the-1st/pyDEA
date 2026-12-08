@@ -206,3 +206,45 @@ def test_in_name_order_matches_pulp_variable_names():
     variables = lp_model.add_variable_dicts('v', indices, 0)
     by_name = sorted(indices, key=lambda index: variables[index].name)
     assert in_name_order(indices) == by_name
+
+
+# The VRS super efficiency LP of dmu_53 in dataFromDEAbook_page181.xlsx
+# (input orientation), with its rows and columns in the order a string-hash
+# order gave them: (output 0, output 1, input 0, input 1, VRS row) and
+# (score, lambdas). It is infeasible; HiGHS 1.16.1's dual simplex reports
+# "unknown" for it.
+_UNKNOWN_LP_COLUMNS = [
+    (101225, 97775, -3008, -20980), (100407, 46243, -3534, -25361),
+    (215616, 176661, -8836, -40796), (217615, 182576, -5376, -37562),
+    (167278, 98880, -4982, -33088), (193393, 136701, -4775, -39122),
+    (256575, 225138, -8046, -42958), (312877, 257370, -8554, -48955),
+    (227099, 165274, -6147, -45514), (321623, 203989, -8366, -55140),
+    (341743, 174270, -13479, -68037), (130580, 135871, -3985, -25643),
+    (168473, 133655, -4324, -26978)]
+
+
+def _unknown_status_lp():
+    lp_model = pulp.LpProblem('unknown_status_lp', pulp.LpMinimize)
+    score = lp_model.add_variable('a_score', 0)
+    lambdas = [lp_model.add_variable('lambda_{0:02d}'.format(count), 0)
+               for count in range(len(_UNKNOWN_LP_COLUMNS))]
+    lp_model += score
+    rows = list(zip(*_UNKNOWN_LP_COLUMNS))
+    lp_model += (pulp.lpDot(rows[0], lambdas) >= 487539, 'r0')
+    lp_model += (pulp.lpDot(rows[1], lambdas) >= 322990, 'r1')
+    lp_model += (21808 * score + pulp.lpDot(rows[2], lambdas) >= 0, 'r2')
+    lp_model += (78302 * score + pulp.lpDot(rows[3], lambdas) >= 0, 'r3')
+    lp_model += (pulp.lpSum(lambdas) == 1, 'r4')
+    return lp_model
+
+
+def test_dual_simplex_unknown_status_is_resolved_with_primal_simplex():
+    # the default solver alone does not settle this LP
+    lp_model = _unknown_status_lp()
+    lp_model.solve(dea_utils.get_lp_solver())
+    assert (dea_utils._highs_model_status(lp_model) ==
+            highspy.HighsModelStatus.kUnknown)
+    # solve_lp solves it again with primal simplex
+    lp_model = _unknown_status_lp()
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_INFEASIBLE
+    assert dea_utils.get_lp_status(lp_model) == LP_STATUS_INFEASIBLE
