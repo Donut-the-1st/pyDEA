@@ -12,6 +12,8 @@ from pyDEA.core.data_processing.read_data import construct_input_data_instance, 
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
 from pyDEA.core.utils.dea_utils import get_logger, ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import (RTS_CRS, RTS_VRS,
+                                       parse_returns_to_scale)
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
@@ -118,8 +120,8 @@ class RunMethodBase(object):
                             classify_returns_to_scale(rts_param_strs,
                                                       rts_solutions),
                             param_strs, solutions)
-                    elif (params.get_parameter_value('RETURN_TO_SCALE') ==
-                            'both' and model_factory.get_model_type(params)
+                    elif (has_crs_and_vrs(params) and
+                            model_factory.get_model_type(params)
                             != model_factory.MODEL_TYPE_SBM):
                         # SBM runs get no returns-to-scale labels: the
                         # lambda-sum test belongs to radial projections;
@@ -415,10 +417,26 @@ class RunMethodGUI(RunMethodBase):
 RTS_ORIENTATIONS = ('input orientation', 'output orientation')
 
 
+def has_crs_and_vrs(params):
+    ''' Returns True if both CRS and VRS models are solved, which is
+        needed for returns-to-scale classification.
+
+        Args:
+            params (Parameters): parameters.
+
+        Returns:
+            bool: True if RETURN_TO_SCALE includes CRS and VRS.
+    '''
+    rts_values = parse_returns_to_scale(
+        params.get_parameter_value('RETURN_TO_SCALE'))
+    return RTS_CRS in rts_values and RTS_VRS in rts_values
+
+
 def needs_standard_models_for_rts(params):
     ''' Returns True if returns-to-scale classification must be computed
         from separately solved standard models. This is the case when
-        RETURN_TO_SCALE is both and super efficiency is used: in a super
+        RETURN_TO_SCALE includes CRS and VRS and super efficiency is used:
+        in a super
         efficiency LP the evaluated DMU is removed from its own reference
         set, so its scores and lambda variables describe a different
         frontier and must not be used for classification.
@@ -430,7 +448,7 @@ def needs_standard_models_for_rts(params):
             bool: True if standard models must be solved for
                 classification.
     '''
-    return (params.get_parameter_value('RETURN_TO_SCALE') == 'both' and
+    return (has_crs_and_vrs(params) and
             bool(params.get_parameter_value('USE_SUPER_EFFICIENCY')))
 
 
@@ -443,8 +461,8 @@ def build_tier_model(params, model_input):
         change the efficiency score. All other parameters are kept.
 
         Args:
-            params (Parameters): parameters of one model (RETURN_TO_SCALE
-                and ORIENTATION are not both).
+            params (Parameters): parameters of one model (one returns to
+                scale and one orientation).
             model_input (InputData): data instance, shared with the model
                 that is peeled.
 
@@ -470,8 +488,8 @@ def build_within_tier_super_efficiency_model(params, model_input):
         only efficiency scores are needed. All other parameters are kept.
 
         Args:
-            params (Parameters): parameters of one model (RETURN_TO_SCALE
-                and ORIENTATION are not both).
+            params (Parameters): parameters of one model (one returns to
+                scale and one orientation).
             model_input (InputData): data instance, shared with the model
                 that is peeled.
 
@@ -506,6 +524,9 @@ def build_standard_models_for_rts(params, model_input):
     rts_params.copy_all_params(params)
     rts_params.update_parameter('USE_SUPER_EFFICIENCY', '')
     rts_params.update_parameter('MAXIMIZE_SLACKS', '')
+    # NIRS and NDRS models are not used for classification
+    rts_params.update_parameter('RETURN_TO_SCALE',
+                                '{0};{1}'.format(RTS_CRS, RTS_VRS))
     models, all_params = model_builder.build_models(rts_params, model_input)
     return models, [create_params_str(model_params)
                     for model_params in all_params]

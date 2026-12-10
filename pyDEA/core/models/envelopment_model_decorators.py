@@ -10,20 +10,29 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
+from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 
 
 class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
     ''' This class is a concrete implementation of VRS envelopment model.
+        It also implements the NIRS and NDRS models, whose constraint on
+        the sum of lambda variables is an inequality.
 
         Attributes:
             _model_to_decorate (EnvelopmentModelBase): envelopment model.
+            rts (str): VRS (sum of lambdas = 1), NIRS (sum of lambdas <= 1)
+                or NDRS (sum of lambdas >= 1).
 
         Args:
             model_to_decorate (EnvelopmentModelBase): envelopment model
                 that needs to be decorated with VRS constraint.
+            rts (str, optional): VRS, NIRS or NDRS. Defaults to VRS.
     '''
-    def __init__(self, model_to_decorate):
+    def __init__(self, model_to_decorate, rts=RTS_VRS):
+        if rts not in (RTS_VRS, RTS_NIRS, RTS_NDRS):
+            raise ValueError('Unexpected returns to scale <{0}>'.format(rts))
         self._model_to_decorate = model_to_decorate
+        self.rts = rts
 
     def __getattr__(self, name):
         return getattr(self._model_to_decorate, name)
@@ -35,9 +44,14 @@ class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
         self.lp_model = self._model_to_decorate.lp_model
         variables = [self._model_to_decorate._variables[dmu_code] for dmu_code
                      in self.input_data.DMU_codes]
-
-        self._model_to_decorate.lp_model += (pulp.lpSum(variables) == 1,
-                                             'VRS_constraint')
+        sum_of_lambdas = pulp.lpSum(variables)
+        if self.rts == RTS_NIRS:
+            constraint = sum_of_lambdas <= 1
+        elif self.rts == RTS_NDRS:
+            constraint = sum_of_lambdas >= 1
+        else:
+            constraint = sum_of_lambdas == 1
+        self._model_to_decorate.lp_model += (constraint, 'VRS_constraint')
         self.lp_model = self._model_to_decorate.lp_model
 
     def _create_solution(self):
@@ -49,7 +63,7 @@ class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
                     information about VRS dual variable.
         '''
         basic_solution = super()._create_solution()
-        return SolutionWithVRS(basic_solution)
+        return SolutionWithVRS(basic_solution, self.rts)
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' Adds value of dual variable corresponding to VRS constraint to

@@ -8,6 +8,8 @@
 import pulp
 
 from pyDEA.core.data_processing.solution import SolutionWithVRS
+from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_CRS, RTS_NDRS,
+                                       RTS_NIRS)
 from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE, get_lp_status
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
@@ -33,6 +35,8 @@ class SBMModel(ModelBase):
                  t * x_io - sum(x_ij * L_j) - S-_i = 0      for inputs
                  sum(y_rj * L_j) - S+_r - t * y_ro = 0      for outputs
                  sum(L_j) - t = 0                           (VRS only)
+                 sum(L_j) - t <= 0                          (NIRS only)
+                 sum(L_j) - t >= 0                          (NDRS only)
                  t, L, S-, S+ >= 0
 
         The input-oriented model has b = 0 (so t = 1), the output-oriented
@@ -53,7 +57,7 @@ class SBMModel(ModelBase):
 
         Attributes:
             orientation (str): SBM_INPUT, SBM_OUTPUT or SBM_NON_ORIENTED.
-            is_vrs (bool): True for variable returns to scale.
+            rts (str): returns to scale: CRS, VRS, NIRS or NDRS.
             weakly_disposable_categories (set of str): categories without
                 slack variables.
             non_discretionary_categories (set of str): categories that do
@@ -66,21 +70,23 @@ class SBMModel(ModelBase):
         Args:
             input_data (InputData): object that stores all input data.
             orientation (str): SBM_INPUT, SBM_OUTPUT or SBM_NON_ORIENTED.
-            is_vrs (bool): True for variable returns to scale.
+            rts (str): returns to scale: CRS, VRS, NIRS or NDRS.
             weakly_disposable_categories (set of str, optional): weakly
                 disposable categories. Defaults to None.
             non_discretionary_categories (set of str, optional):
                 non-discretionary categories. Defaults to None.
     '''
-    def __init__(self, input_data, orientation, is_vrs,
+    def __init__(self, input_data, orientation, rts,
                  weakly_disposable_categories=None,
                  non_discretionary_categories=None):
         super().__init__(input_data)
         if orientation not in (SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED):
             raise ValueError('Unexpected SBM orientation <{0}>'.format(
                 orientation))
+        if rts not in RETURNS_TO_SCALE:
+            raise ValueError('Unexpected returns to scale <{0}>'.format(rts))
         self.orientation = orientation
-        self.is_vrs = is_vrs
+        self.rts = rts
         self.weakly_disposable_categories = set(
             weakly_disposable_categories or ())
         self.non_discretionary_categories = set(
@@ -91,15 +97,16 @@ class SBMModel(ModelBase):
         self._constraints = dict()
 
     def _create_solution(self):
-        ''' Allocates solution object; SolutionWithVRS is used under VRS to
-            store the dual of the VRS constraint.
+        ''' Allocates solution object; SolutionWithVRS is used under VRS,
+            NIRS and NDRS to store the dual of the constraint on the sum of
+            lambda variables.
 
             Returns:
                 Solution: created solution object.
         '''
         solution = super()._create_solution()
-        if self.is_vrs:
-            solution = SolutionWithVRS(solution)
+        if self.rts != RTS_CRS:
+            solution = SolutionWithVRS(solution, self.rts)
         return solution
 
     def _has_slack(self, category):
@@ -192,10 +199,18 @@ class SBMModel(ModelBase):
             self.lp_model += (expression == 0, name)
             self._constraints[category] = name
 
-        if self.is_vrs:
-            self.lp_model += (pulp.lpSum(lambda_variables[dmu] for dmu in
-                                         self.input_data.DMU_codes) -
-                              t_var == 0, VRS_CONSTRAINT)
+        if self.rts != RTS_CRS:
+            # lambda variables are L / t, so sum(L) - t has the sign of
+            # sum(lambda) - 1
+            expression = pulp.lpSum(lambda_variables[dmu] for dmu in
+                                    self.input_data.DMU_codes) - t_var
+            if self.rts == RTS_NIRS:
+                constraint = expression <= 0
+            elif self.rts == RTS_NDRS:
+                constraint = expression >= 0
+            else:
+                constraint = expression == 0
+            self.lp_model += (constraint, VRS_CONSTRAINT)
 
     def _update_lp(self, dmu_code):
         ''' Sets the coefficients that depend on a given DMU: the
@@ -289,7 +304,7 @@ class SBMModel(ModelBase):
         for category in self.input_data.output_categories:
             model_solution.add_output_dual(dmu_code, category, get_constraint(
                 self.lp_model, self._constraints[category]).pi)
-        if self.is_vrs:
+        if self.rts != RTS_CRS:
             model_solution.add_VRS_dual(dmu_code, get_constraint(
                 self.lp_model, VRS_CONSTRAINT).pi)
         for category in self.zero_data_categories.get(dmu_code, []):

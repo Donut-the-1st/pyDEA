@@ -703,6 +703,60 @@ def center_window(widget, width=None, height=None):
     widget.deiconify()
 
 
+# returns to scale, in the order in which models are built and written:
+# constant, variable, non-increasing (sum of lambdas <= 1) and
+# non-decreasing (sum of lambdas >= 1)
+RTS_CRS = 'CRS'
+RTS_VRS = 'VRS'
+RTS_NIRS = 'NIRS'
+RTS_NDRS = 'NDRS'
+RETURNS_TO_SCALE = (RTS_CRS, RTS_VRS, RTS_NIRS, RTS_NDRS)
+# value of RETURN_TO_SCALE in parameter files written before NIRS and NDRS
+# existed; it means CRS and VRS
+RTS_BOTH = 'both'
+
+
+def parse_returns_to_scale(value):
+    ''' Parses the value of parameter RETURN_TO_SCALE. The value is one
+        returns to scale (CRS, VRS, NIRS or NDRS) or several of them
+        separated by semicolons, such as CRS;VRS;NIRS. The old value
+        both means CRS;VRS. Case is ignored.
+
+        Args:
+            value (str): value of parameter RETURN_TO_SCALE.
+
+        Returns:
+            list of str: the chosen returns to scale, without duplicates,
+                in the order of RETURNS_TO_SCALE.
+
+        Raises:
+            ValueError: if the value is empty or names an unknown returns
+                to scale.
+    '''
+    chosen = set()
+    for elem in value.split(';'):
+        elem = elem.strip()
+        if not elem:
+            continue
+        if elem.lower() == RTS_BOTH:
+            chosen.update((RTS_CRS, RTS_VRS))
+            continue
+        for rts in RETURNS_TO_SCALE:
+            if elem.upper() == rts:
+                chosen.add(rts)
+                break
+        else:
+            raise ValueError(
+                'Unexpected value <{0}> of parameter <RETURN_TO_SCALE>. '
+                'Allowed values are {1}, separated by semicolons'.format(
+                    elem, ', '.join(RETURNS_TO_SCALE)))
+    if not chosen:
+        raise ValueError('Parameter <RETURN_TO_SCALE> must name at least '
+                         'one returns to scale: {0}'.format(
+                             ', '.join(RETURNS_TO_SCALE)))
+    return [rts for rts in RETURNS_TO_SCALE if rts in chosen]
+
+
 def create_params_str(params):
     ''' Creates string from values of ORIENTATION and RETURN_TO_SCALE
         specified in parameters. SBM models are marked as such, so that

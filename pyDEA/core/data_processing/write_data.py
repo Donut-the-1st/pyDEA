@@ -272,8 +272,11 @@ class SheetWithCategoricalVar(object):
         except AttributeError:
             pass
         else:
+            # VRS, NIRS or NDRS: the dual of the constraint on the sum of
+            # lambda variables
             work_sheet.write(start_row_index + 1,
-                             init_column_index + len(categories), 'VRS')
+                             init_column_index + len(categories),
+                             solution.rts_label)
 
         row_index = start_row_index + 2
         ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order

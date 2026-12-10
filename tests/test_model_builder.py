@@ -46,14 +46,11 @@ def test_build_models_four_models():
     params.update_parameter('ORIENTATION', 'both')
     models, all_params = build_models(params, model_input)
     assert len(models) == 4 and len(all_params) == 4
-    assert (all_params[0].get_parameter_value('RETURN_TO_SCALE') == 'VRS' or
-            all_params[1].get_parameter_value('RETURN_TO_SCALE') == 'VRS')
-    assert (all_params[0].get_parameter_value('RETURN_TO_SCALE') == 'CRS' or
-            all_params[1].get_parameter_value('RETURN_TO_SCALE') == 'CRS')
-    assert (all_params[0].get_parameter_value('ORIENTATION') == 'input' or
-            all_params[1].get_parameter_value('ORIENTATION') == 'input')
-    assert (all_params[0].get_parameter_value('ORIENTATION') == 'output' or
-            all_params[1].get_parameter_value('ORIENTATION') == 'output')
+    # grouped by returns to scale (CRS before VRS), input before output
+    assert [(p.get_parameter_value('RETURN_TO_SCALE'),
+             p.get_parameter_value('ORIENTATION')) for p in all_params] == [
+        ('CRS', 'input'), ('CRS', 'output'), ('VRS', 'input'),
+        ('VRS', 'output')]
     for params_to_check in all_params:
         _check_params_are_the_same(params_to_check, params, [
                                    'RETURN_TO_SCALE', 'ORIENTATION'])

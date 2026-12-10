@@ -10,24 +10,40 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
+from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 
 
 class MultiplierModelVRSDecorator(MultiplierModelBase):
     ''' This class is a concrete implementation of VRS multiplier model.
+        It also implements the NIRS and NDRS models, in which the VRS
+        variable is restricted in sign.
+
+        The VRS variable w enters the objective with coefficient 1 and the
+        DMU constraints with coefficient multiplier. It is the dual of the
+        envelopment constraint on the sum of lambdas, so it is free under
+        VRS and, under NIRS (sum of lambdas <= 1), multiplier * w <= 0:
+        w <= 0 in the input-oriented model (max u*y_o + w) and w >= 0 in
+        the output-oriented model (min v*x_o + w). Under NDRS (sum of
+        lambdas >= 1) the signs are reversed.
 
         Attributes:
             _model_to_decorate (MultiplierModelBase): multiplier model.
             _vrs_variable (pulp.LpVariable): VRS variable.
             multiplier (int): 1 for input-oriented model, -1 for output-
                 oriented model.
+            rts (str): VRS, NIRS or NDRS.
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model
                 that needs to be decorated with VRS constraint.
+            rts (str, optional): VRS, NIRS or NDRS. Defaults to VRS.
     '''
-    def __init__(self, model_to_decorate):
+    def __init__(self, model_to_decorate, rts=RTS_VRS):
+        if rts not in (RTS_VRS, RTS_NIRS, RTS_NDRS):
+            raise ValueError('Unexpected returns to scale <{0}>'.format(rts))
         self._model_to_decorate = model_to_decorate
         self._vrs_variable = None
+        self.rts = rts
         self.multiplier = 1
         if (self._model_to_decorate._concrete_model.get_orientation() ==
                 'output'):
@@ -36,14 +52,30 @@ class MultiplierModelVRSDecorator(MultiplierModelBase):
     def __getattr__(self, name):
         return getattr(self._model_to_decorate, name)
 
+    def _get_vrs_variable_bounds(self):
+        ''' Returns the bounds of the VRS variable.
+
+            Returns:
+                tuple of (double or None, double or None): lower and
+                    upper bound, None if unbounded.
+        '''
+        if self.rts == RTS_VRS:
+            return None, None
+        # NIRS: multiplier * w <= 0; NDRS: multiplier * w >= 0
+        nonpositive = (self.rts == RTS_NIRS) == (self.multiplier == 1)
+        if nonpositive:
+            return None, 0
+        return 0, None
+
     def _create_lp(self):
         ''' Creates initial LP.
         '''
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
 
+        low_bound, up_bound = self._get_vrs_variable_bounds()
         self._vrs_variable = self.lp_model.add_variable(
-            'VRS_variable', None, None, pulp.LpContinuous)
+            'VRS_variable', low_bound, up_bound, pulp.LpContinuous)
         self._model_to_decorate.lp_model.objective += self._vrs_variable
 
         for dmu_constraint in self._model_to_decorate._dmu_constraint_names.keys():
@@ -67,7 +99,7 @@ class MultiplierModelVRSDecorator(MultiplierModelBase):
                     information about VRS dual variable.
         '''
         basic_solution = super()._create_solution()
-        return SolutionWithVRS(basic_solution)
+        return SolutionWithVRS(basic_solution, self.rts)
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' Adds value of dual variable corresponding to VRS constraint to

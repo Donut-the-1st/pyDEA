@@ -339,21 +339,29 @@ class Solution(object):
 
 class SolutionWithVRS(object):
     ''' This class decorate Solution with VRS variables to store their values
-        for VRS DEA models.
+        for VRS DEA models. It is also used for NIRS and NDRS models, whose
+        sum of lambda variables is bounded on one side only; the VRS
+        variable is then the dual of that bound.
 
         Attributes:
             _model_solution (Solution): solution that should be decorated
                 with VRS variables.
             vrs_duals (dict of str to double): dictionary that maps DMU code
                 to VRS variable value.
+            rts_label (str): returns to scale of the model (VRS, NIRS or
+                NDRS), used as the heading of the VRS variable in the
+                output.
 
         Args:
             model_solution (Solution): solution that should be decorated
                 with VRS variables.
+            rts_label (str, optional): returns to scale of the model.
+                Defaults to VRS.
     '''
-    def __init__(self, model_solution):
+    def __init__(self, model_solution, rts_label='VRS'):
         self._model_solution = model_solution
         self.vrs_duals = dict()
+        self.rts_label = rts_label
 
     def __getattr__(self, name):
         return getattr(self._model_solution, name)
@@ -388,7 +396,8 @@ class SolutionWithVRS(object):
                dmu_code (str): DMU code.
         '''
         self._model_solution._print_for_one_dmu(dmu_code)
-        print('VRS variable: {vrs}'.format(vrs=self.vrs_duals.get(dmu_code)))
+        print('{label} variable: {vrs}'.format(
+            label=self.rts_label, vrs=self.vrs_duals.get(dmu_code)))
 
     def print_solution(self):
         ''' Prints all data on the screen.

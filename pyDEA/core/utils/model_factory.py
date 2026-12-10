@@ -66,6 +66,31 @@ def get_model_type(params):
                          model_type, MODEL_TYPE_RADIAL, MODEL_TYPE_SBM))
 
 
+def get_returns_to_scale(params):
+    ''' Returns the returns to scale of one model.
+
+        Args:
+            params (Parameters): model parameters. RETURN_TO_SCALE must
+                hold exactly one returns to scale (model_builder.build_models
+                splits several into one parameter object each).
+
+        Raises:
+            ValueError: if RETURN_TO_SCALE is empty, invalid or holds more
+                than one returns to scale.
+
+        Returns:
+            str: CRS, VRS, NIRS or NDRS.
+    '''
+    rts_values = dea_utils.parse_returns_to_scale(
+        params.get_parameter_value('RETURN_TO_SCALE'))
+    if len(rts_values) != 1:
+        raise ValueError('One model has one returns to scale, but '
+                         '<RETURN_TO_SCALE> is {0}; use '
+                         'model_builder.build_models to create one model '
+                         'for each'.format(';'.join(rts_values)))
+    return rts_values[0]
+
+
 def check_sbm_options(params):
     ''' Checks that SBM is not combined with an option it does not
         support: the multiplier form, two phase, super efficiency and
@@ -173,9 +198,9 @@ class ModelFactoryBase(object):
                               non_discr_categories, orientation)
 
         # add decorators if needed
-        return_to_scale = params.get_parameter_value('RETURN_TO_SCALE')
-        if return_to_scale == 'VRS':
-            model = cls.get_VRS_model(model)
+        return_to_scale = get_returns_to_scale(params)
+        if return_to_scale != dea_utils.RTS_CRS:
+            model = cls.get_VRS_model(model, return_to_scale)
 
         abs_restrictions = params.get_set_of_parameters(
             'ABS_WEIGHT_RESTRICTIONS')
@@ -271,14 +296,15 @@ class ModelFactoryBase(object):
         raise NotImplementedError()
 
     @classmethod
-    def get_VRS_model(cls, model):
+    def get_VRS_model(cls, model, rts):
         ''' Decorates a given model with VRS constraints or variables.
 
             Args:
                 model (ModelBase): model to decorate.
+                rts (str): VRS, NIRS or NDRS.
 
             Returns:
-                ModelBase: decorated VRS DEA model.
+                ModelBase: decorated VRS, NIRS or NDRS DEA model.
         '''
         raise NotImplementedError()
 
@@ -425,10 +451,10 @@ class EnvelopmentModelFactory(ModelFactoryBase):
                                     constraint_creator)
 
     @classmethod
-    def get_VRS_model(cls, model):
+    def get_VRS_model(cls, model, rts):
         ''' See base class.
         '''
-        return EnvelopmentModelVRSDecorator(model)
+        return EnvelopmentModelVRSDecorator(model, rts)
 
     @classmethod
     def get_abs_restriction_model(cls, model, bounds):
@@ -483,10 +509,10 @@ class MultiplierModelFactory(ModelFactoryBase):
         return MultiplierModelBase(model_input, tolerance, concrete_model)
 
     @classmethod
-    def get_VRS_model(cls, model):
+    def get_VRS_model(cls, model, rts):
         ''' See base class.
         '''
-        return MultiplierModelVRSDecorator(model)
+        return MultiplierModelVRSDecorator(model, rts)
 
     @classmethod
     def get_abs_restriction_model(cls, model, bounds):
@@ -579,9 +605,7 @@ def create_sbm_model(params, model_input):
     orientation = params.get_parameter_value('ORIENTATION')
     if orientation not in (SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED):
         raise ValueError('Unexpected value of parameter <ORIENTATION>')
-    return_to_scale = params.get_parameter_value('RETURN_TO_SCALE')
-    if return_to_scale not in ('CRS', 'VRS'):
-        raise ValueError('Unexpected value of parameter <RETURN_TO_SCALE>')
+    return_to_scale = get_returns_to_scale(params)
     weakly_disposal_categories = params.get_set_of_parameters(
         'WEAKLY_DISPOSAL_CATEGORIES')
     if weakly_disposal_categories:
@@ -605,7 +629,7 @@ def create_sbm_model(params, model_input):
         else:
             dea_utils.check_categories(non_discr_categories,
                                        model_input.categories)
-    model = SBMModel(model_input, orientation, return_to_scale == 'VRS',
+    model = SBMModel(model_input, orientation, return_to_scale,
                      weakly_disposal_categories, non_discr_categories)
     categorical_category = params.get_parameter_value(
         'CATEGORICAL_CATEGORY')
