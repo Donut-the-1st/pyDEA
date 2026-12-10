@@ -47,19 +47,38 @@ def test_creation(options_frame):
     assert options_frame.options['MAXIMIZE_SLACKS'].get() == 0
     assert options_frame.options['USE_SUPER_EFFICIENCY'].get() == 0
     assert options_frame.options['PEEL_THE_ONION'].get() == 0
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 1
+    assert 'RETURN_TO_SCALE' not in options_frame.options
+    assert options_frame.get_returns_to_scale() == ['VRS']
+    assert options_frame.params.get_parameter_value('RETURN_TO_SCALE') == 'VRS'
     assert options_frame.options['ORIENTATION'].get() == 1
     assert options_frame.options['DEA_FORM'].get() == 1
 
 
-def test_radio_btn_change(options_frame):
-    options_frame.options['RETURN_TO_SCALE'].set(2)
-    options_frame.radio_btn_change('RETURN_TO_SCALE')
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 2
-    assert options_frame.params.get_parameter_value('RETURN_TO_SCALE') == 'CRS'
-    options_frame.options['RETURN_TO_SCALE'].set(1)
-    options_frame.radio_btn_change('RETURN_TO_SCALE')
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 1
+def _click_rts(options_frame, rts):
+    var = options_frame.rts_vars[rts]
+    var.set(1 - var.get())  # what the Checkbutton does before its command
+    options_frame.on_rts_check_box_click(rts)
+
+
+def test_rts_check_boxes(options_frame):
+    assert list(options_frame.rts_vars) == ['CRS', 'VRS', 'NIRS', 'NDRS']
+    _click_rts(options_frame, 'CRS')
+    assert options_frame.params.get_parameter_value(
+        'RETURN_TO_SCALE') == 'CRS;VRS'
+    _click_rts(options_frame, 'NDRS')
+    _click_rts(options_frame, 'NIRS')
+    assert options_frame.params.get_parameter_value(
+        'RETURN_TO_SCALE') == 'CRS;VRS;NIRS;NDRS'
+    _click_rts(options_frame, 'VRS')
+    _click_rts(options_frame, 'CRS')
+    assert options_frame.get_returns_to_scale() == ['NIRS', 'NDRS']
+    assert options_frame.params.get_parameter_value(
+        'RETURN_TO_SCALE') == 'NIRS;NDRS'
+
+
+def test_last_rts_check_box_cannot_be_unchecked(options_frame):
+    _click_rts(options_frame, 'VRS')
+    assert options_frame.rts_vars['VRS'].get() == 1
     assert options_frame.params.get_parameter_value('RETURN_TO_SCALE') == 'VRS'
 
 
@@ -110,9 +129,23 @@ def test_set_radio_btns_valid_values(options_frame):
     options_frame.params.update_parameter('DEA_FORM', 'multi')
     options_frame.set_radio_btns()
     assert options_frame.warning_was_called is False
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 2
+    assert options_frame.get_returns_to_scale() == ['CRS']
     assert options_frame.options['ORIENTATION'].get() == 1
     assert options_frame.options['DEA_FORM'].get() == 2
+
+
+@pytest.mark.parametrize('value, expected, param_value', [
+    ('NIRS', ['NIRS'], 'NIRS'),
+    ('ndrs; CRS', ['CRS', 'NDRS'], 'CRS;NDRS'),
+    ('CRS;VRS;NIRS;NDRS', ['CRS', 'VRS', 'NIRS', 'NDRS'],
+     'CRS;VRS;NIRS;NDRS')])
+def test_set_rts_check_btns(options_frame, value, expected, param_value):
+    options_frame.params.update_parameter('RETURN_TO_SCALE', value)
+    options_frame.set_rts_check_btns()
+    assert options_frame.warning_was_called is False
+    assert options_frame.get_returns_to_scale() == expected
+    assert options_frame.params.get_parameter_value(
+        'RETURN_TO_SCALE') == param_value
 
 
 def test_set_radio_btns_both(options_frame):
@@ -121,7 +154,10 @@ def test_set_radio_btns_both(options_frame):
     options_frame.params.update_parameter('DEA_FORM', 'env')
     options_frame.set_radio_btns()
     assert options_frame.warning_was_called is False
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 3
+    # both, from older parameter files, means CRS and VRS
+    assert options_frame.get_returns_to_scale() == ['CRS', 'VRS']
+    assert options_frame.params.get_parameter_value(
+        'RETURN_TO_SCALE') == 'CRS;VRS'
     assert options_frame.options['ORIENTATION'].get() == 3
     assert options_frame.options['DEA_FORM'].get() == 1
 
@@ -133,7 +169,8 @@ def test_set_radio_btns_invalid_values(options_frame):
     options_frame.set_radio_btns()
     assert options_frame.warning_was_called is True
     assert options_frame.count_warning == 2
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 1
+    assert options_frame.get_returns_to_scale() == ['VRS']
+    assert options_frame.params.get_parameter_value('RETURN_TO_SCALE') == 'VRS'
     assert options_frame.options['ORIENTATION'].get() == 3
     assert options_frame.options['DEA_FORM'].get() == 1
 
@@ -224,7 +261,7 @@ def test_set_params_values(options_frame):
     options_frame.params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0.01')
     options_frame.params.update_parameter('CATEGORICAL_CATEGORY', 'I2')
     options_frame.set_params_values()
-    assert options_frame.options['RETURN_TO_SCALE'].get() == 2
+    assert options_frame.get_returns_to_scale() == ['CRS']
     assert options_frame.options['ORIENTATION'].get() == 3
     assert options_frame.options['DEA_FORM'].get() == 1
     assert options_frame.options['PEEL_THE_ONION'].get() == 1

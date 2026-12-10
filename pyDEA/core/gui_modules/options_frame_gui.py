@@ -21,11 +21,14 @@ from tkinter.ttk import Combobox, Frame
 from tkinter.messagebox import showwarning
 
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
+from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_VRS,
+                                       parse_returns_to_scale)
 
-COUNT_TO_NAME_RADIO_BTN = {('RETURN_TO_SCALE', 1): 'VRS',
-                           ('RETURN_TO_SCALE', 2): 'CRS',
-                           ('RETURN_TO_SCALE', 3): 'both',
-                           ('ORIENTATION', 1): 'input',
+# returns to scale chosen when the frame is created or when parameters hold
+# an invalid value
+DEFAULT_RTS = RTS_VRS
+
+COUNT_TO_NAME_RADIO_BTN = {('ORIENTATION', 1): 'input',
                            ('ORIENTATION', 2): 'output',
                            ('ORIENTATION', 3): 'both',
                            ('ORIENTATION', 4): 'non',
@@ -55,8 +58,12 @@ class OptionsFrame(LabelFrame):
                 of Radiobuttons and Checkbuttons.
 
                 Example:
-                    >>> options = {"RETURN_TO_SCALE": IntVar(),
+                    >>> options = {"DEA_FORM": IntVar(),
                     "ORIENTATION": IntVar()}
+
+            rts_vars (dict of str to IntVar): maps each returns to scale
+                (CRS, VRS, NIRS, NDRS) to the IntVar of its Checkbutton.
+                Several can be chosen; at least one is always chosen.
 
             multi_tol_strvar (StringVar): StringVar object that stores
                 tolerance of multiplier model.
@@ -94,6 +101,7 @@ class OptionsFrame(LabelFrame):
         self.combobox_text_var = StringVar()
         self.combobox_text_var.trace_add('write', self.on_categorical_box_change)
         self.options = dict()
+        self.rts_vars = dict()
         self.multi_tol_strvar = StringVar()
         self.multi_tol_strvar.trace_add('write', self.on_multi_tol_change)
         self.max_slack_box = None
@@ -108,9 +116,7 @@ class OptionsFrame(LabelFrame):
         rts_lbl = Label(self, text='Return to scale:')
         rts_lbl.grid(row=0, column=0, padx=XPAD_VALUE, pady=YPAD_VALUE,
                      sticky=W)
-        self._create_frame_with_radio_btns(self, 'RETURN_TO_SCALE',
-                                           ['VRS', 'CRS'],
-                                           row_index=1, column_index=0)
+        self._create_rts_check_btns(row_index=1, column_index=0)
 
         orientation_lbl = Label(self, text='Orientation:')
         orientation_lbl.grid(row=0, column=1, sticky=W, padx=XPAD_VALUE,
@@ -193,6 +199,68 @@ class OptionsFrame(LabelFrame):
                              pady=YPAD_VALUE, sticky=W)
         frame_for_toleramce.grid(row=5, column=0, sticky=W, padx=XPAD_VALUE,
                                  pady=YPAD_VALUE, columnspan=5)
+
+    def _create_rts_check_btns(self, row_index, column_index):
+        ''' Creates a frame with one Checkbutton for each returns to scale.
+            One model is solved for each chosen returns to scale.
+
+            Args:
+                row_index (int): index of the row where the frame should
+                    be placed using grid method.
+                column_index (int): index of the column where the frame
+                    should be placed using grid method.
+        '''
+        frame_with_check_btns = Frame(self)
+        for count, rts in enumerate(RETURNS_TO_SCALE):
+            var = IntVar()
+            self.rts_vars[rts] = var
+            check_btn = Checkbutton(
+                frame_with_check_btns, text=rts, variable=var,
+                command=(lambda rts=rts: self.on_rts_check_box_click(rts)))
+            check_btn.grid(row=count, column=0, sticky=W+N, padx=2)
+        frame_with_check_btns.grid(row=row_index, column=column_index,
+                                   padx=1, pady=5, sticky=W+N)
+        self.set_returns_to_scale([DEFAULT_RTS])
+
+    def get_returns_to_scale(self):
+        ''' Returns the chosen returns to scale.
+
+            Returns:
+                list of str: chosen returns to scale, in the order of
+                    RETURNS_TO_SCALE.
+        '''
+        return [rts for rts in RETURNS_TO_SCALE
+                if self.rts_vars[rts].get() == 1]
+
+    def set_returns_to_scale(self, rts_values):
+        ''' Checks the Checkbuttons of the given returns to scale, unchecks
+            the others and updates parameter RETURN_TO_SCALE.
+
+            Args:
+                rts_values (list of str): returns to scale to choose.
+        '''
+        for rts, var in self.rts_vars.items():
+            var.set(1 if rts in rts_values else 0)
+        self._update_rts_param()
+
+    def _update_rts_param(self):
+        ''' Writes the chosen returns to scale to parameter
+            RETURN_TO_SCALE, separated by semicolons.
+        '''
+        self.params.update_parameter('RETURN_TO_SCALE',
+                                     ';'.join(self.get_returns_to_scale()))
+
+    def on_rts_check_box_click(self, rts):
+        ''' Updates parameter RETURN_TO_SCALE when the user clicks on a
+            returns to scale Checkbutton. The last chosen returns to scale
+            cannot be unchecked, since every run needs at least one.
+
+            Args:
+                rts (str): returns to scale of the Checkbutton.
+        '''
+        if not self.get_returns_to_scale():
+            self.rts_vars[rts].set(1)
+        self._update_rts_param()
 
     def _create_frame_with_radio_btns(self, parent, name, text, row_index,
                                       column_index, add_both=True):
@@ -342,7 +410,7 @@ class OptionsFrame(LabelFrame):
             according to the values stored in parameter object.
             Might display warnings.
         '''
-        self.set_one_radio_btn('RETURN_TO_SCALE', ['VRS', 'CRS', 'both'])
+        self.set_rts_check_btns()
         self.set_one_radio_btn('ORIENTATION',
                                ['input', 'output', 'both', 'non'])
         self.set_one_radio_btn('DEA_FORM', ['env', 'multi'])
@@ -352,6 +420,20 @@ class OptionsFrame(LabelFrame):
             self.options['MODEL_TYPE'].set(1)
         else:
             self.set_one_radio_btn('MODEL_TYPE', ['radial', 'SBM'])
+
+    def set_rts_check_btns(self):
+        ''' Checks the returns to scale Checkbuttons according to the
+            value of RETURN_TO_SCALE stored in parameter object (both, from
+            older parameter files, checks CRS and VRS). Displays a warning
+            and chooses the default if the value is not valid.
+        '''
+        try:
+            rts_values = parse_returns_to_scale(
+                self.params.get_parameter_value('RETURN_TO_SCALE'))
+        except ValueError:
+            self._show_warning('RETURN_TO_SCALE')
+            rts_values = [DEFAULT_RTS]
+        self.set_returns_to_scale(rts_values)
 
     def set_one_radio_btn(self, param_name, valid_values):
         ''' Sets value of a given set of Radiobuttons according to its value
