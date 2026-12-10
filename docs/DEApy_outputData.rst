@@ -8,8 +8,8 @@ Output Settings
 
 You have the option to save the results into Excel (.xlsx) or CSV
 files. The Excel results file contains the following worksheets with
-information of all runs (if multiple runs were selected using *Both* for
-RTS or orientation whereas for the CSV results, the following items are
+information of all runs (if multiple runs were selected by checking
+several returns to scale or using *Both* for orientation) whereas for the CSV results, the following items are
 individual .csv files.
 
 -  *Efficiency Scores – always first sheet*: Lists efficiency scores of

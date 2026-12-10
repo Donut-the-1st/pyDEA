@@ -212,15 +212,22 @@ In order to run *pyDEA*, a few more parameters can be selected in the
 
 There are four different categories to configure *pyDEA*:
 
-#. *Return to scale* (RTS)
-
-   -  *VRS*: Variable returns to scale model
+#. *Return to scale* (RTS): check one or more. *pyDEA* runs the
+   analysis once for each checked returns to scale and returns a set of
+   results for each run. At least one must stay checked.
 
    -  *CRS*: Constant returns to scale model
 
-   -  *Both*: Selects both VRS and CRS model, that is *pyDEA* will run
-      the analysis twice (once under VRS and once under CRS) and return
-      a set of results for each run.
+   -  *VRS*: Variable returns to scale model
+
+   -  *NIRS*: Non-increasing returns to scale model (sum of lambdas at
+      most 1)
+
+   -  *NDRS*: Non-decreasing returns to scale model (sum of lambdas at
+      least 1)
+
+   If both *CRS* and *VRS* are checked, the *Peers* sheets of the CRS
+   and VRS runs also classify each DMU's returns to scale.
 
 #. *Orientation*
 
@@ -249,8 +256,8 @@ There are four different categories to configure *pyDEA*:
    -  *Two phase*: A second phase model is run to maximise slacks. Note
       that this is only possible when the envelopment form is chosen.
 
-   -  *Super efficiency*: Super efficiency model. If *Return to scale*
-      is *Both*, the returns-to-scale classification in the *Peers*
+   -  *Super efficiency*: Super efficiency model. If *CRS* and *VRS*
+      are both checked, the returns-to-scale classification in the *Peers*
       sheet still refers to the standard CRS and VRS models: *pyDEA*
       solves these models in addition, because the super efficiency
       model excludes the evaluated DMU from its own reference set.
@@ -276,14 +283,15 @@ These three options can be used together.
 
    -  *SBM*: The slacks-based measure of Tone. The score includes all
       slacks, so it is never higher than the radial score of the same
-      orientation. SBM works with both returns to scale, all
+      orientation. SBM works with all four returns to scale, all
       orientations, *Peel the onion*, categorical variables, weak
       disposability and non-discretionary variables. It cannot be used
       with the multiplier form, *Two phase*, *Super efficiency* or weight
       restrictions; choosing *SBM* switches these off. See Slacks-Based
       Measure in the model description.
 
-One of each of the first three categories needs to be selected. Category
+At least one returns to scale and one of each of the next two
+categories need to be selected. Category
 4 (*Others*) is optional. *Measure* is *Radial* unless *SBM* is chosen.
 
 There are also additional settings such as weight restrictions,

@@ -128,6 +128,62 @@ Envelopment - Output Orientation, VRS
    &\lambda_r,s^+_j,s^-_i\geq 0, r \in S, i \in I, j \in O.
    \end{array}
 
+Non-Increasing and Non-Decreasing Returns to Scale
+--------------------------------------------------
+
+Between CRS and VRS lie two models whose sum of :math:`\lambda` weights
+is bounded on one side only:
+
+-  *Non-increasing returns to scale* (NIRS): the envelopment constraint
+   :math:`\sum_{r\in S}\lambda_r=1` of the VRS model is replaced by
+   :math:`\sum_{r\in S}\lambda_r\leq 1`. The frontier may be scaled
+   down but not up.
+
+-  *Non-decreasing returns to scale* (NDRS): the constraint is
+   replaced by :math:`\sum_{r\in S}\lambda_r\geq 1`. The frontier may
+   be scaled up but not down.
+
+In the multiplier models the variable :math:`\omega_o` is then no longer
+free. It is the dual of the constraint on the sum of :math:`\lambda`
+weights:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Input orientation
+     - Output orientation
+   * - VRS
+     - :math:`\omega_o` free
+     - :math:`\omega_o` free
+   * - NIRS
+     - :math:`\omega_o\leq 0`
+     - :math:`\omega_o\geq 0`
+   * - NDRS
+     - :math:`\omega_o\geq 0`
+     - :math:`\omega_o\leq 0`
+
+The CRS technology contains the NIRS and NDRS technologies, which both
+contain the VRS technology, so for every DMU the CRS score is at most the
+NIRS and NDRS scores, which are at most the VRS score. An optimal CRS
+solution has a sum of :math:`\lambda` weights of at most one or at least
+one, so the CRS score always equals the smaller of the NIRS and NDRS
+scores. The ratio of the CRS and VRS scores is the scale efficiency. A
+DMU that is not scale efficient (CRS score below its VRS score) operates
+below its optimal scale (increasing returns to scale) if its NIRS score
+equals its CRS score, and above it (decreasing returns to scale)
+otherwise (Färe, Grosskopf and Lovell). H. Blum and E. O. Okwelum,
+*Estimating Returns to Scale and Scale Efficiency for Energy Consuming
+Appliances*, LBNL-2001109, Lawrence Berkeley National Laboratory, 2016,
+apply these models to dishwashers; their data is the test case
+``tests/LBNL_dishwashers.csv``. The SBM model supports NIRS and NDRS
+in the same way: in its linear program the constraint
+:math:`\sum_r L_r - t = 0` becomes :math:`\leq 0` or :math:`\geq 0`.
+
+In the *InputOutputWeights* sheet, the column after the weights holds
+:math:`\omega_o` (for the envelopment form, the dual of the constraint on
+the sum of :math:`\lambda` weights) and is headed VRS, NIRS or NDRS.
+
 Non-Discretionary Variables
 ---------------------------
 

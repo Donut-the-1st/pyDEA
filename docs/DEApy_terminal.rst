@@ -71,10 +71,15 @@ File ``DEA_example_data_params.txt``:
     <MAXIMIZE_SLACKS> {}
     <INPUT_CATEGORIES> {ND1;I2;I1}
     <PEEL_THE_ONION> {}
-    <RETURN_TO_SCALE> {both}
+    <RETURN_TO_SCALE> {CRS;VRS}
     <DEA_FORM> {env}
     <ORIENTATION> {input}
     <MODEL_TYPE> {radial}
+
+``<RETURN_TO_SCALE>`` holds one or more of ``CRS``, ``VRS``, ``NIRS`` and
+``NDRS``, separated by semicolons (for example ``{CRS;VRS;NIRS}``). One
+model is solved for each. ``both``, used by older parameter files, means
+``CRS;VRS``.
 
 ``<MODEL_TYPE>`` is ``radial`` (the default, also used when it is empty or
 missing) or ``SBM`` for the slacks-based measure. With ``SBM``,
