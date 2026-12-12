@@ -1,29 +1,18 @@
 Running *pyDEA* from Terminal
 ===============================
 
-How to run *pyDEA* from terminal depends on whether you have Python 3
-and all necessary packages installed, see [sec:packages]. If all
-packages are installed, the following should work: Go to main folder
-containing your *pyDEA* files and run the following:
+Once *pyDEA* is installed (see `packages to be installed`_), run the
+following from a terminal:
 
 ::
 
-    python3 source\refactored\main.py param_file output_file_format 
-      output_dir sheet_name
-
-Alternatively, ensure to use the Python 3 executable in the SupportFiles
-folder:
-
-::
-
-    SupportFiles\python\windows\Python33\python.exe source\refactored\main.py 
-      param_file output_file_format output_dir sheet_name
+    python -m pyDEA.main param_file output_file_format output_dir sheet_name
 
 where
 
-#. ``param_file`` is path to file with parameters (an example of
-   parameter files can be found in ``Data/Params/``, but you can also
-   generate your own by saving it from the *pyDEA* gui.)
+#. ``param_file`` is path to file with parameters (see the sample
+   below; you can also generate your own with *Save parameters* in the
+   *pyDEA* GUI)
 
 #. ``output_file_format`` possible values: xlsx and csv. The
    default value is xlsx (optional, this value is used only if auto was
@@ -40,15 +29,9 @@ directory use an empty string as the third argument, for example:
 
 ::
 
-    python3 source/refactored/main.py param_file "" "" sheet_name
+    python -m pyDEA.main param_file "" "" sheet_name
 
-Note:
-
--  If the file path contains spaces use quotes
-
--  | Note operating-system specific standards for file locations, etc.
-   | Eg ``source\refactored\main.py`` in windows but
-     ``source/refactored/main.py`` in linux.
+Note: if the file path contains spaces use quotes.
 
 Sample parameter file
 ---------------------
@@ -99,6 +82,10 @@ Required packages for *pyDEA*
 
 -  tkinter package: python3-tk
 
-There are other packages for unit tests and documentation, but they are
-not required packages for running *pyDEA*. See also document
-PackageInstallation.docx, which has exact linux install commands.
+-  openpyxl and numpy packages
+
+``pip install pyDEA`` installs all of them except tkinter, which comes
+with the Python installers for Windows; on Linux, install it with the
+system package manager (for example ``python3-tk``). There are other
+packages for unit tests and documentation, but they are not required
+for running *pyDEA*.
