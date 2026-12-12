@@ -12,6 +12,14 @@ pyDEA.core.utils.dea_utils module
     :undoc-members:
     :show-inheritance:
 
+pyDEA.core.utils.lp_utils module
+--------------------------------
+
+.. automodule:: pyDEA.core.utils.lp_utils
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 pyDEA.core.utils.model_builder module
 -------------------------------------
 

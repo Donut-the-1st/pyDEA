@@ -36,10 +36,10 @@ pyDEA.core.gui_modules.data_tab_frame_gui module
     :undoc-members:
     :show-inheritance:
 
-pyDEA.core.gui_modules.load_xls_gui module
-------------------------------------------
+pyDEA.core.gui_modules.load_xlsx_gui module
+-------------------------------------------
 
-.. automodule:: pyDEA.core.gui_modules.load_xls_gui
+.. automodule:: pyDEA.core.gui_modules.load_xlsx_gui
     :members:
     :undoc-members:
     :show-inheritance:

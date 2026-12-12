@@ -45,7 +45,7 @@ autoclass_content = 'both'
 extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.viewcode',
-    'sphinx.ext.pngmath',
+    'sphinx.ext.mathjax',
     'sphinx.ext.napoleon',
 ]
 #    'sphinxcontrib.napoleon',

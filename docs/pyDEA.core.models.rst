@@ -100,10 +100,26 @@ pyDEA.core.models.multiplier_model_decorators module
     :undoc-members:
     :show-inheritance:
 
+pyDEA.core.models.multiplier_solution_check module
+--------------------------------------------------
+
+.. automodule:: pyDEA.core.models.multiplier_solution_check
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 pyDEA.core.models.peel_the_onion module
 ---------------------------------------
 
 .. automodule:: pyDEA.core.models.peel_the_onion
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
+pyDEA.core.models.sbm_model module
+----------------------------------
+
+.. automodule:: pyDEA.core.models.sbm_model
     :members:
     :undoc-members:
     :show-inheritance:
