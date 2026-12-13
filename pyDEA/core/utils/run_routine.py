@@ -86,15 +86,22 @@ class RunMethodBase(object):
                             # decorated: init_before_run sizes the progress
                             # bar for one solve of each model, and how many
                             # times these are solved depends on the number
-                            # of tiers
+                            # of tiers. Without super efficiency and two
+                            # phase an undecorated copy of the model peels
+                            # the tiers after the first.
                             tier_model = build_tier_model(all_params[count],
                                                           model_input)
+                            copies_model = tier_model is None
+                            if copies_model:
+                                tier_model = model_factory.create_model(
+                                    all_params[count], model_input)
                             within_tier_model = (
                                 build_within_tier_super_efficiency_model(
                                     all_params[count], model_input))
                             model_solution, ranks, peel_state = (
-                                peel_the_onion_method(model, tier_model,
-                                                      within_tier_model))
+                                peel_the_onion_method(
+                                    model, tier_model, within_tier_model,
+                                    tier_model_copies_model=copies_model))
                             all_ranks.append(ranks)
                             if not peel_state:
                                 failed_peel_runs.append(str_to_write)

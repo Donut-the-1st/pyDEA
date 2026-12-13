@@ -62,7 +62,8 @@ def restore_base(model, first_solution, copy_of_dmu_codes, max_slack_solution):
 
 
 def peel_the_onion_method(model, tier_model=None,
-                          super_efficiency_model=None):
+                          super_efficiency_model=None,
+                          tier_model_copies_model=False):
     ''' Runs the peel the onion model and returns solution that corresponds to
         the first run and ranking of all DMUs.
 
@@ -91,6 +92,10 @@ def peel_the_onion_method(model, tier_model=None,
                 model used to compute within-tier super efficiency of
                 tiers 2 and higher. Defaults to None. It must share input
                 data with model.
+            tier_model_copies_model (bool, optional): True if tier_model is
+                built from the same parameters as model, so that the first
+                solution also decides the first tier and tier_model is
+                solved only from the second tier on. Defaults to False.
 
         Returns:
             tuple of Solution, OnionRanks, bool: tuple with the first
@@ -108,8 +113,9 @@ def peel_the_onion_method(model, tier_model=None,
 
     first_solution = model.run()
     max_slack_solution = getattr(model, 'second_solution', None)
-    if tier_model is None:
-        tier_model = model
+    if tier_model is None or tier_model_copies_model:
+        if tier_model is None:
+            tier_model = model
         solution = first_solution
     else:
         solution = tier_model.run()

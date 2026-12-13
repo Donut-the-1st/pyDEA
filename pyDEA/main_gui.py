@@ -132,8 +132,8 @@ class MainFrame(Frame):
         ''' Updates progress bar.
         '''
         # a ttk progress bar wraps around to zero when stepped past its
-        # maximum; peel the onion can solve a model more times than the
-        # increment was sized for, so stop just short of full instead
+        # maximum; if models are ever solved more times than the increment
+        # was sized for, stop just short of full instead
         maximum = float(self.progress_bar['maximum'])
         value = float(self.progress_bar['value'])
         step = min(self.increment, max(0.0, maximum - value - 1e-6))

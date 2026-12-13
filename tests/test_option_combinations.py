@@ -114,8 +114,8 @@ def test_failed_peel_is_reported_for_any_model(monkeypatch, tmp_path,
     original = run_routine.peel_the_onion_method
     calls = []
 
-    def peel_that_fails_first(*args):
-        solution, ranks, state = original(*args)
+    def peel_that_fails_first(*args, **kwargs):
+        solution, ranks, state = original(*args, **kwargs)
         calls.append(state)
         return solution, ranks, state and len(calls) > 1
 
@@ -309,8 +309,8 @@ def test_failed_peel_message_does_not_guess_the_cause(monkeypatch, tmp_path,
     # so the message must not claim the LP is infeasible or unbounded.
     original = run_routine.peel_the_onion_method
 
-    def failing_peel(*args):
-        solution, ranks, _ = original(*args)
+    def failing_peel(*args, **kwargs):
+        solution, ranks, _ = original(*args, **kwargs)
         return solution, ranks, False
 
     monkeypatch.setattr(run_routine, 'peel_the_onion_method', failing_peel)
@@ -339,13 +339,15 @@ class _CountingRun(RunMethodTerminal):
         return ProgressBarDecorator(model_obj, Counter())
 
 
-@pytest.mark.parametrize('maximize_slacks', ['', 'yes'])
-def test_peel_helper_models_do_not_overrun_the_progress_bar(maximize_slacks,
-                                                            tmp_path):
-    # The tier and within-tier super efficiency models are solved once per
-    # tier; counting them made the GUI bar overrun its budget, which a ttk
-    # progress bar shows by wrapping around to empty.
-    params = _params('both', 'both', maximize_slacks, 'yes')
+@pytest.mark.parametrize('maximize_slacks, super_efficiency',
+                         [('', ''), ('yes', ''), ('', 'yes'),
+                          ('yes', 'yes')])
+def test_peel_does_not_overrun_the_progress_bar(maximize_slacks,
+                                                super_efficiency, tmp_path):
+    # The model that decides tiers is solved once per tier; counting those
+    # solves made the GUI bar overrun its budget, which a ttk progress bar
+    # shows by wrapping around to empty.
+    params = _params('both', 'both', maximize_slacks, super_efficiency)
     output_dir = tmp_path / 'out'
     output_dir.mkdir()
     run = _CountingRun(params, '', 'xlsx', str(output_dir))
