@@ -303,6 +303,24 @@ def test_within_tier_label_when_highs_cannot_tell_infeasible_from_unbounded(
     assert EXTREME_EFFICIENT in values
 
 
+def test_failed_peel_message_does_not_guess_the_cause(monkeypatch, tmp_path,
+                                                     capsys):
+    # A peel can fail on any non-optimal status, solver errors included,
+    # so the message must not claim the LP is infeasible or unbounded.
+    original = run_routine.peel_the_onion_method
+
+    def failing_peel(*args):
+        solution, ranks, _ = original(*args)
+        return solution, ranks, False
+
+    monkeypatch.setattr(run_routine, 'peel_the_onion_method', failing_peel)
+    _run(_params('CRS', 'input'), tmp_path / 'out')
+    output = capsys.readouterr().out
+    assert ('Peel the onion stopped early because an LP has no optimal '
+            'solution in: input orientation, CRS') in output
+    assert 'infeasible or unbounded' not in output
+
+
 class _CountingRun(RunMethodTerminal):
     ''' Terminal run that counts progress updates the way the GUI does:
         init_before_run sizes the bar, decorated models step it.

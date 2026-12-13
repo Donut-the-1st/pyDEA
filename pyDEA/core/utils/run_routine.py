@@ -138,8 +138,8 @@ class RunMethodBase(object):
 
                     if failed_peel_runs:
                         self.show_error(
-                            'Peel the onion stopped early because an LP is '
-                            'infeasible or unbounded in: ' +
+                            'Peel the onion stopped early because an LP has '
+                            'no optimal solution in: ' +
                             '; '.join(failed_peel_runs))
                     else:
                         self.show_success()
