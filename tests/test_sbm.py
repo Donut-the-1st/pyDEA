@@ -18,8 +18,9 @@ from pyDEA.core.data_processing.read_data import (construct_input_data_instance,
                                                   convert_to_dictionary,
                                                   read_data)
 from pyDEA.core.models.peel_the_onion import peel_the_onion_method
-from pyDEA.core.utils.dea_utils import clean_up_pickled_files, solve_lp
-from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.utils.dea_utils import (ZERO_TOLERANCE, clean_up_pickled_files,
+                                       solve_lp)
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 TOL = 1e-6
@@ -351,6 +352,67 @@ def test_sbm_zero_data(orientation):
     assert (any('O2' in warning for warning in warnings) ==
             (orientation != 'input'))
     assert solution.get_numerical_warnings(codes['G']) == []
+
+
+@pytest.mark.parametrize('orientation', ['output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'NDRS'])
+def test_sbm_zero_input_dmu_gives_unbounded_status(orientation, rts):
+    ''' Under CRS or NDRS, a DMU with zero inputs and positive outputs
+        lets outputs grow without bound for no inputs, so t = 0 is optimal
+        for every DMU. The run must not divide by t: each DMU gets the
+        unbounded status and a warning, and the results can be written.
+    '''
+    categories = ['I1', 'O1']
+    data = {'A': [0, 1], 'B': [1, 1], 'C': [2, 1]}
+    _, solution, _, codes = _run(categories, data, ['I1'], ['O1'],
+                                 orientation, rts)
+    for code in codes.values():
+        assert solution.lp_status[code] == LP_STATUS_UNBOUNDED
+        assert code not in solution.efficiency_scores
+        warnings = solution.get_numerical_warnings(code)
+        assert any('t = 0' in warning for warning in warnings), warnings
+
+    params = _make_params(['I1'], ['O1'], orientation, rts)
+
+    class Sheet:
+        def write(self, row, column, value):
+            pass
+
+    class Writer:
+        def add_sheet(self, name):
+            return Sheet()
+
+    FileWriter(params, Writer(), datetime.datetime.today(), 0).write_data(
+        solution, 'SBM')
+
+
+@pytest.mark.parametrize('orientation', ['output', 'non'])
+def test_sbm_zero_input_dmu_under_vrs_is_solved(orientation):
+    # under VRS the sum of lambda variables equals t, so t = 0 is not
+    # feasible and every DMU has an optimal solution
+    categories = ['I1', 'O1']
+    data = {'A': [0, 1], 'B': [1, 1], 'C': [2, 1]}
+    _, solution, _, codes = _run(categories, data, ['I1'], ['O1'],
+                                 orientation, 'VRS')
+    for code in codes.values():
+        assert solution.lp_status[code] == LP_STATUS_OPTIMAL
+
+
+def test_sbm_small_lambda_kept_when_t_is_small():
+    ''' The tolerance applies to lambda = L / t, not to L: with t = 1e-4,
+        a lambda of 5e-7 has L = 5e-11, below ZERO_TOLERANCE, but is kept.
+    '''
+    _, _, model, codes = _run(SMALL_CATEGORIES, SMALL_DATA, ['I1', 'I2'],
+                              ['O1', 'O2'], 'output', 'CRS')
+    model._variables['t'].varValue = 1e-4
+    peer = codes['B']
+    model._variables[peer].varValue = 5e-11
+    assert model._variables[peer].varValue < ZERO_TOLERANCE
+    solution = model._create_solution()
+    model._fill_solution(codes['D'], solution)
+    assert solution.lp_status[codes['D']] == LP_STATUS_OPTIMAL
+    lambdas = solution.get_lambda_variables(codes['D'])
+    assert abs(lambdas[peer] - 5e-7) < 1e-15
 
 
 def test_sbm_categorical():

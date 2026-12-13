@@ -12,7 +12,8 @@ from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_CRS, RTS_NDRS,
                                        RTS_NIRS)
 from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE, get_lp_status
-from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
+from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED,
+                                      get_constraint,
                                       in_name_order, set_constraint_coefficient,
                                       set_objective_coefficient)
 
@@ -285,16 +286,34 @@ class SBMModel(ModelBase):
         model_solution.orientation = self.orientation
         model_solution.model_type = 'SBM'
         lp_status = get_lp_status(self.lp_model)
+        t_value = None
+        if lp_status == LP_STATUS_OPTIMAL:
+            t_value = self._variables['t'].varValue
+            if t_value is None or t_value <= ZERO_TOLERANCE:
+                # t = 0 is optimal only when outputs can grow without
+                # bound for no inputs, for example when a DMU with zero
+                # inputs and positive outputs is in the reference set
+                # under CRS or NDRS: lambda variables and slacks (L / t
+                # and S / t) are then unbounded and the score tends to 0
+                lp_status = LP_STATUS_UNBOUNDED
+                model_solution.add_numerical_warning(
+                    dmu_code, 'SBM: the lambda variables and slacks of this '
+                    'DMU are unbounded (t = 0); its efficiency score tends '
+                    'to 0. This happens when a DMU with zero inputs and '
+                    'positive outputs is in the reference set')
         model_solution.add_lp_status(dmu_code, lp_status)
         if lp_status != LP_STATUS_OPTIMAL:
             return
-        t_value = self._variables['t'].varValue
         lambda_variables = dict()
         for dmu in self.input_data.DMU_codes:
             var = self._variables.get(dmu, None)
-            if (var is not None and var.varValue is not None and
-                    abs(var.varValue) > ZERO_TOLERANCE):
-                lambda_variables[dmu] = var.varValue / t_value
+            if var is None or var.varValue is None:
+                continue
+            # compare lambda = L / t with the tolerance, not L: when t is
+            # small a lambda well above the tolerance can have L below it
+            lambda_value = var.varValue / t_value
+            if abs(lambda_value) > ZERO_TOLERANCE:
+                lambda_variables[dmu] = lambda_value
         model_solution.add_efficiency_score(
             dmu_code, pulp.value(self.lp_model.objective))
         model_solution.add_lambda_variables(dmu_code, lambda_variables)
