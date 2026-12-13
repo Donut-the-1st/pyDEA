@@ -82,16 +82,16 @@ class RunMethodBase(object):
                         str_to_write = create_params_str(all_params[count])
 
                         if call_peel_the_onion:
+                            # the tier and within-tier models are not
+                            # decorated: init_before_run sizes the progress
+                            # bar for one solve of each model, and how many
+                            # times these are solved depends on the number
+                            # of tiers
                             tier_model = build_tier_model(all_params[count],
                                                           model_input)
-                            if tier_model is not None:
-                                tier_model = self.decorate_model(tier_model)
                             within_tier_model = (
                                 build_within_tier_super_efficiency_model(
                                     all_params[count], model_input))
-                            if within_tier_model is not None:
-                                within_tier_model = self.decorate_model(
-                                    within_tier_model)
                             model_solution, ranks, peel_state = (
                                 peel_the_onion_method(model, tier_model,
                                                       within_tier_model))

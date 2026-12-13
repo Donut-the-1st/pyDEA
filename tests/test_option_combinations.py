@@ -11,6 +11,8 @@ from pyDEA.core.data_processing.read_data import (
     construct_input_data_instance, convert_to_dictionary, read_data)
 from pyDEA.core.models.peel_the_onion import EXTREME_EFFICIENT
 from pyDEA.core.models import model_base
+from pyDEA.core.models.model_progress_bar_decorator import (
+    ProgressBarDecorator)
 from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE,
                                       LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
                                       LP_STATUS_OPTIMAL)
@@ -299,3 +301,35 @@ def test_within_tier_label_when_highs_cannot_tell_infeasible_from_unbounded(
     assert within == expected
     values = next(iter(within.values())).values()
     assert EXTREME_EFFICIENT in values
+
+
+class _CountingRun(RunMethodTerminal):
+    ''' Terminal run that counts progress updates the way the GUI does:
+        init_before_run sizes the bar, decorated models step it.
+    '''
+    def init_before_run(self, nb_models, coefficients):
+        self.budget = nb_models * len(coefficients)
+        self.steps = 0
+
+    def decorate_model(self, model_obj):
+        run = self
+
+        class Counter:
+            def set(self, value):
+                run.steps += 1
+
+        return ProgressBarDecorator(model_obj, Counter())
+
+
+@pytest.mark.parametrize('maximize_slacks', ['', 'yes'])
+def test_peel_helper_models_do_not_overrun_the_progress_bar(maximize_slacks,
+                                                            tmp_path):
+    # The tier and within-tier super efficiency models are solved once per
+    # tier; counting them made the GUI bar overrun its budget, which a ttk
+    # progress bar shows by wrapping around to empty.
+    params = _params('both', 'both', maximize_slacks, 'yes')
+    output_dir = tmp_path / 'out'
+    output_dir.mkdir()
+    run = _CountingRun(params, '', 'xlsx', str(output_dir))
+    run.run(params)
+    assert 0 < run.steps <= run.budget

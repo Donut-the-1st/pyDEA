@@ -39,3 +39,15 @@ def test_run_gui(main_frame):
                                                    1, 1, 60 / 71, 1,
                                                    0.524, 0.8905852417302799],
                                             model_solution, model_input)
+
+
+def test_progress_bar_does_not_wrap_around(main_frame):
+    # A ttk progress bar stepped past its maximum wraps around to zero;
+    # extra solves (peel the onion re-solves a model for each tier) must
+    # leave it nearly full instead.
+    main_frame.progress_bar['value'] = 0
+    main_frame.increment = 30
+    for _ in range(5):
+        main_frame.on_dmu_change()
+    value = float(main_frame.progress_bar['value'])
+    assert 99 < value < 100

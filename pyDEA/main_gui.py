@@ -131,7 +131,14 @@ class MainFrame(Frame):
     def on_dmu_change(self, *args):
         ''' Updates progress bar.
         '''
-        self.progress_bar.step(self.increment)
+        # a ttk progress bar wraps around to zero when stepped past its
+        # maximum; peel the onion can solve a model more times than the
+        # increment was sized for, so stop just short of full instead
+        maximum = float(self.progress_bar['maximum'])
+        value = float(self.progress_bar['value'])
+        step = min(self.increment, max(0.0, maximum - value - 1e-6))
+        if step > 0:
+            self.progress_bar.step(step)
         self.progress_bar.update()
 
 
