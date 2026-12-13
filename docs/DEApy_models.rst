@@ -6,7 +6,7 @@ Models Used
 ===========
 
 These are a selection of the various models that DEApy can run. First, we define some notation.
- We assume there are :math:`m` inputs, :math:`n` outputs and :math:`s` DMUs. 
+We assume there are :math:`m` inputs, :math:`n` outputs and :math:`s` DMUs. 
 The set of inputs is :math:`I = \left \{ 1,\ldots,m \right \}`, 
 the set of outputs is :math:`O = \left \{ 1,\ldots,n \right \}` and the set of DMUs is :math:`S= \left \{1,...,s \right \}`. 
 The inputs are represented by a :math:`s \times m` matrix :math:`X`, where :math:`x_i` is a column vector of inputs associated with DMU :math:`i`, and :math:`x_{ij}` represents the amount the :math:`i` th  DMU uses of input :math:`j`. The outputs are represented by a :math:`s \times n` matrix :math:`Y`, where :math:`y_i` is a column  vector of outputs associated with DMU :math:`i` and :math:`y_{ij}` represents the amount the :math:`i` th DMU produces of output :math:`j`. Vector :math:`\nu` represents a row vector of input weights, and :math:`\mu` is a row vector of output weights associated  with the multiplier form of DEA. Vector :math:`\lambda` is a column vector of composite weights, associated with the envelopment form of DEA.
@@ -362,6 +362,7 @@ then we obtain a constraint
 .. math::
 
      \mu_{j^*}-q\nu_{i^*} \leq 0
+
 which specifies that the price ratio of :math:`\mu` and :math:`\nu` must not greater than :math:`q`.
 
 Note that the ratio can be made to involve multiple inputs and/or outputs by 
