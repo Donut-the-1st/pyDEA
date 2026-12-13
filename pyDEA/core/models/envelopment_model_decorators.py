@@ -187,10 +187,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
 
         Attributes:
             model (EnvelopmentModelBase): envelopment model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
             new_vars_lb (dict of str to pulp.LpVariable): dictionary that maps
                 category name to a pulp variable.
             new_vars_ub (dict of str to pulp.LpVariable): dictionary that maps
@@ -198,10 +197,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
 
         Args:
             model_to_decorate (EnvelopmentModelBase): envelopment model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
     '''
     def __init__(self, model_to_decorate, bounds):
         self.model = model_to_decorate
@@ -357,16 +355,15 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
 
         Attributes:
             model (EnvelopmentModelBase): envelopment model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
+
         Args:
             model_to_decorate (EnvelopmentModelBase): envelopment model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
     '''
     def __init__(self, model_to_decorate, bounds):
         self.model = model_to_decorate

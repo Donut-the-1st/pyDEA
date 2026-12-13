@@ -1141,19 +1141,17 @@ class SelfValidatingEntry(Entry):
                 when data changes.
                 This object is responsible for adding star to file name when
                 data was modified.
-            all_cells (list of list of SelfValidatingEntry): refernce where all cells 
-                are stored.
-                    Warning: all cells must be created before any cell content
-                        can be modified.
+            all_cells (list of list of SelfValidatingEntry): reference where all cells
+                are stored. All cells must be created before any cell
+                content can be modified.
 
         Args:
             parent (Tk object): parent of this Entry widget.
             data (list of list of srt or float): input data that will
                 be modified.
-            all_cells (list of list of SelfValidatingEntry): refernce where all cells 
-                are stored.
-                    Warning: all cells must be created before any cell content
-                        can be modified.
+            all_cells (list of list of SelfValidatingEntry): reference where all cells
+                are stored. All cells must be created before any cell
+                content can be modified.
     '''
     def __init__(self, parent, data, all_cells, *args, **kw):
         self.text_value = StringVar(master=parent)

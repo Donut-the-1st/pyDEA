@@ -51,9 +51,8 @@ class DataTabFrame(Frame):
             params_frame (Notebook): frame with parameters. When all data is
                 cleared, then we also need to clear parameters
             data (list of list of str or float): stores all loaded or entered
-                data without categories,
-                for example:
-                    >>> [["A", 1, 2, 3], ["B", 1, "", 5], ["C", "", "a", "b"]]
+                data without categories, for example
+                ``[["A", 1, 2, 3], ["B", 1, "", 5], ["C", "", "a", "b"]]``
             if_text_modified_str (StringVar): is used for adding star to file
                 name if it was modified.
                 Technically it is not necessary to store this variable,

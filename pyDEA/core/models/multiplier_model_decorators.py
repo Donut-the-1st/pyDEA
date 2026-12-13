@@ -413,17 +413,15 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
 
         Attributes:
             _model_to_decorate (MultiplierModelBase): multiplier model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
     '''
     def __init__(self, model_to_decorate, bounds):
         self._model_to_decorate = model_to_decorate
@@ -568,19 +566,16 @@ class MultiplierModelWithVirtualWeightRestrictions(
     ''' Implements multiplier model with virtual weight restrictions.
 
         Attributes:
-            lb_weight_rest_variables (dict of str to tuple of pulp.LpVariable,
-                str): dictionary that maps category name to a tuple of pulp
-                variable and constraint name.
-            ub_weight_rest_variables (dict of str to tuple of pulp.LpVariable,
-                str): dictionary that maps category name to a tuple of pulp
-                variable and constraint name.
+            lb_weight_rest_variables (dict): dictionary that maps category name to a
+                tuple of pulp variable and constraint name.
+            ub_weight_rest_variables (dict): dictionary that maps category name to a
+                tuple of pulp variable and constraint name.
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
     '''
     def __init__(self, model_to_decorate, bounds):
         super().__init__(model_to_decorate, bounds)
@@ -643,17 +638,15 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
 
         Attributes:
             _model_to_decorate (MultiplierModelBase): multiplier model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
-            bounds (dict of str to tuple of double,
-                double or dict of tuple of str, str to tuple of double, double:
-                dictionary with parsed values of constraints):
-                dictionary with parsed values of constraints.
+            bounds (dict): dictionary with parsed values of constraints
+                (dict of str to tuple of double, double or dict of tuple
+                of str, str to tuple of double, double).
     '''
     def __init__(self, model_to_decorate, bounds):
         self._model_to_decorate = model_to_decorate

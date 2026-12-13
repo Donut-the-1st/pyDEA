@@ -573,21 +573,22 @@ def classify_returns_to_scale(param_strs, solutions):
         solutions must come from standard models: the classification
         refers to the frontier formed by all DMUs, so solutions of super
         efficiency models must not be used. See the following algorithm
-        for more detail:
+        for more detail::
 
-        For a DMUo
-            If CRSeff of DMUo  = VRSeff of DMUo (within numerical tolerance),
-            classify DMUo as CRS
-            Else
-                If sum of DMUo’s CRS lambdas < 1 then classify DMUo as IRS
-                Else classify DMUo as DRS
+            For a DMUo
+                If CRSeff of DMUo  = VRSeff of DMUo (within numerical tolerance),
+                classify DMUo as CRS
+                Else
+                    If sum of DMUo’s CRS lambdas < 1 then classify DMUo as IRS
+                    Else classify DMUo as DRS
+
+        DMUs without an efficiency score in the CRS or the VRS solution
+        (e.g. LP not solved because of zero data) get no classification.
+
         Args:
             param_strs (list of str): list of strings that describe
                     each model.
             solutions (list of Solution): list of obtained solutions.
-
-        DMUs without an efficiency score in the CRS or the VRS solution
-        (e.g. LP not solved because of zero data) get no classification.
 
         Returns:
             dict of str to dict of str to str: dictionary that maps

@@ -9,7 +9,6 @@ class XlsxSheet(object):
         class.
 
         Attributes:
-            name (str): work sheet name.
             worksheet (openpyxl work sheet): worksheet to wrap.
 
         Args:
@@ -20,6 +19,7 @@ class XlsxSheet(object):
 
     @property
     def name(self):
+        ''' str: work sheet name. '''
         return self.worksheet.title
 
     @name.setter

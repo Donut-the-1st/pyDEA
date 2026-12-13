@@ -28,7 +28,7 @@ VRS_CONSTRAINT = 'VRS_constraint'
 class SBMModel(ModelBase):
     ''' Implements the slacks-based measure (SBM) model in the envelopment
         form, with the Charnes-Cooper transformation, so that one linear
-        program covers all three orientations:
+        program covers all three orientations::
 
             min  t - a * sum(S-_i / x_io)
             s.t. t + b * sum(S+_r / y_ro) = 1

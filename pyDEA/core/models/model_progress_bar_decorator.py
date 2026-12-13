@@ -11,8 +11,6 @@ class ProgressBarDecorator(ModelBase):
 
         Attributes:
             model (ModelBase): given DEA model.
-            update_dmu_str_var (func): function that triggers
-                update of the progress bar.
             current_dmu (StringVar): StringVar object that triggers
                 progress bar update.
 
