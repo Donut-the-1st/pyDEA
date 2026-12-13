@@ -25,6 +25,10 @@ SBM_NON_ORIENTED = 'non'
 NORMALISATION_CONSTRAINT = 'normalisation'
 VRS_CONSTRAINT = 'VRS_constraint'
 
+# values of t at or below this are taken as t = 0; it matches the default
+# primal feasibility tolerance of HiGHS, so solver noise around 0 counts
+T_ZERO_TOLERANCE = 1e-7
+
 
 class SBMModel(ModelBase):
     ''' Implements the slacks-based measure (SBM) model in the envelopment
@@ -289,7 +293,7 @@ class SBMModel(ModelBase):
         t_value = None
         if lp_status == LP_STATUS_OPTIMAL:
             t_value = self._variables['t'].varValue
-            if t_value is None or t_value <= ZERO_TOLERANCE:
+            if t_value is None or t_value <= T_ZERO_TOLERANCE:
                 # t = 0 is optimal only when outputs can grow without
                 # bound for no inputs, for example when a DMU with zero
                 # inputs and positive outputs is in the reference set
@@ -309,11 +313,11 @@ class SBMModel(ModelBase):
             var = self._variables.get(dmu, None)
             if var is None or var.varValue is None:
                 continue
-            # compare lambda = L / t with the tolerance, not L: when t is
-            # small a lambda well above the tolerance can have L below it
-            lambda_value = var.varValue / t_value
-            if abs(lambda_value) > ZERO_TOLERANCE:
-                lambda_variables[dmu] = lambda_value
+            # the tolerance applies to the solver's value L, not to
+            # lambda = L / t: t is at most 1, so dividing first would
+            # scale solver noise in L up into phantom peers
+            if abs(var.varValue) > ZERO_TOLERANCE:
+                lambda_variables[dmu] = var.varValue / t_value
         model_solution.add_efficiency_score(
             dmu_code, pulp.value(self.lp_model.objective))
         model_solution.add_lambda_variables(dmu_code, lambda_variables)

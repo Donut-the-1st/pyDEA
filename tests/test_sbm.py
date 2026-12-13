@@ -18,8 +18,7 @@ from pyDEA.core.data_processing.read_data import (construct_input_data_instance,
                                                   convert_to_dictionary,
                                                   read_data)
 from pyDEA.core.models.peel_the_onion import peel_the_onion_method
-from pyDEA.core.utils.dea_utils import (ZERO_TOLERANCE, clean_up_pickled_files,
-                                       solve_lp)
+from pyDEA.core.utils.dea_utils import clean_up_pickled_files, solve_lp
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
@@ -398,21 +397,39 @@ def test_sbm_zero_input_dmu_under_vrs_is_solved(orientation):
         assert solution.lp_status[code] == LP_STATUS_OPTIMAL
 
 
-def test_sbm_small_lambda_kept_when_t_is_small():
-    ''' The tolerance applies to lambda = L / t, not to L: with t = 1e-4,
-        a lambda of 5e-7 has L = 5e-11, below ZERO_TOLERANCE, but is kept.
+def _fill_with(t_value, peer_value):
+    ''' Solves SMALL_DATA, then fills a fresh solution for D after setting
+        t and the lambda variable of B to the given values.
     '''
     _, _, model, codes = _run(SMALL_CATEGORIES, SMALL_DATA, ['I1', 'I2'],
                               ['O1', 'O2'], 'output', 'CRS')
-    model._variables['t'].varValue = 1e-4
-    peer = codes['B']
-    model._variables[peer].varValue = 5e-11
-    assert model._variables[peer].varValue < ZERO_TOLERANCE
+    model._variables['t'].varValue = t_value
+    model._variables[codes['B']].varValue = peer_value
     solution = model._create_solution()
     model._fill_solution(codes['D'], solution)
+    return solution, codes
+
+
+def test_sbm_solver_noise_in_lambda_is_not_a_peer():
+    # with t = 0.01, noise L = 5e-12 would become lambda = 5e-10, above
+    # ZERO_TOLERANCE, if the tolerance were applied after dividing by t
+    solution, codes = _fill_with(0.01, 5e-12)
     assert solution.lp_status[codes['D']] == LP_STATUS_OPTIMAL
-    lambdas = solution.get_lambda_variables(codes['D'])
-    assert abs(lambdas[peer] - 5e-7) < 1e-15
+    assert codes['B'] not in solution.get_lambda_variables(codes['D'])
+
+
+def test_sbm_lambda_above_noise_is_divided_by_t():
+    solution, codes = _fill_with(0.5, 0.25)
+    assert solution.get_lambda_variables(codes['D'])[codes['B']] == 0.5
+
+
+@pytest.mark.parametrize('t_value', [0, 3e-10, 1e-7])
+def test_sbm_t_near_zero_counts_as_zero(t_value):
+    # solver noise can leave t slightly above 0 in the degenerate case,
+    # which would give lambda variables of about 1 / t
+    solution, codes = _fill_with(t_value, 0.25)
+    assert solution.lp_status[codes['D']] == LP_STATUS_UNBOUNDED
+    assert codes['D'] not in solution.efficiency_scores
 
 
 def test_sbm_categorical():
