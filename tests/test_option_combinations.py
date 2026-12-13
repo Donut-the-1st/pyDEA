@@ -10,7 +10,10 @@ from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
     construct_input_data_instance, convert_to_dictionary, read_data)
 from pyDEA.core.models.peel_the_onion import EXTREME_EFFICIENT
-from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.models import model_base
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE,
+                                      LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+                                      LP_STATUS_OPTIMAL)
 from pyDEA.core.utils.model_builder import build_models
 from pyDEA.core.utils.dea_utils import clean_up_pickled_files
 from pyDEA.core.data_processing.write_data import (
@@ -267,3 +270,32 @@ def test_two_phase_super_efficiency_and_peel_with_categories(tmp_path,
     assert _onion_ranks(sheets) == standard
     within = next(iter(_blocks(sheets['OnionRank'], 3).values()))
     assert set(within) == set(next(iter(standard.values())))
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output'])
+def test_within_tier_label_when_highs_cannot_tell_infeasible_from_unbounded(
+        orientation, monkeypatch, tmp_path):
+    # HiGHS presolve often proves a super efficiency LP has no optimal
+    # solution without saying whether it is infeasible or unbounded. Such
+    # DMUs must still be labelled extreme efficient, not 'Infeasible or
+    # unbounded'.
+    params = _params('VRS', orientation, super_efficiency='yes')
+    expected = _blocks(_run(params, tmp_path / 'plain')['OnionRank'], 3)
+
+    real_solve_lp = model_base.solve_lp
+    statuses = []
+
+    def solve_lp(lp_model, options=None, **kwargs):
+        status = real_solve_lp(lp_model, options, **kwargs)
+        if status == LP_STATUS_INFEASIBLE:
+            status = LP_STATUS_INFEASIBLE_OR_UNBOUNDED
+            lp_model.pydea_lp_status = status
+        statuses.append(status)
+        return status
+
+    monkeypatch.setattr(model_base, 'solve_lp', solve_lp)
+    within = _blocks(_run(params, tmp_path / 'combined')['OnionRank'], 3)
+    assert LP_STATUS_INFEASIBLE_OR_UNBOUNDED in statuses
+    assert within == expected
+    values = next(iter(within.values())).values()
+    assert EXTREME_EFFICIENT in values

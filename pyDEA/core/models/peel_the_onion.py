@@ -5,10 +5,12 @@ import copy
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
 from pyDEA.core.utils.lp_utils import LP_STATUS_INFEASIBLE
 from pyDEA.core.utils.lp_utils import LP_STATUS_UNBOUNDED
+from pyDEA.core.utils.lp_utils import LP_STATUS_INFEASIBLE_OR_UNBOUNDED
 from pyDEA.core.utils.lp_utils import lp_status_text
 
 # within-tier super efficiency of a DMU whose super efficiency LP is
-# infeasible (envelopment form) or unbounded (multiplier form): no
+# infeasible (envelopment form) or unbounded (multiplier form), or that HiGHS
+# proved to be one of the two without saying which: no
 # combination of the other DMUs of its tier and below can produce it, which
 # happens under VRS for DMUs at the extremes of the frontier
 EXTREME_EFFICIENT = 'Extreme efficient (super efficiency infeasible)'
@@ -36,7 +38,8 @@ def _within_tier_value(solution, dmu_code):
     status = solution.lp_status[dmu_code]
     if status == LP_STATUS_OPTIMAL:
         return solution.get_efficiency_score(dmu_code)
-    if status in (LP_STATUS_INFEASIBLE, LP_STATUS_UNBOUNDED):
+    if status in (LP_STATUS_INFEASIBLE, LP_STATUS_UNBOUNDED,
+                  LP_STATUS_INFEASIBLE_OR_UNBOUNDED):
         return EXTREME_EFFICIENT
     return lp_status_text(status)
 
