@@ -99,6 +99,24 @@ def test_radio_btn_change_with_max_slack_on(options_frame):
     assert str(options_frame.max_slack_box.cget('state')) == NORMAL
 
 
+
+@pytest.mark.parametrize('orientation', [1, 2, 3])
+def test_orientation_change_keeps_two_phase_off_with_multiplier(
+        options_frame, orientation):
+    # Only the DEA form decides whether two phase is available: changing
+    # the orientation with the multiplier form chosen must not turn it on.
+    options_frame.options['MAXIMIZE_SLACKS'].set(1)
+    options_frame.on_check_box_click(
+        options_frame.options['MAXIMIZE_SLACKS'], 'MAXIMIZE_SLACKS')
+    options_frame.options['DEA_FORM'].set(2)
+    assert str(options_frame.max_slack_box.cget('state')) == DISABLED
+    options_frame.options['ORIENTATION'].set(orientation)
+    options_frame.radio_btn_change('ORIENTATION')
+    assert str(options_frame.max_slack_box.cget('state')) == DISABLED
+    assert options_frame.params.get_parameter_value('MAXIMIZE_SLACKS') == ''
+    assert options_frame.params.get_parameter_value('DEA_FORM') == 'multi'
+
+
 def _set_categories(options_frame):
     options_frame.current_categories.extend(['I1', 'I2', 'I3', 'O1', 'O2'])
     options_frame.input_categories_frame.category_objects['I1'] = None

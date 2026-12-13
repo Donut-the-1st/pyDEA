@@ -322,6 +322,9 @@ class OptionsFrame(LabelFrame):
         if name == 'MODEL_TYPE':
             self.on_model_type_change(COUNT_TO_NAME_RADIO_BTN[name, count])
             return
+        if name != 'DEA_FORM':
+            # only the DEA form decides whether two phase is available
+            return
         dea_form = COUNT_TO_NAME_RADIO_BTN[name, count]
         if self.max_slack_box and not self._is_sbm():  # None on creation
             if dea_form == 'multi':
