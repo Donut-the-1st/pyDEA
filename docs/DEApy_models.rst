@@ -228,7 +228,7 @@ Envelopment - Output Orientation, non-discretionary Outputs
 .. math::
 
    \begin{array}{rl}
-   max~~ & \phi+\epsilon(\sum\limits_{i \in I}s_i^+ + \sum\limits_{j \in O_D}s_j^-) \\
+   max~~ & \phi+\epsilon(\sum\limits_{i \in I}s_i^- + \sum\limits_{j \in O_D}s_j^+) \\
    st: ~~&\sum\limits_{r \in S}x_{ri}\lambda_r + s_i^- = x_{oi},\text{ for } i \in I\\
    & \phi y_{oj}-\sum\limits_{r\in S} y_{rj}\lambda_r + s^+_j = 0,\text{ for } j \in O_D\\
     &-\sum\limits_{r\in S} y_{rj}\lambda_r + s^+_j = y_{oj},\text{ for } j \in O_{ND}\\

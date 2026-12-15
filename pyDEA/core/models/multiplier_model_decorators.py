@@ -11,7 +11,8 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
-from pyDEA.core.utils.dea_utils import check_some_categories_discretionary
+from pyDEA.core.utils.dea_utils import (check_categories,
+                                        check_some_categories_discretionary)
 
 
 class MultiplierModelVRSDecorator(MultiplierModelBase):
@@ -366,15 +367,19 @@ class MultiplierModelInputOrientedWithNonDiscVars(
                 weakly disposable categories. Defaults to None.
 
         Raises:
-            ValueError: if every input category is non-discretionary.
+            ValueError: if a category is not an input category, or if
+                every input category is non-discretionary.
     '''
     def __init__(self, model_to_decorate, categories,
                  weakly_disposable_categories=None):
         super(MultiplierModelInputOrientedWithNonDiscVars, self).__init__(
             model_to_decorate, categories, weakly_disposable_categories)
-        check_some_categories_discretionary(
-            categories, self._model_to_decorate.input_data.input_categories,
-            'input')
+        input_categories = self._model_to_decorate.input_data.input_categories
+        check_categories(categories, input_categories,
+                         'For input-oriented model only input categories'
+                         ' can be non-discretionary')
+        check_some_categories_discretionary(categories, input_categories,
+                                            'input')
 
     def _get_variables(self):
         ''' See base class.
@@ -402,15 +407,19 @@ class MultiplierModelOutputOrientedWithNonDiscVars(
                 weakly disposable categories. Defaults to None.
 
         Raises:
-            ValueError: if every output category is non-discretionary.
+            ValueError: if a category is not an output category, or if
+                every output category is non-discretionary.
     '''
     def __init__(self, model_to_decorate, categories,
                  weakly_disposable_categories=None):
         super(MultiplierModelOutputOrientedWithNonDiscVars, self).__init__(
             model_to_decorate, categories, weakly_disposable_categories)
-        check_some_categories_discretionary(
-            categories, self._model_to_decorate.input_data.output_categories,
-            'output')
+        output_categories = self._model_to_decorate.input_data.output_categories
+        check_categories(categories, output_categories,
+                         'For output-oriented model only output categories'
+                         ' can be non-discretionary')
+        check_some_categories_discretionary(categories, output_categories,
+                                            'output')
 
     def _get_variables(self):
         ''' See base class.

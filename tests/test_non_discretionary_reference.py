@@ -1,7 +1,9 @@
 ''' Non-discretionary (ND) variables checked against values computed with
     an independent implementation of the Banker & Morey (1986) model
-    (scipy/HiGHS; nd_reference.py in research_notes/Nondiscretionary
-    variables in pyDEA, which does not import pyDEA).
+    (scipy/HiGHS, which does not import pyDEA). The reference script,
+    nd_reference.py, is kept with the ND research notes
+    (research_notes/Nondiscretionary variables in pyDEA), outside the
+    repository.
 
     Data: tests/DEA_example_data.xlsx (inputs I1, I2, ND1; outputs O1, O2),
     copied inline so that the tests do not depend on file reading.
@@ -383,10 +385,40 @@ def test_non_discretionary_and_weakly_disposable_forms_agree(orientation,
 def test_non_controllable_input_differs_from_banker_morey():
     # B has more ND1 than any efficient combination needs; with an
     # equality row it can only be compared with DMUs that match ND1
-    input_data = _input_data()
-    model = factory.create_model(
-        _params('multi', 'input', 'CRS', 'ND1', weakly_disposable='ND1'),
-        input_data)
-    scores = _scores(model.run(), input_data)
-    assert scores['B'] == pytest.approx(1.0, abs=1e-7)
-    assert EXPECTED['input', 'CRS']['B'] < 0.63
+    scores = {}
+    for weakly_disposable in ('ND1', ''):
+        input_data = _input_data()
+        model = factory.create_model(
+            _params('multi', 'input', 'CRS', 'ND1',
+                    weakly_disposable=weakly_disposable), input_data)
+        scores[weakly_disposable] = _scores(model.run(), input_data)
+    assert scores['ND1']['B'] == pytest.approx(1.0, abs=1e-7)
+    assert scores['']['B'] == pytest.approx(EXPECTED['input', 'CRS']['B'],
+                                            abs=TOL)
+
+
+@pytest.mark.parametrize('orientation,non_disc', [('input', 'I1;O1'),
+                                                  ('output', 'O1;I1')])
+def test_multiplier_decorator_refuses_category_of_other_side(orientation,
+                                                             non_disc):
+    from pyDEA.core.models.multiplier_model import (
+        MultiplierInputOrientedModel, MultiplierOutputOrientedModel)
+    from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
+    from pyDEA.core.models.multiplier_model_decorators import (
+        MultiplierModelInputOrientedWithNonDiscVars,
+        MultiplierModelOutputOrientedWithNonDiscVars)
+    input_data = _input_data(
+        {'A': (1, 2, 3), 'B': (2, 1, 3)}, ('I1', 'I2', 'O1'), ('I1', 'I2'),
+        ('O1',)) if orientation == 'input' else _input_data(
+        {'A': (1, 2, 3), 'B': (2, 1, 3)}, ('I1', 'O1', 'O2'), ('I1',),
+        ('O1', 'O2'))
+    if orientation == 'input':
+        base = MultiplierModelBase(input_data, 0,
+                                   MultiplierInputOrientedModel())
+        decorator = MultiplierModelInputOrientedWithNonDiscVars
+    else:
+        base = MultiplierModelBase(input_data, 0,
+                                   MultiplierOutputOrientedModel())
+        decorator = MultiplierModelOutputOrientedWithNonDiscVars
+    with pytest.raises(ValueError):
+        decorator(base, set(non_disc.split(';')))
