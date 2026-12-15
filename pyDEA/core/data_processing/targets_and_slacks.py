@@ -25,20 +25,28 @@ def calculate_target(category, lambda_vars, coefficients):
 
 
 def calculate_radial_reduction(dmu_code, category, data, efficiency_score,
-                               orientation):
+                               orientation, non_discretionary_categories=None):
     ''' Calculates radial reduction for a given DMU and category.
 
         Args:
             dmu_code (str): DMU code.
             category (str): category name.
             data (InputData): object that stores input data.
-            efficiency_score (double): efficiency spyDEA.core.
+            efficiency_score (double): efficiency score.
             orientation (str): problem orientation, can take values
                 input or output.
+            non_discretionary_categories (set of str, optional):
+                non-discretionary categories. The radial factor does not
+                apply to them, so their radial reduction is zero and the
+                whole gap between target and original value is slack.
+                Defaults to None.
 
         Returns:
             double: radial reduction value.
     '''
+    if (non_discretionary_categories and
+            category in non_discretionary_categories):
+        return 0
     # if input-oriented, then radial reduction is
     # zero for all outputs
     # if output-oriented, then radial reduction is

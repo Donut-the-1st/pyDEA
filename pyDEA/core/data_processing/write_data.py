@@ -168,15 +168,22 @@ class SheetWithCategoricalVar(object):
             categorical (str): name of categorical category.
             super_efficiency (bool): True if solutions come from a super
                 efficiency model.
+            non_discretionary_categories (set of str): non-discretionary
+                categories; they get no radial part on the Targets sheet.
 
         Args:
             categorical (str): name of categorical category.
             super_efficiency (bool, optional): True if solutions come from
                 a super efficiency model. Defaults to False.
+            non_discretionary_categories (set of str, optional):
+                non-discretionary categories. Defaults to None.
     '''
-    def __init__(self, categorical=None, super_efficiency=False):
+    def __init__(self, categorical=None, super_efficiency=False,
+                 non_discretionary_categories=None):
         self.categorical = categorical
         self.super_efficiency = super_efficiency
+        self.non_discretionary_categories = set(
+            non_discretionary_categories or ())
 
     def create_sheet_efficiency_scores(self, work_sheet, solution,
                                        start_row_index, params_str):
@@ -466,7 +473,8 @@ class SheetWithCategoricalVar(object):
                         radial_reduction = calculate_radial_reduction(
                             dmu_code, category, solution._input_data,
                             solution.get_efficiency_score(dmu_code),
-                            solution.orientation)
+                            solution.orientation,
+                            self.non_discretionary_categories)
                     non_radial_reduction = calculate_non_radial_reduction(
                         target, radial_reduction, original)
                     if abs(non_radial_reduction) < ZERO_TOLERANCE:
@@ -570,7 +578,9 @@ class FileWriter(object):
         '''
         sheet_with_categorical_var = SheetWithCategoricalVar(
             self.categorical,
-            bool(self.params.get_parameter_value('USE_SUPER_EFFICIENCY')))
+            bool(self.params.get_parameter_value('USE_SUPER_EFFICIENCY')),
+            self.params.get_set_of_parameters(
+                'NON_DISCRETIONARY_CATEGORIES'))
         worksheets = [
             sheet_with_categorical_var.create_sheet_efficiency_scores,
             create_sheet_peers, create_sheet_peer_count,
