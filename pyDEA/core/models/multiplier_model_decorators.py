@@ -215,18 +215,31 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
     ''' Abstract base class that implements multiplier model with
         non-discretionary variables.
 
+        A category that is also weakly disposable has an equality row
+        without the radial factor in the envelopment form (the
+        non-controllable model of Cooper, Seiford & Tone). Its weight is
+        then free in sign, as set by MultiplierModelWithDisposableCategories;
+        the weight of any other non-discretionary category is >= 0.
+
         Attributes:
             _model_to_decorate (MultiplierModelBase): multiplier model.
             categories (set of str): set of non-discretionary categories.
+            weakly_disposable_categories (set of str): set of weakly
+                disposable categories.
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
             categories (set of str): set of non-discretionary categories.
+            weakly_disposable_categories (set of str, optional): set of
+                weakly disposable categories. Defaults to None.
     '''
-    def __init__(self, model_to_decorate, categories):
+    def __init__(self, model_to_decorate, categories,
+                 weakly_disposable_categories=None):
         assert(categories)
         self._model_to_decorate = model_to_decorate
         self.categories = categories
+        self.weakly_disposable_categories = set(
+            weakly_disposable_categories or ())
 
     def __getattr__(self, name):
         return getattr(self._model_to_decorate, name)
@@ -247,7 +260,8 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
                 if category in self.categories])
         self.lp_model.objective += -sum_vars
         for category, var in variables.items():
-            if category in self.categories:
+            if (category in self.categories and
+                    category not in self.weakly_disposable_categories):
                 var.lowBound = 0
         # the equality constraint contains only discretionary categories
         equality_constraint = get_constraint(self.lp_model,
@@ -348,13 +362,16 @@ class MultiplierModelInputOrientedWithNonDiscVars(
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
             categories (set of str): set of non-discretionary categories.
+            weakly_disposable_categories (set of str, optional): set of
+                weakly disposable categories. Defaults to None.
 
         Raises:
             ValueError: if every input category is non-discretionary.
     '''
-    def __init__(self, model_to_decorate, categories):
+    def __init__(self, model_to_decorate, categories,
+                 weakly_disposable_categories=None):
         super(MultiplierModelInputOrientedWithNonDiscVars, self).__init__(
-            model_to_decorate, categories)
+            model_to_decorate, categories, weakly_disposable_categories)
         check_some_categories_discretionary(
             categories, self._model_to_decorate.input_data.input_categories,
             'input')
@@ -381,13 +398,16 @@ class MultiplierModelOutputOrientedWithNonDiscVars(
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
             categories (set of str): set of non-discretionary categories.
+            weakly_disposable_categories (set of str, optional): set of
+                weakly disposable categories. Defaults to None.
 
         Raises:
             ValueError: if every output category is non-discretionary.
     '''
-    def __init__(self, model_to_decorate, categories):
+    def __init__(self, model_to_decorate, categories,
+                 weakly_disposable_categories=None):
         super(MultiplierModelOutputOrientedWithNonDiscVars, self).__init__(
-            model_to_decorate, categories)
+            model_to_decorate, categories, weakly_disposable_categories)
         check_some_categories_discretionary(
             categories, self._model_to_decorate.input_data.output_categories,
             'output')

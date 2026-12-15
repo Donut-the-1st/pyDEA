@@ -552,10 +552,12 @@ class MultiplierModelFactory(ModelFactoryBase):
         if non_discr_categories:
             if orientation == 'input':
                 new_model = MultiplierModelInputOrientedWithNonDiscVars(
-                    new_model, non_discr_categories)
+                    new_model, non_discr_categories,
+                    weakly_disposal_categories)
             else:
                 new_model = MultiplierModelOutputOrientedWithNonDiscVars(
-                    new_model, non_discr_categories)
+                    new_model, non_discr_categories,
+                    weakly_disposal_categories)
         return new_model
 
 
