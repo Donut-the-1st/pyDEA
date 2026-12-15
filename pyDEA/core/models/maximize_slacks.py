@@ -18,9 +18,11 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
 
         Attributes:
             strongly_disposal_input_categories (set of str): set
-                of strongly disposal input categories.
+                of strongly disposal, discretionary input categories:
+                the inputs whose slacks phase 2 maximises.
             strongly_disposal_output_categories (set of str): set
-                of strongly disposal output categories.
+                of strongly disposal, discretionary output categories:
+                the outputs whose slacks phase 2 maximises.
             model (EnvelopmentModelBase): envelopment model used in
                 two-phase model.
             second_solution (Solution): solution obtained after second
@@ -30,16 +32,26 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             model (EnvelopmentModelBase): envelopment model.
             weakly_disposable_categories (set of str, optional): set
                 of weakly disposal categories. Defaults to None.
+            non_discretionary_categories (set of str, optional): set
+                of non-discretionary categories. Defaults to None.
+
+        Note:
+            As in Banker & Morey (1986) and Cooper, Seiford & Tone, the
+            slacks of non-discretionary categories are not maximised: their
+            constraints keep the inequality of phase 1, so their slack has
+            objective weight 0. It is still reported, as the difference
+            between target and original value on the Targets sheet.
     '''
-    def __init__(self, model, weakly_disposable_categories=None):
-        if weakly_disposable_categories is None:
-            weakly_disposable_categories = set()
+    def __init__(self, model, weakly_disposable_categories=None,
+                 non_discretionary_categories=None):
+        excluded = set(weakly_disposable_categories or ()).union(
+            non_discretionary_categories or ())
         input_categories = model.input_data.input_categories
         self.strongly_disposal_input_categories = input_categories.difference(
-            weakly_disposable_categories)
+            excluded)
         output_categories = model.input_data.output_categories
         self.strongly_disposal_output_categories = output_categories.difference(
-            weakly_disposable_categories)
+            excluded)
         self.model = model
         self.second_solution = None
 
@@ -49,7 +61,7 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
     def run_for_one_DMU(self, dmu_code, model_solution):
         ''' Solves phase 1 for a given DMU, then phase 2: with the phase-1
             objective variable (theta or phi) fixed, maximises the sum of
-            slacks of all strongly disposable categories.
+            slacks of all strongly disposable, discretionary categories.
 
             Phase 2 is built from a copy of the phase-1 LP after it has
             been updated for this DMU, so every decorator (VRS, weight

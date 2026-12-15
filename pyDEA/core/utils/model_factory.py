@@ -239,7 +239,8 @@ class ModelFactoryBase(object):
             if params.get_parameter_value('DEA_FORM') == 'multi':
                 raise ValueError(
                     "Two phase model doesn't work with multiplier model")
-            model = MaximizeSlacksModel(model, weakly_disposal_categories)
+            model = MaximizeSlacksModel(model, weakly_disposal_categories,
+                                        non_discr_categories)
 
         categorical_category = params.get_parameter_value(
             'CATEGORICAL_CATEGORY')
