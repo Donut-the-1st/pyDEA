@@ -178,6 +178,9 @@ class ModelFactoryBase(object):
                                            'For input-oriented model only'
                                            ' input categories can be'
                                            ' non-discretionary')
+                dea_utils.check_some_categories_discretionary(
+                    non_discr_categories, model_input.input_categories,
+                    'input')
             concrete_model = cls.get_input_oriented_model(
                 use_super_efficiency, non_discr_categories)
         elif orientation == 'output':
@@ -187,6 +190,9 @@ class ModelFactoryBase(object):
                                            'For output-oriented model only'
                                            ' output categories can be'
                                            ' non-discretionary')
+                dea_utils.check_some_categories_discretionary(
+                    non_discr_categories, model_input.output_categories,
+                    'output')
             concrete_model = cls.get_output_oriented_model(
                 use_super_efficiency, non_discr_categories)
         else:
@@ -614,21 +620,32 @@ def create_sbm_model(params, model_input):
     non_discr_categories = params.get_set_of_parameters(
         'NON_DISCRETIONARY_CATEGORIES')
     if non_discr_categories:
+        # the averages of SBM need at least one discretionary category,
+        # otherwise every score is 1
         if orientation == SBM_INPUT:
             dea_utils.check_categories(non_discr_categories,
                                        model_input.input_categories,
                                        'For input-oriented model only'
                                        ' input categories can be'
                                        ' non-discretionary')
+            dea_utils.check_some_categories_discretionary(
+                non_discr_categories, model_input.input_categories, 'input')
         elif orientation == SBM_OUTPUT:
             dea_utils.check_categories(non_discr_categories,
                                        model_input.output_categories,
                                        'For output-oriented model only'
                                        ' output categories can be'
                                        ' non-discretionary')
+            dea_utils.check_some_categories_discretionary(
+                non_discr_categories, model_input.output_categories,
+                'output')
         else:
             dea_utils.check_categories(non_discr_categories,
                                        model_input.categories)
+            dea_utils.check_some_categories_discretionary(
+                non_discr_categories,
+                model_input.input_categories |
+                model_input.output_categories, 'input or output')
     model = SBMModel(model_input, orientation, return_to_scale,
                      weakly_disposal_categories, non_discr_categories)
     categorical_category = params.get_parameter_value(

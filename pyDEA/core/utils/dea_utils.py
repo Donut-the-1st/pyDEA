@@ -873,6 +873,31 @@ def check_categories(categories_to_ckeck, categories, message=''):
             raise ValueError(message)
 
 
+def check_some_categories_discretionary(non_discretionary_categories,
+                                        categories, side):
+    ''' Raises ValueError if every category of the oriented side is
+        non-discretionary. The efficiency score (theta, phi or the SBM
+        average) then measures nothing: in the envelopment form theta
+        appears in no constraint, in the multiplier form the normalisation
+        has no variable.
+
+        Args:
+            non_discretionary_categories (set of str): non-discretionary
+                categories.
+            categories (set of str): categories of the oriented side, e.g.
+                the input categories of an input-oriented model.
+            side (str): name of the oriented side used in the message,
+                e.g. input, output or input or output.
+
+        Raises:
+            ValueError: if every category in categories is
+                non-discretionary.
+    '''
+    if categories and set(categories) <= set(non_discretionary_categories):
+        raise ValueError('Too many non-discretionary categories. At least'
+                         ' one {0} must be discretionary'.format(side))
+
+
 def parse_price_ratio(elem, value, constraint, categories, bounds):
     ''' Parses price ratio constraints and writes result to bounds.
         This function is internal utility function that is used for parsing

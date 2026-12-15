@@ -11,6 +11,7 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
+from pyDEA.core.utils.dea_utils import check_some_categories_discretionary
 
 
 class MultiplierModelVRSDecorator(MultiplierModelBase):
@@ -349,15 +350,14 @@ class MultiplierModelInputOrientedWithNonDiscVars(
             categories (set of str): set of non-discretionary categories.
 
         Raises:
-            ValueError: if categories contain more values that total
-                number of input categories.
+            ValueError: if every input category is non-discretionary.
     '''
     def __init__(self, model_to_decorate, categories):
         super(MultiplierModelInputOrientedWithNonDiscVars, self).__init__(
             model_to_decorate, categories)
-        if (len(categories) >=
-                len(self._model_to_decorate.input_data.input_categories)):
-            raise ValueError('Too many non-discretionary categories')
+        check_some_categories_discretionary(
+            categories, self._model_to_decorate.input_data.input_categories,
+            'input')
 
     def _get_variables(self):
         ''' See base class.
@@ -383,16 +383,14 @@ class MultiplierModelOutputOrientedWithNonDiscVars(
             categories (set of str): set of non-discretionary categories.
 
         Raises:
-            ValueError: if categories contain more values that total
-                number of output categories.
+            ValueError: if every output category is non-discretionary.
     '''
     def __init__(self, model_to_decorate, categories):
         super(MultiplierModelOutputOrientedWithNonDiscVars, self).__init__(
             model_to_decorate, categories)
-        if (len(categories) >=
-                len(self._model_to_decorate.input_data.output_categories)):
-            raise ValueError('Too many non-discretionary categories.'
-                             ' At least one output must be discretionary')
+        check_some_categories_discretionary(
+            categories, self._model_to_decorate.input_data.output_categories,
+            'output')
 
     def _get_variables(self):
         ''' See base class.
