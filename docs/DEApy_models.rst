@@ -205,7 +205,7 @@ Envelopment - Input Orientation, non-discretionary Inputs
 .. math::
 
    \begin{array}{rl}
-   min~~ & \theta-\epsilon(\sum\limits_{i \in I_D}s^-_i + \sum\limits_{i \in I_{ND}}s^-_i + \sum\limits_{j \in O}s^+_j) \\
+   min~~ & \theta-\epsilon(\sum\limits_{i \in I_D}s^-_i + \sum\limits_{j \in O}s^+_j) \\
    st: ~~&\theta x_{oi} -\sum\limits_{r\in S} x_{ri} \lambda_r - s_i^- = 0, i \in I_{D}\\
    & -\sum\limits_{r\in S} x_{ri} \lambda_r - s_i^- = -x_{oi}, i \in I_{ND}\\
     & \sum\limits_{r\in S}y_{rj}\lambda_r - s_j^+ = y_{oj},j \in O\\
@@ -228,12 +228,28 @@ Envelopment - Output Orientation, non-discretionary Outputs
 .. math::
 
    \begin{array}{rl}
-   max~~ & \phi+\epsilon(\sum\limits_{i \in I}s_i^+ + \sum\limits_{j \in \{ O_D,O_{ND} \}s_j^-} \\
+   max~~ & \phi+\epsilon(\sum\limits_{i \in I}s_i^+ + \sum\limits_{j \in O_D}s_j^-) \\
    st: ~~&\sum\limits_{r \in S}x_{ri}\lambda_r + s_i^- = x_{oi},\text{ for } i \in I\\
    & \phi y_{oj}-\sum\limits_{r\in S} y_{rj}\lambda_r + s^+_j = 0,\text{ for } j \in O_D\\
     &-\sum\limits_{r\in S} y_{rj}\lambda_r + s^+_j = y_{oj},\text{ for } j \in O_{ND}\\
    &\lambda_r,s^+_j,s^-_i\geq 0, r \in S, i \in I, j \in \{ O_D,O_{ND} \}.
    \end{array}
+
+As in Banker and Morey (1986) and Cooper, Seiford and Tone, the
+:math:`\epsilon` term, and the second phase of the two-phase model,
+maximise the slacks of discretionary categories only. Slacks of
+non-discretionary categories stay in the model and can be positive, but
+they do not count as inefficiency. On the Targets sheet a
+non-discretionary category has no radial part: the whole difference
+between its target and its original value is non-radial (its slack).
+At least one category on the side of the orientation (inputs for input
+orientation, outputs for output orientation) must be discretionary.
+
+A category that is both non-discretionary and weakly disposable (see
+below) gives the *non-controllable* model of Cooper, Seiford and Tone:
+in the envelopment form its constraint is an equality without
+:math:`\theta` (or :math:`\phi`), and in the multiplier form its weight
+is unrestricted in sign.
 
 Disposable Variables
 --------------------
