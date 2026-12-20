@@ -25,6 +25,10 @@ class InputData:
             output_categories (set of str): set of output categories.
             input_categories (set of str): set of input categories.
             _count (int): internal variable used to generate DMU codes.
+            left_out_dmus (list of tuple of str, list of str): DMUs that
+                were left out of the data because of missing values, by user
+                name, each with the categories it has no value for (see
+                read_data.leave_out_missing_values).
     '''
     def __init__(self):
         self.DMU_codes = set()
@@ -37,6 +41,7 @@ class InputData:
         self.output_categories = set()
         self.input_categories = set()
         self._count = 0
+        self.left_out_dmus = []
 
     def add_coefficient(self, dmu_user_name, category_name, value):
         ''' Adds coefficient value corresponding to DMU and

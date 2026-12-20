@@ -1,13 +1,15 @@
 ''' Tests of the messages for data files that cannot be used (issues 9
     and 10): the command line must name the problem instead of stopping
-    with a traceback or a message that does not say what is wrong.
+    with a traceback or a message that does not say what is wrong. A
+    missing value is not an error: the DMU is left out of the run, with a
+    warning.
 '''
 import openpyxl
 import pytest
 
 from pyDEA.core.data_processing.parameters import Parameters
-from pyDEA.core.data_processing.read_data import (convert_to_dictionary,
-                                                  find_data_error)
+from pyDEA.core.data_processing.read_data import (
+    convert_to_dictionary, find_data_error, leave_out_missing_values)
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 
@@ -38,10 +40,6 @@ def _csv(tmp_path, text):
 
 
 @pytest.mark.parametrize('text, message', [
-    ('DMU,I1,O1\nA,2,3\nB,,4\nC,3,5\n',
-     'DMU <B> has no value for category <I1>. Every value must be a number'),
-    ('DMU,I1,O1,X\nA,2,3,1\nB,1,4,\nC,3,5,2\n',
-     'DMU <B> has no value for category <X>. Every value must be a number'),
     ('DMU,I1,O1\nA,2,3\nB,abc,4\nC,3,5\n',
      'DMU <B> has <abc> for category <I1>, which is not a number'),
     ('DMU,I1,O1\nA,2,3\nB,nan,4\nC,3,5\n',
@@ -77,6 +75,74 @@ def test_valid_csv_still_runs(tmp_path, capsys):
         tmp_path, 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'))
     assert 'Successfully solved given DEA models.' in output
     assert written
+
+
+def test_dmu_with_missing_value_in_used_category_is_left_out(tmp_path,
+                                                             capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,2,3\nB,,4\nC,3,5\nD,1,\n'))
+    assert ('Warning: 2 DMU(s) left out because of missing values: '
+            'B (no value for I1); D (no value for O1)' in output)
+    assert 'Successfully solved given DEA models.' in output
+    (result_dir,) = written
+    with open(result_dir / 'EfficiencyScores.csv') as stream:
+        scores = stream.read()
+    assert '\nA,' in scores and '\nC,' in scores
+    assert '\nB,' not in scores and '\nD,' not in scores
+    with open(result_dir / 'Parameters.csv') as stream:
+        parameters = stream.read()
+    assert ('DMUs left out because of missing values,No value for\n'
+            'B,I1\nD,O1' in parameters)
+
+
+def test_missing_value_in_unused_category_is_ignored(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1,X\nA,2,3,1\nB,1,4,\nC,3,5,2\n'))
+    assert 'Successfully solved given DEA models.' in output
+    assert 'left out' not in output
+    assert written
+
+
+def test_missing_values_in_xlsx_are_left_out(tmp_path, capsys):
+    data_file = tmp_path / 'data.xlsx'
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    for row in (['DMU', 'I1', 'O1', 'X'], ['A', 2, 3, None],
+                ['B', None, 4, 1], ['C', 3, 5, 2]):
+        sheet.append(row)
+    workbook.save(data_file)
+    output, written = _run(tmp_path, capsys, data_file)
+    assert ('1 DMU(s) left out because of missing values: B (no value for '
+            'I1)' in output)
+    assert 'Successfully solved given DEA models.' in output
+
+
+def test_every_dmu_with_a_missing_value_is_an_error(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,,3\nB,1,\n'))
+    assert ('Every DMU has a missing value for a category the model uses: '
+            'A (no value for I1); B (no value for O1)' in output)
+    assert written == []
+
+
+def test_leave_out_missing_values():
+    categories, coefficients, left_out = leave_out_missing_values(
+        ['I1', 'X', 'O1', 'Y'],
+        {'A': [1.0, None, 2.0, 1.0], 'B': [None, 1.0, 3.0, 1.0],
+         'C': [2.0, 2.0, 1.0]},
+        {'I1', 'O1', 'Y'})
+    # X is unused and has a gap; C's row is short: no value for Y
+    assert categories == ['I1', 'O1', 'Y']
+    assert dict(coefficients) == {'A': [1.0, 2.0, 1.0]}
+    assert left_out == [('B', ['I1']), ('C', ['Y'])]
+
+
+def test_convert_to_dictionary_allows_missing_values():
+    coefficients, _ = convert_to_dictionary(
+        [['A', 1, '', None, ' 2 ']], allow_missing=True)
+    assert coefficients['A'] == [1.0, None, None, 2.0]
+    with pytest.raises(ValueError):
+        convert_to_dictionary([['A', 'x']], allow_missing=True)
 
 
 def test_convert_to_dictionary_names_column_without_categories():

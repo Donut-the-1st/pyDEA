@@ -4,11 +4,12 @@
 import datetime
 import os
 
-from tkinter.messagebox import showerror
+from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
-from pyDEA.core.data_processing.read_data import (category_text,
-                                                  find_data_error)
+from pyDEA.core.data_processing.read_data import (
+    category_text, describe_left_out_dmus, find_data_error,
+    leave_out_missing_values)
 from pyDEA.core.data_processing.read_data import construct_input_data_instance, read_data
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
@@ -48,10 +49,27 @@ class RunMethodBase(object):
                           for category in self.get_categories()]
             coefficients, has_same_dmus = self.get_coefficients()
         except Exception as excinfo:
-            # for example an empty or text cell in the data file
+            # for example a text cell in the data file
             logger.exception('Cannot read the data')
             self.show_error(describe_run_error(excinfo))
             return
+        used_categories = (params.get_set_of_parameters('INPUT_CATEGORIES') |
+                           params.get_set_of_parameters('OUTPUT_CATEGORIES') |
+                           params.get_set_of_parameters(
+                               'CATEGORICAL_CATEGORY'))
+        categories, coefficients, left_out_dmus = leave_out_missing_values(
+            categories, coefficients, used_categories)
+        if left_out_dmus:
+            if not coefficients:
+                self.show_error('Every DMU has a missing value for a '
+                                'category the model uses: {0}'.format(
+                                    describe_left_out_dmus(left_out_dmus)))
+                return
+            message = ('{0} DMU(s) left out because of missing values: '
+                       '{1}'.format(len(left_out_dmus),
+                                    describe_left_out_dmus(left_out_dmus)))
+            logger.warning(message)
+            self.show_warning(message)
         data_error = find_data_error(categories, coefficients)
 
         if has_same_dmus:
@@ -65,6 +83,7 @@ class RunMethodBase(object):
                     # update parameters
                     model_input = construct_input_data_instance(categories,
                                                                 coefficients)
+                    model_input.left_out_dmus = left_out_dmus
 
                     models, all_params = model_builder.build_models(params,
                                                                     model_input)
@@ -196,6 +215,14 @@ class RunMethodBase(object):
         '''
         raise NotImplementedError()
 
+    def show_warning(self, message):
+        ''' Displays a warning; the run goes on.
+
+            Args:
+                message (str): warning message
+        '''
+        raise NotImplementedError()
+
     def validate_weights_if_needed(self):
         ''' Validates weight restrictions if they are present.
             This method might update parameters, hence,
@@ -292,7 +319,8 @@ class RunMethodTerminal(RunMethodBase):
         ''' See base class.
         '''
         return convert_to_dictionary(self.data,
-                                     categories=self._categories)
+                                     categories=self._categories,
+                                     allow_missing=True)
 
     def show_error(self, message):
         ''' See base class.
@@ -300,6 +328,11 @@ class RunMethodTerminal(RunMethodBase):
         logger = get_logger()
         logger.error(message)
         print(message)
+
+    def show_warning(self, message):
+        ''' See base class.
+        '''
+        print('Warning: ' + message)
 
     def validate_weights_if_needed(self):
         ''' See base class.
@@ -399,6 +432,11 @@ class RunMethodGUI(RunMethodBase):
         logger = get_logger()
         logger.error(message)
         showerror('Error', message)
+
+    def show_warning(self, message):
+        ''' See base class.
+        '''
+        showwarning('Warning', message)
 
     def validate_weights_if_needed(self):
         ''' See base class.

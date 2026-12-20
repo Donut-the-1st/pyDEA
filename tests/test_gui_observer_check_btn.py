@@ -202,8 +202,10 @@ def test_manual_entry_with_checked_boxes(all_boxes):
 def test_manual_entry_when_no_data_in_first_row(all_boxes):
     cells, box, follow_box, box2, follow_box2 = all_boxes
     cells[3][2].text_value.set(10)
-    assert str(box2.cget('state')) == DISABLED
-    assert str(follow_box2.cget('state')) == DISABLED
+    # the empty first row is a missing value, which no longer disables the
+    # category: the run leaves that DMU out
+    assert str(box2.cget('state')) == NORMAL
+    assert str(follow_box2.cget('state')) == NORMAL
 
 
 def test_manual_entry_valid_coeff_second_column(all_boxes):
@@ -229,9 +231,17 @@ def test_manual_entry_valid_coeff_second_column(all_boxes):
     box2.category_frame.reset()
     box2.opposite_category_frame.reset()
     cells[2][2].text_value.set('')
+    # a missing value no longer disables the category: the run leaves
+    # that DMU out
+    assert str(box2.cget('state')) == NORMAL
+    assert str(follow_box2.cget('state')) == NORMAL
+    assert box2.category_frame.remove_category_called is False
+    cells[1][2].text_value.set('')
+    # every value is missing
     assert str(box2.cget('state')) == DISABLED
     assert str(follow_box2.cget('state')) == DISABLED
     assert box2.category_frame.remove_category_called is True
+    cells[1][2].text_value.set(4)
     follow_box2.select()
     follow_box2._process()
     box2.category_frame.reset()

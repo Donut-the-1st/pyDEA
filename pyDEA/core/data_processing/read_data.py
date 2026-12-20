@@ -82,7 +82,8 @@ def fake_fnc(count):
     return True
 
 
-def convert_to_dictionary(data, check_value=fake_fnc, categories=None):
+def convert_to_dictionary(data, check_value=fake_fnc, categories=None,
+                          allow_missing=False):
     ''' Converts given list of data to a dictionary.
 
         Args:
@@ -95,6 +96,9 @@ def convert_to_dictionary(data, check_value=fake_fnc, categories=None):
             categories (list of str, optional): category of each element
                 of the data list (except the first one), used in error
                 messages. Defaults to None.
+            allow_missing (bool, optional): True to return None for an
+                empty value instead of raising ValueError (see
+                leave_out_missing_values). Defaults to False.
 
         Returns:
             tuple of dict of str to list of double, bool:
@@ -104,8 +108,9 @@ def convert_to_dictionary(data, check_value=fake_fnc, categories=None):
                 * true if there are the same DMU names, False otherwise.
 
         Raises:
-            ValueError: if a value that is used is empty or not a number;
-                the message names the DMU and the category.
+            ValueError: if a value that is used is not a number, or is
+                empty and allow_missing is False; the message names the DMU
+                and the category.
     '''
     coefficients = OrderedDict()
     has_same_dmus = False
@@ -113,10 +118,65 @@ def convert_to_dictionary(data, check_value=fake_fnc, categories=None):
         if values[0] in coefficients.keys():
             has_same_dmus = True
         coefficients[values[0]] = [
+            None if allow_missing and is_missing_value(val) else
             _to_number(val, values[0], count, categories)
             for count, val in enumerate(values[1:]) if check_value(count)]
 
     return coefficients, has_same_dmus
+
+
+def is_missing_value(value):
+    ''' Returns True if a data value is missing: None or empty text.
+    '''
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def leave_out_missing_values(categories, coefficients, used_categories):
+    ''' Leaves out of the data the DMUs that have a missing value (None,
+        see convert_to_dictionary, or no value at the end of a short row)
+        for a category the model uses, and the categories it does not use
+        that have a missing value.
+
+        Args:
+            categories (list of str): list of categories.
+            coefficients (dict of str to list of double or None): dictionary
+                that maps DMU name to a list with coefficients.
+            used_categories (collection of str): categories that the model
+                uses (inputs, outputs and the categorical category).
+
+        Returns:
+            tuple of list of str, dict of str to list of double, list of
+            tuple of str, list of str: the categories and coefficients that
+                are left, and the DMUs left out, each with the used
+                categories it has no value for, in the order of the data.
+    '''
+    def is_missing(values, count):
+        # a row of the GUI table can be shorter than the header
+        return count >= len(values) or values[count] is None
+
+    kept_columns = [
+        count for count, category in enumerate(categories)
+        if category in used_categories or not any(
+            is_missing(values, count) for values in coefficients.values())]
+    left_out = []
+    kept_coefficients = OrderedDict()
+    for dmu, values in coefficients.items():
+        missing = [categories[count] for count in kept_columns
+                   if is_missing(values, count)]
+        if missing:
+            left_out.append((dmu, missing))
+        else:
+            kept_coefficients[dmu] = [values[count] for count in kept_columns]
+    return ([categories[count] for count in kept_columns], kept_coefficients,
+            left_out)
+
+
+def describe_left_out_dmus(left_out):
+    ''' Describes DMUs left out because of missing values (see
+        leave_out_missing_values) in one line.
+    '''
+    return '; '.join('{0} (no value for {1})'.format(dmu, ', '.join(missing))
+                     for dmu, missing in left_out)
 
 
 def _to_number(value, dmu, count, categories):

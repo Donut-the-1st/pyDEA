@@ -73,6 +73,18 @@ class SheetWithParameters(object):
             work_sheet.write(row_index, 0, param_name)
             work_sheet.write(row_index, 1, param_value)
             row_index += 1
+        left_out_dmus = getattr(solution, '_input_data', None)
+        left_out_dmus = getattr(left_out_dmus, 'left_out_dmus', None)
+        if left_out_dmus:
+            row_index += 1
+            work_sheet.write(row_index, 0, 'DMUs left out because of '
+                             'missing values')
+            work_sheet.write(row_index, 1, 'No value for')
+            row_index += 1
+            for dmu, missing in left_out_dmus:
+                work_sheet.write(row_index, 0, dmu)
+                work_sheet.write(row_index, 1, ', '.join(missing))
+                row_index += 1
         return row_index
 
 

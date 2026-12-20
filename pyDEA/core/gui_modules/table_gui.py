@@ -16,7 +16,8 @@ from pyDEA.core.utils.dea_utils import CHANGE_CATEGORY_NAME, INPUT_OBSERVER
 from pyDEA.core.utils.dea_utils import OUTPUT_OBSERVER, on_canvas_resize
 from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_pages
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
-from pyDEA.core.data_processing.read_data import convert_to_dictionary
+from pyDEA.core.data_processing.read_data import (convert_to_dictionary,
+                                                  is_missing_value)
 
 CELL_WIDTH = 10
 
@@ -231,9 +232,11 @@ class TableFrame(Frame):
         ''' Converts data stored as a list to a proper dictionary
             necessary for constructing data instance.
         '''
+        # a missing value is allowed: the run leaves out a DMU that has one
+        # for a category the model uses (see leave_out_missing_values)
         return convert_to_dictionary(
             self.data, self.check_value,
-            getattr(self, 'current_categories', None))
+            getattr(self, 'current_categories', None), allow_missing=True)
 
     def check_value(self, count):
         ''' This method is called in read_coefficients method to check what
@@ -916,8 +919,11 @@ class ObserverCheckbutton(Checkbutton):
         has_one_valid_entry = False
         for row_index in range(nb_rows):
             # can happen if some values are empty
-            while col - 1 >= len(self.data[row_index]):
-                self.data[row_index].append('')
+            if (col - 1 >= len(self.data[row_index]) or
+                    is_missing_value(self.data[row_index][col - 1])):
+                # a DMU with a missing value is left out when the category
+                # is used (see leave_out_missing_values)
+                continue
             try:
                 # col - 1  - first column contains DMU names
                 data_elem = float(self.data[row_index][col - 1])
@@ -932,15 +938,17 @@ class ObserverCheckbutton(Checkbutton):
             elif state == VALID_COEFF or state == WARNING_COEFF:
                 has_one_valid_entry = True
 
-        if has_one_valid_entry:
-            self.config(state=NORMAL)
-            if category_name:
-                if category_name not in self.current_categories:
-                    assert internal_col < len(self.current_categories)
-                    self.current_categories[internal_col] = category_name
-                if entry_state != CELL_DESTROY and self.var.get() == 1:
-                    self.category_frame.add_category(category_name)
+        if not has_one_valid_entry:
+            # every value is missing
+            self.disable(internal_col, category_name)
             return
+        self.config(state=NORMAL)
+        if category_name:
+            if category_name not in self.current_categories:
+                assert internal_col < len(self.current_categories)
+                self.current_categories[internal_col] = category_name
+            if entry_state != CELL_DESTROY and self.var.get() == 1:
+                self.category_frame.add_category(category_name)
 
     def disable(self, internal_col, category_name):
         ''' Disables Checkbutton.
