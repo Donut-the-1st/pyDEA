@@ -327,7 +327,7 @@ class RunMethodTerminal(RunMethodBase):
         ''' See base class.
         '''
         output_file = auto_name_if_needed(self.params, self.output_format,
-                                          self.output_dir)
+                                          self.output_dir, claim=True)
         if output_file:
             categorical = self.params.get_parameter_value(
                 'CATEGORICAL_CATEGORY')
@@ -347,6 +347,9 @@ class RunMethodTerminal(RunMethodBase):
                     writer.write_data(sol, param_strs[count])
                 work_book.save(output_file)
             except ValueError:
+                # the solution is written to csv files instead: remove the
+                # empty file that claimed an automatic xlsx name
+                _remove_if_empty(output_file)
                 work_book = TxtWriter(os.path.splitext(output_file)[0])
                 writer = FileWriter(self.params, work_book, run_date,
                                    total_seconds, ranks=all_ranks,
@@ -354,6 +357,13 @@ class RunMethodTerminal(RunMethodBase):
                 for count, sol in enumerate(solutions):
                     writer.write_data(sol, param_strs[count])
                 work_book.save(output_file)
+
+
+def _remove_if_empty(file_name):
+    ''' Removes a given file if it exists and is empty.
+    '''
+    if os.path.isfile(file_name) and os.path.getsize(file_name) == 0:
+        os.remove(file_name)
 
 
 class RunMethodGUI(RunMethodBase):

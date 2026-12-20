@@ -4,7 +4,7 @@
 
 import os
 
-from pyDEA.core.utils.dea_utils import format_data, change_to_unique_name_if_needed
+from pyDEA.core.utils.dea_utils import create_unique_file, format_data
 
 
 # text starting with one of these is run as a formula by spreadsheets
@@ -191,7 +191,9 @@ class TxtWriter(object):
         '''
         file_name = '{0}.csv'.format(name)
         file_name = os.path.join(self.folder_name, file_name)
-        file_name = change_to_unique_name_if_needed(file_name)
+        # claimed with exclusive access: another run may write to the same
+        # folder at the same time (see create_unique_file)
+        file_name = create_unique_file(file_name)
         file_ref = open(file_name, 'w')
         self.tabs.append(file_ref)
         tab_writer = TxtOneFileWriter(file_ref)
@@ -214,8 +216,8 @@ class TxtWriter(object):
                                     '{0}.csv'.format(tab_writer.name))
             if os.path.abspath(new_name) == os.path.abspath(saved_file_name):
                 continue  # already has its final name
-            new_name = change_to_unique_name_if_needed(new_name)
-            os.rename(saved_file_name, new_name)
+            new_name = create_unique_file(new_name)
+            os.replace(saved_file_name, new_name)
 
 
 class OneCsvWriter(object):

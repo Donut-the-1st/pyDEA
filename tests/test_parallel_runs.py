@@ -1,10 +1,13 @@
 ''' Tests that pyDEA runs started at the same time from the same working
     folder do not interfere: each process keeps its pickled lambda values
-    in its own temporary folder.
+    in its own temporary folder, and claims its own automatic output name.
 '''
 import os
 import subprocess
 import sys
+
+import pytest
+from openpyxl import load_workbook
 
 from pyDEA.core.utils import dea_utils
 
@@ -68,3 +71,51 @@ def test_simultaneous_runs_in_the_same_folder():
             scores.append(stream.read())
     assert all(score == scores[0] for score in scores)
     assert scores[0].count('\n') > 10
+
+
+@pytest.mark.parametrize('output_format', ['csv', 'xlsx'])
+def test_simultaneous_runs_with_the_same_output_folder(output_format):
+    # each run claims its own automatic output name: before, the runs
+    # picked the same name, csv runs failed and xlsx runs saved over each
+    # other's workbook
+    nb_runs = 4
+    os.makedirs('out')
+    processes = [subprocess.Popen(
+        [sys.executable, '-m', 'pyDEA.main',
+         'tests/params_to_test_main_csv.txt', output_format, 'out'],
+        env=_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True) for _ in range(nb_runs)]
+    outputs = [process.communicate(timeout=300)[0] for process in processes]
+    for process, output in zip(processes, outputs):
+        assert process.returncode == 0, output
+        assert 'Successfully solved given DEA models.' in output, output
+    names = ['DEA_example2_data_result'] + [
+        'DEA_example2_data_result_{0}'.format(i) for i in range(1, nb_runs)]
+    if output_format == 'xlsx':
+        assert sorted(os.listdir('out')) == [name + '.xlsx'
+                                             for name in names]
+        for name in names:
+            workbook = load_workbook(os.path.join('out', name + '.xlsx'))
+            assert 'EfficiencyScores' in workbook.sheetnames
+            workbook.close()
+    else:
+        assert sorted(os.listdir('out')) == names
+        for name in names:
+            files = sorted(os.listdir(os.path.join('out', name)))
+            assert 'EfficiencyScores.csv' in files
+            assert not any('_' in file_name for file_name in files)
+
+
+def test_create_unique_file_claims_free_names(tmp_path):
+    name = str(tmp_path / 'result.xlsx')
+    assert dea_utils.create_unique_file(name) == name
+    assert dea_utils.create_unique_file(name) == str(
+        tmp_path / 'result_1.xlsx')
+    assert os.path.getsize(name) == 0
+    folder_name = str(tmp_path / 'data.csv')
+    assert dea_utils.create_unique_file(folder_name, folder=True) == (
+        folder_name)
+    assert (tmp_path / 'data').is_dir()
+    assert dea_utils.create_unique_file(folder_name, folder=True) == str(
+        tmp_path / 'data_1.csv')
+    assert (tmp_path / 'data_1').is_dir()

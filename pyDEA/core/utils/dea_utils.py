@@ -580,6 +580,44 @@ def change_to_unique_name_if_needed(file_name):
     return file_name
 
 
+def create_unique_file(file_name, folder=False):
+    ''' Creates an empty file with a given name, or with the first free
+        name that change_to_unique_name_if_needed would give (file_1.ext,
+        file_2.ext, ...) if the name is taken.
+
+        The file is created with exclusive access, so two processes that
+        write to the same folder at the same time never get the same name
+        (checking first and creating afterwards leaves a gap in which
+        another process can take the name).
+
+        Args:
+            file_name (str): file name.
+            folder (bool, optional): True to create a folder named as the
+                file without its extension instead (csv output, see
+                TxtWriter). A name is free if neither the file nor the
+                folder exists. Defaults to False.
+
+        Returns:
+            str: name of the file, with its extension also if a folder was
+                created.
+    '''
+    base_name, file_extension = os.path.splitext(file_name)
+    candidate = file_name
+    i = 0
+    while True:
+        try:
+            if folder:
+                if os.path.exists(candidate):
+                    raise FileExistsError(candidate)
+                os.mkdir(os.path.splitext(candidate)[0])
+            else:
+                open(candidate, 'x').close()
+            return candidate
+        except FileExistsError:
+            i += 1
+            candidate = '{0}_{1}{2}'.format(base_name, i, file_extension)
+
+
 def clean_up_pickled_files():
     ''' Removes p-files from temporary folder.
 
@@ -619,7 +657,8 @@ def format_data(data):
         return '%.6f' % float_data
 
 
-def auto_name_if_needed(params, output_format, new_output_dir=''):
+def auto_name_if_needed(params, output_format, new_output_dir='',
+                        claim=False):
     ''' Creates an automatic name for solution file based on current
         parameter values, if OUTPUT_FILE is empty or set to auto.
 
@@ -630,6 +669,12 @@ def auto_name_if_needed(params, output_format, new_output_dir=''):
             new_output_dir (str, optional): directory where solution must be
                 stored. It should be specified if it is different from current
                 folder. Defaults to empty string.
+            claim (bool, optional): True to claim an automatic name with
+                create_unique_file: an empty xlsx file that the workbook is
+                saved over, or the folder that csv files are written to (see
+                TxtWriter). Another run in the same folder at the same time
+                then picks another name. Defaults to False: the name is only
+                checked, and may be taken by the time it is used.
 
         Returns:
             str: automatic name if OUTPUT_FILE is empty or set to auto in
@@ -648,7 +693,11 @@ def auto_name_if_needed(params, output_format, new_output_dir=''):
             raise ValueError('{0} is not supported output format'.format(ext))
         output_name = os.path.join(new_output_dir,
                                    input_base_name + '_result.' + ext)
-        output_name = change_to_unique_name_if_needed(output_name)
+        if claim:
+            output_name = create_unique_file(output_name,
+                                             folder=(ext == 'csv'))
+        else:
+            output_name = change_to_unique_name_if_needed(output_name)
     return output_name
 
 
