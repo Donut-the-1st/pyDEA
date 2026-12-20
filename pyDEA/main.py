@@ -14,7 +14,8 @@ def main(filename, output_format='xlsx', output_dir='', sheet_name_usr=''):
             filename (str): path to file with parameters.
             output_format (str, optional): file format of solution file.
                 This value is used
-                only if OUTPUT_FILE in parameters is empty or set to auto.
+                only if OUTPUT_FILE in parameters is empty or set to auto,
+                or names a file with no extension.
                 Defaults to xlsx.
             output_dir (str, optional): directory where solution must
                 be written.

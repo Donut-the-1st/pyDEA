@@ -1,19 +1,25 @@
 ''' This module implements function to write data to xlsx file.
 '''
 
-from openpyxl import load_workbook
+import csv
 import os
 
+from pyDEA.core.data_processing.file_format import (
+    detect_file_format, load_xlsx_workbook, CSV, XLSX)
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook, XlsxSheet
 from pyDEA.core.data_processing.solution_text_writer import OneCsvWriter
 
 
-def create_workbook(output_file):
-    ''' Creates a proper instance of data file writer depending on file extension.
-        Supported formats are: xslx and csv.
+def create_workbook(output_file, file_format=None):
+    ''' Creates a proper instance of data file writer depending on file format.
+        Supported formats are: xlsx and csv.
 
         Args:
             output_file (str): file name.
+            file_format (str, optional): format to write. Defaults to None,
+                in which case it is found with
+                file_format.detect_file_format, and a new file with no
+                extension is written as xlsx.
 
         Returns:
             (XlsxWorkbook or OneCsvWriter): created data file
@@ -22,13 +28,16 @@ def create_workbook(output_file):
         Raises:
             ValueError: if a file with not supported extension was provided.
     '''
-    if output_file.endswith('.xlsx'):
+    if file_format is None:
+        try:
+            file_format = detect_file_format(output_file, XLSX)
+        except ValueError:
+            raise ValueError('File {0} has unsupported output format'.format
+                             (output_file))
+    if file_format == XLSX:
         work_book = XlsxWorkbook()
-    elif output_file.endswith('.csv'):
-        work_book = OneCsvWriter(output_file)
     else:
-        raise ValueError('File {0} has unsupported output format'.format
-                         (output_file))
+        work_book = OneCsvWriter(output_file)
     return work_book
 
 
@@ -49,32 +58,40 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
                 will be written, if the existing sheet name is specified,
                 data will be overwritten on this sheet, defaults to "Data".
 
+        Note:
+            A file with no extension keeps the format its content shows
+            if it exists, and is written as xlsx if it is new.
+
         Raises:
             ValueError: if sheet_name is empty string or None, or any
                 empty value for xlsx files.
     '''
-    if data_file.endswith('.xlsx') and not sheet_name:
+    try:
+        file_format = detect_file_format(data_file, XLSX)
+    except ValueError:
+        raise ValueError('File {0} has unsupported output format'.format
+                         (data_file))
+    if file_format == CSV:
+        # Input data must round-trip without the solution report's rounding.
+        with open(data_file, 'w', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(categories)
+            writer.writerows(data)
+        return
+
+    if not sheet_name:
         raise ValueError('Sheet name is not specified')
 
+    work_book = create_workbook(data_file, file_format)
     if os.path.isfile(data_file):
-        work_book = create_workbook(data_file)
-        if data_file.endswith('.xlsx'):
-            # copy data from all sheets except the one the user modified if any
-            # copy old file and clear sheet to be overwritten with new data
-            work_book.workbook = load_workbook(data_file, data_only = True)
-            #due to data_only the formulas are replaced by numbers, but otherwise 
-            #the file would get useless for pyDEA until opening it again in Excel and recalculating the equations
-            work_book.nb_sheets = len(work_book.workbook.sheetnames)
-            if sheet_name in work_book.workbook.sheetnames:
-                ws = work_book.workbook[sheet_name]
-                ws.delete_rows(1, amount = ws.max_row)
-                work_sheet = XlsxSheet(ws)
-            else:
-                work_sheet = work_book.add_sheet(sheet_name)
-        else:
-            work_sheet = work_book.add_sheet(sheet_name)
+        # Keep the other sheets, copying cached values rather than formulas.
+        work_book.workbook = load_xlsx_workbook(data_file, data_only=True)
+        work_book.nb_sheets = len(work_book.workbook.sheetnames)
+    if work_book.nb_sheets and sheet_name in work_book.workbook.sheetnames:
+        ws = work_book.workbook[sheet_name]
+        ws.delete_rows(1, amount=ws.max_row)
+        work_sheet = XlsxSheet(ws)
     else:
-        work_book = create_workbook(data_file)
         work_sheet = work_book.add_sheet(sheet_name)
 
     # save categories

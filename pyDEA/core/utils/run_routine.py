@@ -22,6 +22,7 @@ from pyDEA.core.utils.dea_utils import (RTS_CRS, RTS_VRS,
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
+from pyDEA.core.data_processing.file_format import detect_file_format, XLSX
 import pyDEA.core.utils.model_builder as model_builder
 import pyDEA.core.utils.model_factory as model_factory
 from pyDEA.core.models.model_progress_bar_decorator import ProgressBarDecorator
@@ -446,13 +447,17 @@ class RunMethodTerminal(RunMethodBase):
                 'CATEGORICAL_CATEGORY')
             if not categorical.strip():
                 categorical = None
-            if output_file.endswith('.xlsx'):
-                work_book = XlsxWorkbook()
-            elif output_file.endswith('.csv'):
-                work_book = TxtWriter(os.path.splitext(output_file)[0])
-            else:
+            # a name with no extension is written in the requested format
+            try:
+                file_format = detect_file_format(output_file,
+                                                 self.output_format)
+            except ValueError:
                 raise ValueError('File {0} has unsupported output format'.format
                                  (output_file))
+            if file_format == XLSX:
+                work_book = XlsxWorkbook()
+            else:
+                work_book = TxtWriter(os.path.splitext(output_file)[0])
             writer = FileWriter(self.params, work_book, run_date, total_seconds,
                                ranks=all_ranks, categorical=categorical)
             try:

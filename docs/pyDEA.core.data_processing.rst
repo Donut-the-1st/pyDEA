@@ -4,6 +4,14 @@ pyDEA.core.data_processing package
 Submodules
 ----------
 
+pyDEA.core.data_processing.file_format module
+---------------------------------------------
+
+.. automodule:: pyDEA.core.data_processing.file_format
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 pyDEA.core.data_processing.input_data module
 --------------------------------------------
 
