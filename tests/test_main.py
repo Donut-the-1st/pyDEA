@@ -64,7 +64,7 @@ def test_main_different_sheet():
     assert os.path.exists('haha') is True
     with open('haha/EfficiencyScores.csv', newline='') as stream:
         rows = [row for row in csv.reader(stream) if row]
-    assert [value.strip() for value in rows[0]] == ['input orientation', 'VRS']
+    assert rows[0] == ['input orientation, VRS']
     assert rows[1][:2] == ['DMU', 'Efficiency']
     assert len(rows[2:]) == 5
     assert {row[0] for row in rows[2:]} == set('abcde')

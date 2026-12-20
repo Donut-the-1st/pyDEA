@@ -7,6 +7,10 @@ import os
 from pyDEA.core.utils.dea_utils import format_data, change_to_unique_name_if_needed
 
 
+# text starting with one of these is run as a formula by spreadsheets
+FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+
 class SolutionTextWriter(object):
     ''' This class implements generic utility to write formatted data
         to a given output (usually file, but could be anything that implements
@@ -78,7 +82,35 @@ class SolutionTextWriter(object):
             self.write_fnc(self.delimiter)
         self.current_row = row_index
         self.current_col = column_index
-        self.write_fnc(format_data(data))
+        self.write_fnc(self.format_field(data))
+
+    def format_field(self, data):
+        ''' Formats data for one cell (see format_data), so that a
+            spreadsheet or csv reader reads it back as one cell of text.
+
+            Text that a spreadsheet would run as a formula (it starts with
+            =, +, -, @, a tab or a carriage return) gets a leading
+            apostrophe, as OWASP advises against CSV injection; numbers,
+            including negative ones, are written as they are. A field that
+            contains the delimiter, a double quote or a line break is put in
+            double quotes, with double quotes doubled (RFC 4180).
+
+            Args:
+                data (str or float): data that will be written.
+
+            Returns:
+                str: text of the field.
+        '''
+        text = format_data(data)
+        try:
+            float(data)
+        except (TypeError, ValueError):
+            if text.startswith(FORMULA_PREFIXES):
+                text = "'" + text
+        if (self.delimiter in text or '"' in text or '\n' in text or
+                '\r' in text):
+            text = '"{0}"'.format(text.replace('"', '""'))
+        return text
 
 
 class TxtOneFileWriter(object):
