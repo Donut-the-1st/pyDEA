@@ -13,8 +13,9 @@ from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
     construct_input_data_instance, convert_to_dictionary, read_data)
 from pyDEA.core.utils import dea_utils
-from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
-                                      set_constraint_coefficient)
+from pyDEA.core.utils.lp_utils import (
+    LP_STATUS_OPTIMAL, LP_STATUS_UNDEFINED, get_constraint,
+    set_constraint_coefficient)
 from pyDEA.core.utils.model_builder import build_models
 
 
@@ -414,7 +415,8 @@ def test_dual_sign_violation_is_measured_against_row_coefficients():
         l = 1 has the optimum t = 1. The duals (-3e-10, 1 + 1.5e-3, 1)
         give zero reduced costs and no gap; only the first dual has the
         wrong sign. Unscaled that is 3e-10, below CERTIFICATE_TOLERANCE,
-        but it carries 1.5e-3 of t's reduced cost.
+        but it changes the reduced costs of t and l by 1.5e-3, against
+        column sizes of 1 + 1 + 1.5e-3 + (1 + 1.5e-3).
     '''
     lp_model = pulp.LpProblem('scaled', pulp.LpMinimize)
     t = lp_model.add_variable('t', None, None)
@@ -436,6 +438,39 @@ def test_dual_sign_violation_is_measured_against_row_coefficients():
     measures = dea_utils.certificate_measures(lp_model)
     assert measures['primal'] < 1e-12
     assert measures['gap'] < 1e-12
-    assert measures['dual'] == pytest.approx(1.5e-3 / (1 + 1.5e-3),
+    assert measures['dual'] == pytest.approx(1.5e-3 / (3 + 3e-3),
                                              rel=1e-6)
     assert not dea_utils.is_certified_optimal(lp_model)
+
+
+def test_strict_resolve_keeps_an_optimal_solution(monkeypatch):
+    # when no strict solve is certified and the last one is not optimal,
+    # the LP is solved again with the last options that gave an optimum
+    monkeypatch.setattr(dea_utils, 'strict_solves',
+                        {'started': 0, 'uncertified': 0})
+    lp_model, x, y = _small_lp(pulp.LpMaximize)
+    options_seen = []
+    original_get_lp_solver = dea_utils.get_lp_solver
+    original_lp_status = dea_utils._lp_status
+
+    def recording_get_lp_solver(options=None):
+        options_seen.append(dict(options or {}))
+        return original_get_lp_solver(options)
+
+    def lp_status(lp_model, result):
+        status = original_lp_status(lp_model, result)
+        # the last strict solve (scaling off) fails
+        if options_seen[-1] == dict(dea_utils.STRICT_SOLVER_OPTIONS[-1]):
+            return LP_STATUS_UNDEFINED
+        return status
+
+    monkeypatch.setattr(dea_utils, 'is_certified_optimal',
+                        lambda lp_model, tolerance=None: False)
+    monkeypatch.setattr(dea_utils, 'get_lp_solver', recording_get_lp_solver)
+    monkeypatch.setattr(dea_utils, '_lp_status', lp_status)
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_OPTIMAL
+    strict = [dict(options) for options in dea_utils.STRICT_SOLVER_OPTIONS]
+    assert options_seen == [{}] + strict + [strict[-2]]
+    assert not lp_model.pydea_certified
+    assert dea_utils.strict_solves == {'started': 1, 'uncertified': 1}
+    assert y.varValue == pytest.approx(2)

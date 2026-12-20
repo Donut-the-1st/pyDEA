@@ -288,8 +288,8 @@ def solve_lp(lp_model, options=None, reuse=False):
 
         An optimal solution of a fresh build that fails is_certified_optimal
         is solved again with each of STRICT_SOLVER_OPTIONS in turn, until
-        one passes. If none does, the last solution is kept, a warning is
-        logged and lp_model.pydea_certified is False.
+        one passes. If none does, the last optimal solution is kept, a
+        warning is logged and lp_model.pydea_certified is False.
 
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
@@ -344,14 +344,22 @@ def _solve_strictly(lp_model, options):
             int: LP status code of the last solve.
     '''
     strict_solves['started'] += 1
+    optimal_options = options
     status = LP_STATUS_OPTIMAL
     for strict_options in STRICT_SOLVER_OPTIONS:
         all_options = dict(options or {})
         all_options.update(strict_options)
         status = _lp_status(lp_model,
                             lp_model.solve(get_lp_solver(all_options)))
-        if status == LP_STATUS_OPTIMAL and is_certified_optimal(lp_model):
-            return status
+        if status == LP_STATUS_OPTIMAL:
+            if is_certified_optimal(lp_model):
+                return status
+            optimal_options = all_options
+    if status != LP_STATUS_OPTIMAL:
+        # never report an LP that has an optimal solution as failed: solve
+        # it again with the last options that gave one
+        status = _lp_status(lp_model,
+                            lp_model.solve(get_lp_solver(optimal_options)))
     strict_solves['uncertified'] += 1
     lp_model.pydea_certified = False
     logging.getLogger().warning(
@@ -468,15 +476,17 @@ def certificate_measures(lp_model):
     col_bound = np.where(reduced_cost > 0, col_lower, col_upper)
     row_unbounded = np.abs(row_bound) >= inf
     col_unbounded = np.abs(col_bound) >= inf
-    # a row dual of the wrong sign enters the reduced cost of each column
-    # times the column's coefficient in the row, so its violation is
-    # measured against the row's largest coefficient: in issue 13 a dual of
-    # -3e-9 on a row with coefficients up to 5e6 left the score 5.5e-4 off
-    row_scale = np.zeros(num_row)
-    np.maximum.at(row_scale, rows, np.abs(values))
-    dual_violation = np.where(row_unbounded, np.abs(y), 0) * np.maximum(
-        row_scale, 1)
-    dual = max(_largest(dual_violation / (1 + dual_violation)),
+    # a row dual of the wrong sign changes the reduced cost of each column
+    # in the row by its coefficient times the dual, so the change is
+    # measured against the column's size, as reduced costs are: in issue 13
+    # a dual of -3e-9 on a row with coefficients up to 5e6 left the score
+    # 5.5e-4 too high, though |y| / (1 + |y|) looked negligible
+    wrong_sign_dual = np.where(row_unbounded, np.abs(y), 0)
+    wrong_sign_effect = np.bincount(
+        cols, weights=np.abs(values) * wrong_sign_dual[rows],
+        minlength=num_col)
+    dual = max(_largest(wrong_sign_dual / (1 + wrong_sign_dual)),
+               _largest(wrong_sign_effect / col_size),
                _largest(np.where(col_unbounded, np.abs(reduced_cost), 0) /
                         col_size))
 
