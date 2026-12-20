@@ -91,6 +91,9 @@ class RunMethodBase(object):
                     solutions = []
 
                     failed_peel_runs = []
+                    # peels that stopped only because DMUs have no valid
+                    # score: every LP of these runs has an optimal solution
+                    invalid_score_peel_runs = []
                     param_strs = []
                     # one entry per entry of solutions: the peel the onion
                     # ranks for a first phase solution, None for a second
@@ -126,7 +129,10 @@ class RunMethodBase(object):
                                     model, tier_model, within_tier_model,
                                     tier_model_copies_model=copies_model))
                             all_ranks.append(ranks)
-                            if not peel_state:
+                            if getattr(ranks, 'stopped_on_invalid_scores_only',
+                                       False):
+                                invalid_score_peel_runs.append(str_to_write)
+                            elif not peel_state:
                                 failed_peel_runs.append(str_to_write)
                         else:
                             model_solution = model.run()
@@ -166,11 +172,20 @@ class RunMethodBase(object):
                                                 all_ranks, run_date,
                                                 total_seconds)
 
+                    peel_errors = []
                     if failed_peel_runs:
-                        self.show_error(
+                        peel_errors.append(
                             'Peel the onion stopped early because an LP has '
                             'no optimal solution in: ' +
                             '; '.join(failed_peel_runs))
+                    if invalid_score_peel_runs:
+                        peel_errors.append(
+                            'Peel the onion stopped early because the weight '
+                            'restrictions are inconsistent with the data '
+                            '(a DMU has no valid score) in: ' +
+                            '; '.join(invalid_score_peel_runs))
+                    if peel_errors:
+                        self.show_error('\n'.join(peel_errors))
                     else:
                         self.show_success()
                 except Exception as excinfo:

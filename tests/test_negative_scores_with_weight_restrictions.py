@@ -38,6 +38,7 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE,
                                       LP_STATUS_NEGATIVE_SCORE,
                                       LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED,
                                       lp_status_text)
+from pyDEA.core.models.peel_the_onion import NOT_RANKED_NO_VALID_SCORE
 from pyDEA.core.utils.model_builder import build_models
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
@@ -192,3 +193,32 @@ def test_add_efficiency_score_if_valid():
     # other invalid scores still raise
     with pytest.raises(ValueError):
         solution.add_efficiency_score_if_valid(code['d4'], 1.5)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_peel_the_onion_names_the_cause(dea_form, data_file, tmp_path,
+                                        capsys):
+    # A is efficient and forms tier 1; B has no valid score, so the peel
+    # stops, and B and C get no tier. Every LP is optimal, so neither the
+    # ranks nor the message may say infeasible or unbounded
+    output_dir = tmp_path / 'output'
+    output_dir.mkdir()
+    params = _params(data_file, dea_form, peel='yes')
+    RunMethodTerminal(params, '', 'xlsx', str(output_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('Peel the onion stopped early because the weight restrictions '
+            'are inconsistent with the data (a DMU has no valid score) in: '
+            'input orientation, VRS') in output
+    assert 'no optimal solution' not in output
+    output_files = list(output_dir.glob('*.xlsx'))
+    assert len(output_files) == 1
+    workbook = load_workbook(output_files[0], data_only=True)
+    try:
+        rows = list(workbook['OnionRank'].values)
+    finally:
+        workbook.close()
+    header = [count for count, row in enumerate(rows) if row[0] == 'DMU']
+    assert len(header) == 1
+    ranks = {row[0]: row[2] for row in rows[header[0] + 1:header[0] + 4]}
+    assert ranks == {'A': 1, 'B': NOT_RANKED_NO_VALID_SCORE,
+                     'C': NOT_RANKED_NO_VALID_SCORE}

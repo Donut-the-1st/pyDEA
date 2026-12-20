@@ -6,6 +6,7 @@ from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
 from pyDEA.core.utils.lp_utils import LP_STATUS_INFEASIBLE
 from pyDEA.core.utils.lp_utils import LP_STATUS_UNBOUNDED
 from pyDEA.core.utils.lp_utils import LP_STATUS_INFEASIBLE_OR_UNBOUNDED
+from pyDEA.core.utils.lp_utils import LP_STATUS_NEGATIVE_SCORE
 from pyDEA.core.utils.lp_utils import lp_status_text
 
 # within-tier super efficiency of a DMU whose super efficiency LP is
@@ -14,6 +15,12 @@ from pyDEA.core.utils.lp_utils import lp_status_text
 # combination of the other DMUs of its tier and below can produce it, which
 # happens under VRS for DMUs at the extremes of the frontier
 EXTREME_EFFICIENT = 'Extreme efficient (super efficiency infeasible)'
+
+# rank of the DMUs left without a tier when the peel stops only because
+# DMUs have no valid score (a negative optimal value, see
+# Solution.add_efficiency_score_if_valid)
+NOT_RANKED_NO_VALID_SCORE = ('Not ranked: weight restrictions are '
+                             'inconsistent with the data')
 
 
 class OnionRanks(dict):
@@ -25,10 +32,15 @@ class OnionRanks(dict):
                 to its super efficiency score within its tier, that is,
                 against the DMUs of its tier and of lower tiers; a string
                 if the LP has no optimal solution. None otherwise.
+            stopped_on_invalid_scores_only (bool): True if the peel
+                stopped early only because DMUs have no valid score
+                (LP_STATUS_NEGATIVE_SCORE), not because an LP has no
+                optimal solution.
     '''
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.super_efficiency = None
+        self.stopped_on_invalid_scores_only = False
 
 
 def _within_tier_value(solution, dmu_code):
@@ -126,17 +138,24 @@ def peel_the_onion_method(model, tier_model=None,
         dmus_to_remove = []
         not_efficient_dmus = []
 
-        one_is_infeasible = False
+        failed_statuses = set()
         for dmu_code in tier_model.input_data.DMU_codes:
             if solution.lp_status[dmu_code] != LP_STATUS_OPTIMAL:
-                one_is_infeasible = True
+                failed_statuses.add(solution.lp_status[dmu_code])
             elif solution.is_efficient(dmu_code):
                 ranks[dmu_code] = current_rank
                 dmus_to_remove.append(dmu_code)
             else:
                 not_efficient_dmus.append(dmu_code)
 
-        if one_is_infeasible:
+        if failed_statuses:
+            if failed_statuses == {LP_STATUS_NEGATIVE_SCORE}:
+                # every LP is optimal: the DMUs without a tier are not
+                # infeasible or unbounded
+                ranks.stopped_on_invalid_scores_only = True
+                for dmu_code in tier_model.input_data.DMU_codes:
+                    if dmu_code not in dmus_to_remove:
+                        ranks[dmu_code] = NOT_RANKED_NO_VALID_SCORE
             restore_base(model, first_solution, copy_of_dmu_codes,
                          max_slack_solution)
             return first_solution, ranks, False
