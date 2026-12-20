@@ -231,7 +231,9 @@ class TableFrame(Frame):
         ''' Converts data stored as a list to a proper dictionary
             necessary for constructing data instance.
         '''
-        return convert_to_dictionary(self.data, self.check_value)
+        return convert_to_dictionary(
+            self.data, self.check_value,
+            getattr(self, 'current_categories', None))
 
     def check_value(self, count):
         ''' This method is called in read_coefficients method to check what

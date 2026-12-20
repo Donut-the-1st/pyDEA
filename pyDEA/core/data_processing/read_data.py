@@ -4,6 +4,7 @@
 
 import openpyxl
 import csv
+import math
 import os
 from collections import OrderedDict
 
@@ -65,7 +66,10 @@ def read_data(file_name, sheet_name=''):
                 tmp.append(dmu)
                 tmp.extend(coeff_values)
                 coefficients.append(tmp)
-    dmu_name = reader.get_cell_value(first_row_index, col_to_return)
+    dmu_name = ''
+    if col_to_return != -1:
+        # a file with only a header row has no DMU column to look at
+        dmu_name = reader.get_cell_value(first_row_index, col_to_return)
     if dmu_name:
         categories.pop(0)
     reader.close_file()
@@ -78,7 +82,7 @@ def fake_fnc(count):
     return True
 
 
-def convert_to_dictionary(data, check_value=fake_fnc):
+def convert_to_dictionary(data, check_value=fake_fnc, categories=None):
     ''' Converts given list of data to a dictionary.
 
         Args:
@@ -88,6 +92,9 @@ def convert_to_dictionary(data, check_value=fake_fnc):
                 element of the data list (except the first one) before
                 adding the coefficient to a dictionary. Defaults to
                 fake_fnc.
+            categories (list of str, optional): category of each element
+                of the data list (except the first one), used in error
+                messages. Defaults to None.
 
         Returns:
             tuple of dict of str to list of double, bool:
@@ -95,21 +102,83 @@ def convert_to_dictionary(data, check_value=fake_fnc):
 
                 * dictionary that  maps DMU name to a list with coefficients.
                 * true if there are the same DMU names, False otherwise.
+
+        Raises:
+            ValueError: if a value that is used is empty or not a number;
+                the message names the DMU and the category.
     '''
     coefficients = OrderedDict()
     has_same_dmus = False
     for values in data:
         if values[0] in coefficients.keys():
             has_same_dmus = True
-        coefficients[values[0]] = [float(val) for count, val in
-                                   enumerate(values[1:])
-                                   if check_value(count)]
+        coefficients[values[0]] = [
+            _to_number(val, values[0], count, categories)
+            for count, val in enumerate(values[1:]) if check_value(count)]
 
     return coefficients, has_same_dmus
 
 
+def _to_number(value, dmu, count, categories):
+    ''' Converts a data value to a number, with an error message that
+        names the DMU and the category.
+    '''
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        pass
+    if categories is not None and count < len(categories):
+        category = categories[count]
+    else:
+        category = 'in column {0}'.format(count + 2)
+    text = '' if value is None else str(value).strip()
+    if not text:
+        raise ValueError('DMU <{0}> has no value for category <{1}>. Every '
+                         'value must be a number'.format(dmu, category))
+    raise ValueError('DMU <{0}> has <{1}> for category <{2}>, which is not '
+                     'a number'.format(dmu, text, category))
+
+
+def find_data_error(categories, coefficients):
+    ''' Checks given data and describes the first problem found.
+
+        Args:
+            categories (list of str): list of categories.
+            coefficients (dict of str to list of double): dictionary that
+                maps DMU name to a list with coefficients.
+
+        Returns:
+            str: description of the problem, or None if the data is valid.
+    '''
+    nb_categories = len(categories)
+    if nb_categories == 0:
+        return 'The data has no categories'
+    if len(coefficients) == 0:
+        return 'The data has no DMUs'
+    for dmu, dmu_coeffs in coefficients.items():
+        if len(dmu_coeffs) != nb_categories:
+            return ('DMU <{0}> has {1} values, but there are {2} '
+                    'categories'.format(dmu, len(dmu_coeffs), nb_categories))
+        for category, coeff in zip(categories, dmu_coeffs):
+            if is_valid_coeff(coeff) == NOT_VALID_COEFF:
+                try:
+                    is_finite = math.isfinite(float(coeff))
+                except (TypeError, ValueError):
+                    is_finite = True
+                if not is_finite:
+                    return ('DMU <{0}> has the value {1} for category <{2}>. '
+                            'Values must be finite numbers'.format(
+                                dmu, coeff, category))
+                return ('DMU <{0}> has the value {1} for category <{2}>. '
+                        'Values must not be negative'.format(
+                            dmu, coeff, category))
+    return None
+
+
 def validate_data(categories, coefficients):
-    ''' Checks if given data is valid.
+    ''' Checks if given data is valid: there are categories and DMUs,
+        every DMU has a value for every category, and every value is a
+        finite number that is not negative (see find_data_error).
 
         Args:
             categories (list of str): list of categories.
@@ -120,16 +189,7 @@ def validate_data(categories, coefficients):
             bool: True if data in categories and coefficients is valid,
                 False otherwise.
     '''
-    nb_categories = len(categories)
-    if nb_categories == 0 or len(coefficients) == 0:
-        return False
-    for dmu, dmu_coeffs in coefficients.items():
-        if len(dmu_coeffs) != nb_categories:
-            return False
-        for coeff in dmu_coeffs:
-            if is_valid_coeff(coeff) == NOT_VALID_COEFF:
-                return False
-    return True
+    return find_data_error(categories, coefficients) is None
 
 
 def construct_input_data_instance(categories, coefficients):

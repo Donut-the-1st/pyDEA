@@ -7,7 +7,7 @@ import os
 from tkinter.messagebox import showerror
 from tkinter import StringVar
 
-from pyDEA.core.data_processing.read_data import validate_data
+from pyDEA.core.data_processing.read_data import find_data_error
 from pyDEA.core.data_processing.read_data import construct_input_data_instance, read_data
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
@@ -40,13 +40,20 @@ class RunMethodBase(object):
         logger = get_logger()
         logger.info('Started solving given DEA model(s).')
         logger.info('Parameters: %s', params.get_all_params_as_string())
-        categories = self.get_categories()
-        coefficients, has_same_dmus = self.get_coefficients()
+        try:
+            categories = self.get_categories()
+            coefficients, has_same_dmus = self.get_coefficients()
+        except Exception as excinfo:
+            # for example an empty or text cell in the data file
+            logger.exception('Cannot read the data')
+            self.show_error(describe_run_error(excinfo))
+            return
+        data_error = find_data_error(categories, coefficients)
 
         if has_same_dmus:
             self.show_error('Some DMUs have the same name')
         else:
-            if validate_data(categories, coefficients):
+            if data_error is None:
                 try:
 
                     self.validate_weights_if_needed()  # MUST be called
@@ -156,7 +163,8 @@ class RunMethodBase(object):
                 else:
                     logger.info('Given DEA model(s) successfully solved.')
             else:
-                self.show_error('Some of the input data is not correct')
+                self.show_error('Some of the input data is not correct: '
+                                '{0}'.format(data_error))
 
     def get_categories(self):
         ''' Returns current categories.
@@ -273,12 +281,14 @@ class RunMethodTerminal(RunMethodBase):
         categories, self.data, dmu_name, sheet_name = read_data(
             self.params.get_parameter_value('DATA_FILE'),
             self.sheet_name_usr)
+        self._categories = categories
         return categories
 
     def get_coefficients(self):
         ''' See base class.
         '''
-        return convert_to_dictionary(self.data)
+        return convert_to_dictionary(self.data,
+                                     categories=self._categories)
 
     def show_error(self, message):
         ''' See base class.

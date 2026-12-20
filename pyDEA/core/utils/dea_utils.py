@@ -787,7 +787,7 @@ def create_params_str(params):
 
 def is_valid_coeff(coeff):
     ''' Checks if given coefficient is valid. Valid coefficient is positive
-        floating point or integer number.
+        floating point or integer number; infinity and NaN are not valid.
 
         Args:
             coeff (double): data coefficient.
@@ -798,13 +798,13 @@ def is_valid_coeff(coeff):
     '''
     try:
         coeff = float(coeff)
-        if coeff < 0:
+        if coeff < 0 or not math.isfinite(coeff):
             return NOT_VALID_COEFF
         elif coeff == 0:
             return WARNING_COEFF
         else:
             return VALID_COEFF
-    except ValueError:
+    except (TypeError, ValueError):
         return NOT_VALID_COEFF
 
 
