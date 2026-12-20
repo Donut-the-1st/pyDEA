@@ -38,12 +38,17 @@ class SolutionTextWriter(object):
             write_fnc (callable): function that takes one string argument which
                 should be written to a given output, and writes this argument
                 to that output.
+            escape (bool, optional): True (the default) to quote fields and
+                guard formula-like text as format_field describes, for files
+                that a csv reader or a spreadsheet opens; False to write
+                text as it is, for display (see TextFrame).
     '''
-    def __init__(self, delimiter, write_fnc):
+    def __init__(self, delimiter, write_fnc, escape=True):
         self.current_row = -1
         self.current_col = -1
         self.delimiter = delimiter
         self.write_fnc = write_fnc
+        self.escape = escape
         self.name = ''
 
     def write(self, row_index, column_index, data):
@@ -91,7 +96,9 @@ class SolutionTextWriter(object):
             Text that a spreadsheet would run as a formula (it starts with
             =, +, -, @, a tab or a carriage return) gets a leading
             apostrophe, as OWASP advises against CSV injection; numbers,
-            including negative ones, are written as they are. A field that
+            including negative ones, and a single character, such as the
+            '-' of a DMU that is not a peer, are written as they are. A
+            field that
             contains the delimiter, a double quote or a line break is put in
             double quotes, with double quotes doubled (RFC 4180).
 
@@ -99,13 +106,16 @@ class SolutionTextWriter(object):
                 data (str or float): data that will be written.
 
             Returns:
-                str: text of the field.
+                str: text of the field; format_data's text if escape is
+                    False.
         '''
         text = format_data(data)
+        if not self.escape:
+            return text
         try:
             float(data)
         except (TypeError, ValueError):
-            if text.startswith(FORMULA_PREFIXES):
+            if len(text) > 1 and text.startswith(FORMULA_PREFIXES):
                 text = "'" + text
         if (self.delimiter in text or '"' in text or '\n' in text or
                 '\r' in text):

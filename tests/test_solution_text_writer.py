@@ -122,3 +122,17 @@ def test_solution_csv_reads_back_as_written(tmp_path):
         read_rows = [row for row in csv.reader(stream) if row]
     assert read_rows == [['input orientation, CRS'], ['DMU', 'Efficiency'],
                          ['B, Ltd', '0.500000'], ["'=1+1", '1.000000']]
+
+
+def test_single_character_is_not_prefixed():
+    # the peers sheet writes '-' for a DMU that is not a peer
+    assert _write_row(['-', '=', 'A']) == '-,=,A'
+
+
+def test_display_writer_does_not_escape():
+    output = []
+    writer = SolutionTextWriter('\t', output.append, escape=False)
+    writer.write(0, 0, '=A1')
+    writer.write(0, 1, 'say "hi"')
+    writer.write(0, 2, 'a\tb')
+    assert ''.join(output)[1:] == '=A1\tsay "hi"\ta\tb'

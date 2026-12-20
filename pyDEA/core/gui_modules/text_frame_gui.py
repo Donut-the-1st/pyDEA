@@ -24,7 +24,9 @@ class TextFrame(Frame):
         Frame.__init__(self, parent, *args, **kw)
         self.name = ''
         self.create_widgets()
-        self.text_writer = SolutionTextWriter('\t', self.write_text)
+        # text is shown as it is: quotes and apostrophes are for files
+        self.text_writer = SolutionTextWriter('\t', self.write_text,
+                                              escape=False)
 
     def write_text(self, data):
         ''' Writes given data to text widget.
