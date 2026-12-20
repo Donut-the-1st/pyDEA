@@ -854,6 +854,64 @@ def check_input_and_output_categories(input_data):
         raise ValueError('Both input and output categories must be specified')
 
 
+# a value at or below this fraction of the largest absolute value of its
+# category is taken as 0 when explaining results; HiGHS drops matrix
+# entries of 1e-9 or less in absolute value
+NEGLIGIBLE_VALUE_RATIO = 1e-9
+
+
+def is_negligible_value(input_data, dmu_code, category):
+    ''' Checks if the value of a category for a given DMU is 0, or so
+        close to 0 compared with the other values of the category (at most
+        NEGLIGIBLE_VALUE_RATIO times the largest absolute value) that it
+        acts as 0 in the LPs.
+
+        Args:
+            input_data (InputData): input data.
+            dmu_code (str): DMU code.
+            category (str): category name.
+
+        Returns:
+            bool: True if the value is 0 or negligible.
+    '''
+    coefficients = input_data.coefficients
+    value = abs(coefficients[dmu_code, category])
+    if value == 0:
+        return True
+    largest = max(abs(coefficients[dmu, category])
+                  for dmu in input_data.DMU_codes)
+    return value <= NEGLIGIBLE_VALUE_RATIO * largest
+
+
+def add_virtual_restriction_warnings(input_data, bounds, dmu_code,
+                                     model_solution):
+    ''' Explains why a DMU has no optimal solution under virtual weight
+        restrictions (nothing is added if it has one): a lower bound lower_bound <= x * w on the virtual
+        weight of a category cannot be met if the DMU's value x of that
+        category is 0 (or negligible, see is_negligible_value).
+
+        The warning is recorded in the solution and logged.
+
+        Args:
+            input_data (InputData): input data.
+            bounds (dict of str to tuple of double, double): parsed virtual
+                weight restrictions: category to (lower, upper) bound.
+            dmu_code (str): DMU code.
+            model_solution (Solution): solution to add the warnings to.
+    '''
+    if model_solution.lp_status.get(dmu_code) == LP_STATUS_OPTIMAL:
+        return
+    for category, (lower_bound, _) in bounds.items():
+        if lower_bound and is_negligible_value(input_data, dmu_code,
+                                               category):
+            message = ('Virtual weight restriction {0} >= {1} cannot be '
+                       'met: the value of {0} is 0 or close to 0 for this '
+                       'DMU'.format(category, lower_bound))
+            model_solution.add_numerical_warning(dmu_code, message)
+            logging.getLogger().warning(
+                'DMU %s: %s', input_data.get_dmu_user_name(dmu_code), message)
+
+
 def check_categories(categories_to_ckeck, categories, message=''):
     ''' Raises ValueError if at least one of the given categories is not
         present in categories list.

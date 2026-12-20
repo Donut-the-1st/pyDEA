@@ -11,6 +11,7 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
+from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
 
 
 class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
@@ -239,7 +240,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                     None, 0, pulp.LpContinuous)
                 self.new_vars_lb[category] = variable
                 name = self.model._constraints[category]
-                add_to_constraint(get_constraint(self.lp_model, name), variable)
+                set_constraint_coefficient(
+                    get_constraint(self.lp_model, name), variable,
+                    self._get_constraint_coefficient(dmu_code, category))
                 self.lp_model.objective += (self._get_multiplier(
                                             dmu_code, category) *
                                             lower_bound * variable)
@@ -251,8 +254,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                     0, None, pulp.LpContinuous)
                 self.new_vars_ub[category] = variable
                 name = self.model._constraints[category]
-                set_constraint_coefficient(get_constraint(self.lp_model, name),
-                                           variable, 1)
+                set_constraint_coefficient(
+                    get_constraint(self.lp_model, name), variable,
+                    self._get_constraint_coefficient(dmu_code, category))
                 self.lp_model.objective += (self._get_multiplier(
                                             dmu_code, category) *
                                             upper_bound * variable)
@@ -267,14 +271,19 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         '''
         self.model._update_lp(dmu_code)
         for category, (lower_bound, upper_bound) in self.bounds.items():
+            name = self.model._constraints[category]
+            constraint = get_constraint(self.lp_model, name)
+            coefficient = self._get_constraint_coefficient(dmu_code, category)
             if lower_bound:
                 variable = self.new_vars_lb[category]
+                set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
                     self.lp_model, variable,
                     self._get_multiplier(dmu_code, category) * lower_bound)
 
             if upper_bound:
                 variable = self.new_vars_ub[category]
+                set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
                     self.lp_model, variable,
                     self._get_multiplier(dmu_code, category) * upper_bound)
@@ -297,6 +306,22 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                 category (str): category name.
         '''
         return self._multiplier
+
+    def _get_constraint_coefficient(self, dmu_code, category):
+        ''' Returns the coefficient of the restriction's variables in the
+            constraint of a given category. It is 1 for absolute weight
+            restrictions: their variables are the duals of the bounds
+            lower_bound <= w and w <= upper_bound on the weight w of the
+            category in the multiplier form.
+
+            Args:
+                dmu_code (str): DMU code.
+                category (str): category name.
+
+            Returns:
+                double: coefficient.
+        '''
+        return 1
 
     def _get_var_name(self):
         ''' Returns base for a variable name.
@@ -331,14 +356,37 @@ class EnvelopmentModelWithVirtualWeightRestrictions(
     ''' This class implements envelopment model with virtual weight
         restrictions.
     '''
-    def _get_multiplier(self, dmu_code, category):
-        ''' Returns a multiplier used in the model objective function.
+    def _get_constraint_coefficient(self, dmu_code, category):
+        ''' Returns the value of the category for a given DMU. The
+            restriction's variables are the duals of the virtual weight
+            bounds lower_bound <= x * w and x * w <= upper_bound of the
+            multiplier form, where x is this value and w the weight of the
+            category, so x is their coefficient in the category's
+            constraint.
+
+            Dividing the objective coefficients by x instead, as earlier
+            versions did, is the same LP only for x > 0: it failed with a
+            division by zero for x = 0 and with infinite coefficients for x
+            close to 0. With x = 0 a lower bound cannot be met (the
+            multiplier LP is infeasible and this LP is unbounded), and an
+            upper bound has no effect, as in the multiplier form.
 
             Args:
                 dmu_code (str): DMU code.
                 category (str): category name.
+
+            Returns:
+                double: coefficient.
         '''
-        return self._multiplier / self.model.input_data.coefficients[dmu_code, category]
+        return self.model.input_data.coefficients[dmu_code, category]
+
+    def _fill_solution(self, dmu_code, model_solution):
+        ''' See base class. Also explains virtual weight restrictions that
+            cannot be met by this DMU.
+        '''
+        super()._fill_solution(dmu_code, model_solution)
+        add_virtual_restriction_warnings(self.model.input_data, self.bounds,
+                                         dmu_code, model_solution)
 
     def _get_var_name(self):
         ''' Returns base for a variable name.

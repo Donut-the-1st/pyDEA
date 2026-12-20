@@ -12,6 +12,7 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
+from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
 from pyDEA.core.utils.dea_utils import (check_categories,
                                         check_some_categories_discretionary)
 
@@ -660,6 +661,14 @@ class MultiplierModelWithVirtualWeightRestrictions(
         ''' See base class.
         '''
         self.ub_weight_rest_variables[category] = (variable, constraint_name)
+
+    def _fill_solution(self, dmu_code, model_solution):
+        ''' See base class. Also explains virtual weight restrictions that
+            cannot be met by this DMU.
+        '''
+        super()._fill_solution(dmu_code, model_solution)
+        add_virtual_restriction_warnings(self.input_data, self.bounds,
+                                         dmu_code, model_solution)
 
 
 class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
