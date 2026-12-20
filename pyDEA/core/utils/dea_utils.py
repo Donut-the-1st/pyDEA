@@ -29,13 +29,21 @@
         XPAD_VALUE (int): horizontal padding.
         YPAD_VALUE (int): vertical padding.
         bg_color (hex): background colour for all widgets.
-        TMP_FOLDER (str): name of the folder where all pickled files will
-            be stored and then removed.
+        TMP_FOLDER (str): folder where the pickled files of this process
+            are stored and then removed. It is a new folder in the system's
+            temporary directory for each process, so that runs started at
+            the same time from the same working folder do not overwrite
+            each other's files. It is created when first needed and removed
+            when the process exits.
 '''
 
 from tkinter import StringVar
 from tkinter import ALL
+import atexit
 import os
+import shutil
+import tempfile
+import uuid
 from importlib.resources import files
 import logging
 from logging.config import fileConfig
@@ -75,7 +83,9 @@ YPAD_VALUE = 5
 
 bg_color = '#E8E9FA'
 
-TMP_FOLDER = 'tmp'
+TMP_FOLDER = os.path.join(tempfile.gettempdir(), 'pyDEA_{0}_{1}'.format(
+    os.getpid(), uuid.uuid4().hex))
+atexit.register(shutil.rmtree, TMP_FOLDER, ignore_errors=True)
 
 
 class ObserverStringVar(StringVar):

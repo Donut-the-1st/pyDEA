@@ -63,8 +63,7 @@ class Solution(object):
             self.input_duals[dmu_code] = dict()
             self.output_duals[dmu_code] = dict()
 
-        if not os.path.exists(TMP_FOLDER):
-            os.makedirs(TMP_FOLDER)
+        os.makedirs(TMP_FOLDER, exist_ok=True)
 
     def add_numerical_warning(self, dmu_code, message):
         ''' Records a warning about the numerical reliability of the
