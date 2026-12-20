@@ -174,7 +174,8 @@ def leave_out_missing_values(categories, coefficients, used_categories):
 
 
 def code_missing_values(categories, coefficients, input_categories,
-                        output_categories, excluded_categories=()):
+                        output_categories, excluded_categories=(),
+                        non_discretionary_categories=()):
     ''' Replaces missing values (None, see convert_to_dictionary) by dummy
         values that make the DEA model leave them out (Kuosmanen, "Data
         envelopment analysis with missing data", JORS 60, 2009): 0 for an
@@ -187,8 +188,11 @@ def code_missing_values(categories, coefficients, input_categories,
         instance (see InputData.mark_missing).
 
         Categories the model does not use are left out if they have a
-        missing value. A DMU with no value for any of the inputs, or for
-        any of the outputs, cannot be evaluated and is left out.
+        missing value. A DMU with no value for any of the discretionary
+        inputs, or for any of the discretionary outputs, cannot be
+        evaluated and is left out: with nothing left to scale, its radial
+        score would be 0, or its LP unbounded. (Where every input, or every
+        output, is non-discretionary, any value of them is enough.)
 
         Args:
             categories (list of str): list of categories.
@@ -200,6 +204,8 @@ def code_missing_values(categories, coefficients, input_categories,
                 categories that cannot have a missing value (the categorical
                 category, weakly disposable categories); a missing value in
                 one of them raises ValueError.
+            non_discretionary_categories (collection of str, optional):
+                non-discretionary categories.
 
         Returns:
             tuple of list of str, dict of str to list of double, list of
@@ -228,6 +234,10 @@ def code_missing_values(categories, coefficients, input_categories,
         for side in (input_categories, output_categories):
             used_side = [category for category in categories
                          if category in side]
+            discretionary = [category for category in used_side
+                             if category not in non_discretionary_categories]
+            if discretionary:
+                used_side = discretionary
             if used_side and all(category in no_value
                                  for category in used_side):
                 left_out.append((dmu, no_value))

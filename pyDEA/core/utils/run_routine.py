@@ -206,6 +206,8 @@ class RunMethodBase(object):
         inputs = params.get_set_of_parameters('INPUT_CATEGORIES')
         outputs = params.get_set_of_parameters('OUTPUT_CATEGORIES')
         categorical = params.get_set_of_parameters('CATEGORICAL_CATEGORY')
+        non_discretionary = params.get_set_of_parameters(
+            'NON_DISCRETIONARY_CATEGORIES')
         try:
             mode = parse_missing_values(
                 params.get_parameter_value('MISSING_VALUES'))
@@ -214,7 +216,8 @@ class RunMethodBase(object):
                     code_missing_values(
                         categories, coefficients, inputs, outputs,
                         categorical | params.get_set_of_parameters(
-                            'WEAKLY_DISPOSAL_CATEGORIES')))
+                            'WEAKLY_DISPOSAL_CATEGORIES'),
+                        non_discretionary))
             else:
                 categories, coefficients, left_out_dmus = (
                     leave_out_missing_values(categories, coefficients,
@@ -231,7 +234,9 @@ class RunMethodBase(object):
                                     describe_left_out_dmus(left_out_dmus)))
                 return None
             if mode == MISSING_DUMMY_VALUES:
-                reason = 'no value for any input or for any output'
+                kind = 'discretionary ' if non_discretionary else ''
+                reason = ('no value for any {0}input or for any {0}'
+                          'output'.format(kind))
             else:
                 reason = 'missing values'
             message = ('{0} DMU(s) left out because of {1}: '

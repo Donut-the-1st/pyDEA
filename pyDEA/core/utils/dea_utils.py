@@ -1043,10 +1043,11 @@ def is_negligible_value(input_data, dmu_code, category):
     value = abs(coefficients[dmu_code, category])
     if value == 0:
         return True
-    # dummy values of missing data (see InputData.is_missing) are not data
-    largest = max(abs(coefficients[dmu, category])
-                  for dmu in input_data.DMU_codes
-                  if not input_data.is_missing(dmu, category))
+    # dummy values of missing data (see InputData.is_missing) are not data;
+    # the DMU itself is not in DMU_codes in a super efficiency model
+    largest = max([value] + [abs(coefficients[dmu, category])
+                             for dmu in input_data.DMU_codes
+                             if not input_data.is_missing(dmu, category)])
     return value <= NEGLIGIBLE_VALUE_RATIO * largest
 
 

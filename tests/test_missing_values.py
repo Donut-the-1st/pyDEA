@@ -374,3 +374,54 @@ def test_invalid_missing_values_parameter(tmp_path, capsys):
     assert ('Parameter MISSING_VALUES must be leave out or dummy values, '
             'not <zero>' in output)
     assert list(out_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize('orientation, non_discretionary, text, left_out', [
+    ('input', 'I2',
+     'DMU,I1,I2,O1,O2\nA,2,1,3,1\nB,,2,4,2\nC,3,1,5,2\nD,4,2,2,3\n',
+     'B (no value for I1)'),
+    ('output', 'O2',
+     'DMU,I1,I2,O1,O2\nA,2,1,3,1\nB,1,2,,2\nC,3,1,5,2\nD,4,2,2,3\n',
+     'B (no value for O1)'),
+])
+def test_dmu_without_discretionary_values_is_left_out(
+        tmp_path, capsys, orientation, non_discretionary, text, left_out):
+    ''' B has no value for any discretionary input (input orientation) or
+        output (output orientation): nothing is left to scale.
+    '''
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(text)
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1;I2',
+            OUTPUT_CATEGORIES='O1;O2', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION=orientation,
+            NON_DISCRETIONARY_CATEGORIES=non_discretionary,
+            MISSING_VALUES='dummy values').items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('Warning: 1 DMU(s) left out because of no value for any '
+            'discretionary input or for any discretionary output: ' +
+            left_out in output)
+    assert 'Successfully solved given DEA models.' in output
+    (result_dir,) = list(out_dir.iterdir())
+    assert '\nB,' not in (result_dir / 'EfficiencyScores.csv').read_text()
+
+
+def test_super_efficiency_with_virtual_restriction_on_a_rare_input():
+    ''' Only A has a value for I2: under super efficiency A's LP has no
+        other value of I2 to compare with, which must not stop the run.
+    '''
+    data = {'A': {'I1': 2, 'I2': 5, 'O1': 3},
+            'B': {'I1': 4, 'I2': None, 'O1': 4},
+            'C': {'I1': 3, 'I2': None, 'O1': 5}}
+    for dea_form in ('env', 'multi'):
+        (solution,), input_data = _run_models(
+            data, ['I1', 'I2'], ['O1'], DEA_FORM=dea_form,
+            RETURN_TO_SCALE='VRS', ORIENTATION='input',
+            USE_SUPER_EFFICIENCY='yes',
+            VIRTUAL_WEIGHT_RESTRICTIONS='I2 >= 0.2')
+        assert set(solution.lp_status) == set(input_data.DMU_codes)
