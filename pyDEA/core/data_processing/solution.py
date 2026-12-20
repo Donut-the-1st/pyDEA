@@ -6,13 +6,18 @@
             solution IDs.
 '''
 
-from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, lp_status_text
+from pyDEA.core.utils.lp_utils import (LP_STATUS_NEGATIVE_SCORE,
+                                      LP_STATUS_OPTIMAL, lp_status_text)
+import logging
 import pickle
 import os
 
 from pyDEA.core.utils.dea_utils import is_efficient, TMP_FOLDER
 
 _solution_id = 0
+
+# the root logger is used, as everywhere in pyDEA (see multiplier_model_base)
+logger = logging.getLogger()
 
 # efficiency scores within this distance of 0 or 1 are treated as solver
 # roundoff and snapped to the boundary
@@ -109,13 +114,71 @@ class Solution(object):
         # its text solution to roughly eight digits. Normalize only
         # boundary roundoff, not genuinely invalid scores.
         # From edanssandes/pyDEA (araith/pyDEA#12).
-        if abs(efficiency_score - 1) <= SCORE_ROUNDOFF_TOLERANCE:
-            efficiency_score = 1.0
-        elif -SCORE_ROUNDOFF_TOLERANCE <= efficiency_score < 0:
-            efficiency_score = 0.0
+        efficiency_score = self._snap_roundoff(efficiency_score)
         self._check_efficiency_score(efficiency_score)
         self._check_if_dmu_code_exists(dmu_code)
         self.efficiency_scores[dmu_code] = efficiency_score
+
+    @staticmethod
+    def _snap_roundoff(efficiency_score):
+        ''' Returns a given score with solver roundoff at 0 and 1 removed.
+        '''
+        if abs(efficiency_score - 1) <= SCORE_ROUNDOFF_TOLERANCE:
+            return 1.0
+        if -SCORE_ROUNDOFF_TOLERANCE <= efficiency_score < 0:
+            return 0.0
+        return efficiency_score
+
+    def add_efficiency_score_if_valid(self, dmu_code, efficiency_score):
+        ''' Adds efficiency score of a given DMU, unless it is negative.
+
+            A negative optimal value is possible only under VRS with weight
+            restrictions, whose free variable u0 can then outweigh the
+            virtual output. Podinovski and Bouzdine-Chameeva (2013, Weight
+            restrictions and free production in data envelopment
+            analysis, Operations Research 61(2)) show that this happens
+            only when the weight restrictions let outputs be produced from
+            no inputs (free production): the restrictions are inconsistent
+            with the data and the value is not an efficiency score. The DMU
+            is then given the status LP_STATUS_NEGATIVE_SCORE and a warning
+            with the optimal value, so that the other DMUs are still solved
+            and written.
+
+            Args:
+                dmu_code (str): DMU code.
+                efficiency_score (double): optimal value of the LP of the DMU,
+                    converted to an efficiency score.
+
+            Returns:
+                bool: True if the score was added, False if the DMU was
+                    given the status LP_STATUS_NEGATIVE_SCORE instead.
+
+            Raises:
+                ValueError: if dmu_code does not exist, or if the score is
+                    invalid for another reason (e.g. greater than 1 in a
+                    model without super efficiency).
+        '''
+        if self._snap_roundoff(efficiency_score) >= 0:
+            self.add_efficiency_score(dmu_code, efficiency_score)
+            return True
+        self.add_lp_status(dmu_code, LP_STATUS_NEGATIVE_SCORE)
+        message = ('the optimal value of the LP is {0:.6g}, which is not '
+                   'a valid efficiency score: the weight restrictions are '
+                   'inconsistent with the data (they let outputs be '
+                   'produced from no inputs) and need reviewing'.format(
+                       efficiency_score))
+        self.add_numerical_warning(dmu_code, message)
+        logger.warning('DMU %s: %s', self._get_dmu_name(dmu_code), message)
+        return False
+
+    def _get_dmu_name(self, dmu_code):
+        ''' Returns user name of a given DMU, or its code if the name is not
+            known.
+        '''
+        try:
+            return self._input_data.get_dmu_user_name(dmu_code)
+        except (KeyError, ValueError, AttributeError):
+            return dmu_code
 
     def _check_efficiency_score(self, efficiency_score):
         ''' Checks if efficiency score has a valid value.

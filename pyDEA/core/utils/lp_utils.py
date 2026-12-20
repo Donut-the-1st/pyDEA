@@ -12,6 +12,9 @@
             the same values as PuLP's status codes.
         LP_STATUS_INFEASIBLE_OR_UNBOUNDED (int): pyDEA's code for an LP
             that HiGHS proved infeasible or unbounded without saying which.
+        LP_STATUS_NEGATIVE_SCORE (int): pyDEA's code for a DMU whose LP
+            is optimal but has a negative optimal value, which is not an
+            efficiency score (see Solution.add_efficiency_score_if_valid).
 '''
 import math
 
@@ -23,6 +26,10 @@ LP_STATUS_UNDEFINED = -3
 # pyDEA's own code, not a PuLP status: HiGHS proved that the LP is
 # infeasible or unbounded, but not which (PuLP reports this as undefined)
 LP_STATUS_INFEASIBLE_OR_UNBOUNDED = -100
+# pyDEA's own code, not a PuLP status: the LP is optimal, but its optimal
+# value is negative. This happens only under VRS with weight restrictions
+# that allow free production (Podinovski and Bouzdine-Chameeva, 2013)
+LP_STATUS_NEGATIVE_SCORE = -101
 
 # texts shown to the user (solution files and GUI). Codes -4 to -12 are
 # PuLP 4's statuses for a solver that stopped early; they can only occur
@@ -34,6 +41,8 @@ _LP_STATUS_TEXT = {
     LP_STATUS_UNBOUNDED: 'Unbounded',
     LP_STATUS_UNDEFINED: 'Not solved: solver error',
     LP_STATUS_INFEASIBLE_OR_UNBOUNDED: 'Infeasible or unbounded',
+    LP_STATUS_NEGATIVE_SCORE: 'No valid score: weight restrictions are '
+                              'inconsistent with the data',
     -4: 'Not solved: time limit reached',
     -5: 'Not solved: memory limit reached',
     -6: 'Not solved: node limit reached',

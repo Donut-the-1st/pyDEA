@@ -172,6 +172,21 @@ class MultiplierModelBase(ModelBase):
 
             obj_value = self._ensure_valid_weights(dmu_code, model_solution)
 
+            self._check_efficiency_consistency(
+                dmu_code, self._get_raw_efficiency_score(obj_value),
+                lambda_var, model_solution)
+            if dmu_code in self._dmu_constraint_names.values():
+                eff_score = self._get_efficiency_score(lambda_var, obj_value)
+            else:
+                # super efficiency: the DMU's own constraint is removed, so
+                # scores greater than 1 are valid and must not be set to 1
+                eff_score = self._get_raw_efficiency_score(obj_value)
+            # a negative score (VRS with inconsistent weight restrictions)
+            # gives the DMU its own status; nothing else of it is stored
+            if not model_solution.add_efficiency_score_if_valid(dmu_code,
+                                                                eff_score):
+                return
+
             for input_category in self.input_data.input_categories:
                 model_solution.add_input_dual(
                     dmu_code, input_category,
@@ -182,16 +197,6 @@ class MultiplierModelBase(ModelBase):
                     dmu_code, output_category,
                     self._output_variables[output_category].varValue)
 
-            self._check_efficiency_consistency(
-                dmu_code, self._get_raw_efficiency_score(obj_value),
-                lambda_var, model_solution)
-            if dmu_code in self._dmu_constraint_names.values():
-                eff_score = self._get_efficiency_score(lambda_var, obj_value)
-            else:
-                # super efficiency: the DMU's own constraint is removed, so
-                # scores greater than 1 are valid and must not be set to 1
-                eff_score = self._get_raw_efficiency_score(obj_value)
-            model_solution.add_efficiency_score(dmu_code, eff_score)
             model_solution.add_lambda_variables(dmu_code, lambda_variables)
 
     def _resolve_if_inaccurate(self, dmu_code):

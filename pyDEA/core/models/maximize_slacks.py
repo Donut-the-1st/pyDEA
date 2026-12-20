@@ -5,7 +5,7 @@ import pulp
 
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
-from pyDEA.core.utils.dea_utils import get_lp_status, solve_lp
+from pyDEA.core.utils.dea_utils import solve_lp
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, add_to_constraint,
                                       get_constraint)
 
@@ -84,7 +84,9 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
         # copies phase-1 status, efficiency, lambdas and duals (including
         # those added by decorators) into the second solution
         self.model._fill_solution(dmu_code, self.second_solution)
-        if get_lp_status(self.model.lp_model) != LP_STATUS_OPTIMAL:
+        # the status in the solution, not in the LP: an optimal phase-1 LP
+        # with a negative score has no score to fix in phase 2
+        if self.second_solution.lp_status[dmu_code] != LP_STATUS_OPTIMAL:
             return
 
         lp_phase_two, phase_two_variables = self._create_phase_two_lp(

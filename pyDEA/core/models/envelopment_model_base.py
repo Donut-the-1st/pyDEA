@@ -181,6 +181,13 @@ class EnvelopmentModelBase(ModelBase):
         model_solution.add_lp_status(dmu_code, lp_status)
 
         if lp_status == LP_STATUS_OPTIMAL:
+            # a negative score (VRS with inconsistent weight restrictions)
+            # gives the DMU its own status; nothing else of it is stored
+            if (self._should_add_efficiency and
+                    not model_solution.add_efficiency_score_if_valid(
+                        dmu_code, self._concrete_model.process_obj_var(
+                            pulp.value(self.lp_model.objective)))):
+                return
             lambda_variables = dict()
             for dmu in self.input_data.DMU_codes:
                 var = self._variables.get(dmu, None)
@@ -188,11 +195,6 @@ class EnvelopmentModelBase(ModelBase):
                         abs(var.varValue) > ZERO_TOLERANCE):
                     lambda_variables[dmu] = var.varValue
 
-            if self._should_add_efficiency:
-                model_solution.add_efficiency_score(
-                    dmu_code, self._concrete_model.process_obj_var
-                    (pulp.value(self.lp_model.objective)))
-                
             model_solution.add_lambda_variables(dmu_code, lambda_variables)
             self._process_duals(dmu_code, self.input_data.input_categories,
                                 model_solution.add_input_dual)
