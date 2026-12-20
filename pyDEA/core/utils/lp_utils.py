@@ -149,10 +149,38 @@ def remove_from_constraint(constraint, variable):
     del constraint[variable]
 
 
+def set_expression_coefficient(expression, variable, value):
+    ''' Sets the coefficient of a given variable in an expression (such
+        as an LP's objective) exactly.
+
+        PuLP 4's LpAffineExpression.__setitem__ does not replace the
+        coefficient: it adds the difference between the new and the old
+        value. In floating point, old + (new - old) can differ from new, and
+        after a very large old value (for example -1e20) a small new value
+        (-1/3) is lost entirely and becomes 0. Setting the coefficient to 0
+        first makes the second step exact, because old - old is exactly 0.
+
+        Args:
+            expression (pulp.LpAffineExpression): expression to change.
+            variable (pulp.LpVariable): variable.
+            value (double): new coefficient, a finite number.
+
+        Raises:
+            ValueError: if value is infinite or NaN; once stored, such a
+                coefficient could not be changed again (inf - inf is NaN).
+    '''
+    if not math.isfinite(value):
+        raise ValueError('Cannot set the coefficient of {0} to {1}'.format(
+            variable.name, value))
+    expression[variable] = 0
+    expression[variable] = value
+
+
 def set_objective_coefficient(lp_model, variable, value):
     ''' Sets the coefficient of a given variable in the objective function
-        of an LP. LpProblem.objective returns a copy, so the changed
-        expression is assigned back.
+        of an LP exactly (see set_expression_coefficient).
+        LpProblem.objective returns a copy, so the changed expression is
+        assigned back.
 
         Args:
             lp_model (pulp.LpProblem): linear program.
@@ -160,7 +188,7 @@ def set_objective_coefficient(lp_model, variable, value):
             value (double): new coefficient.
     '''
     objective = lp_model.objective
-    objective[variable] = value
+    set_expression_coefficient(objective, variable, value)
     lp_model.objective = objective
 
 

@@ -5,7 +5,9 @@ import pulp
 
 from pyDEA.core.models.input_output_model_bases import InputOrientedModel
 from pyDEA.core.models.input_output_model_bases import OutputOrientedModel
-from pyDEA.core.utils.lp_utils import get_constraint, set_constraint_coefficient
+from pyDEA.core.utils.lp_utils import (get_constraint,
+                                      set_constraint_coefficient,
+                                      set_expression_coefficient)
 
 
 class MultiplierInputOrientedModel(InputOrientedModel):
@@ -58,8 +60,9 @@ class MultiplierInputOrientedModel(InputOrientedModel):
         '''
         objective = lp_model.objective
         for category in input_data.output_categories:
-            objective[output_variables[category]] = input_data.coefficients[
-                dmu_code, category]
+            set_expression_coefficient(
+                objective, output_variables[category],
+                input_data.coefficients[dmu_code, category])
         # LpProblem.objective returns a copy
         lp_model.objective = objective
 
@@ -155,8 +158,9 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
         '''
         objective = lp_model.objective
         for category in input_data.input_categories:
-            objective[input_variables[category]] = input_data.coefficients[
-                dmu_code, category]
+            set_expression_coefficient(
+                objective, input_variables[category],
+                input_data.coefficients[dmu_code, category])
         # LpProblem.objective returns a copy
         lp_model.objective = objective
 

@@ -6,7 +6,8 @@ import pulp
 
 from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       remove_from_constraint,
-                                      set_constraint_coefficient)
+                                      set_constraint_coefficient,
+                                      set_expression_coefficient)
 
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
@@ -288,7 +289,8 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         objective = self.lp_model.objective
         for category, var in variables.items():
             if category in self.categories:
-                objective[var] = (
+                set_expression_coefficient(
+                    objective, var,
                     -self._model_to_decorate.input_data.coefficients[
                         dmu_code, category])
         # LpProblem.objective returns a copy
