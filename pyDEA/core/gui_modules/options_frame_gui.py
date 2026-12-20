@@ -23,6 +23,10 @@ from tkinter.messagebox import showwarning
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
 from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_VRS,
                                        parse_returns_to_scale)
+from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
+                                       MISSING_LEAVE_OUT,
+                                       MISSING_VALUES_OPTIONS,
+                                       parse_missing_values)
 
 # returns to scale chosen when the frame is created or when parameters hold
 # an invalid value
@@ -34,7 +38,9 @@ COUNT_TO_NAME_RADIO_BTN = {('ORIENTATION', 1): 'input',
                            ('ORIENTATION', 4): 'non',
                            ('DEA_FORM', 1): 'env', ('DEA_FORM', 2): 'multi',
                            ('MODEL_TYPE', 1): 'radial',
-                           ('MODEL_TYPE', 2): 'SBM'}
+                           ('MODEL_TYPE', 2): 'SBM',
+                           ('MISSING_VALUES', 1): MISSING_LEAVE_OUT,
+                           ('MISSING_VALUES', 2): MISSING_DUMMY_VALUES}
 
 
 class OptionsFrame(LabelFrame):
@@ -178,6 +184,16 @@ class OptionsFrame(LabelFrame):
                                            row_index=1, column_index=4,
                                            add_both=False)
 
+        # what a run does with a DMU that has no value for a category the
+        # model uses (see dea_utils.parse_missing_values)
+        missing_lbl = Label(self, text='Missing values:')
+        missing_lbl.grid(row=0, column=5, padx=XPAD_VALUE, pady=YPAD_VALUE,
+                         sticky=W)
+        self._create_frame_with_radio_btns(self, 'MISSING_VALUES',
+                                           ['Leave DMU out', 'Dummy values'],
+                                           row_index=1, column_index=5,
+                                           add_both=False)
+
         frame_for_toleramce = Frame(self)
         tolerance_lbl = Label(frame_for_toleramce,
                               text='Multiplier model tolerance:')
@@ -198,7 +214,7 @@ class OptionsFrame(LabelFrame):
         categorical_box.grid(row=1, column=1, padx=XPAD_VALUE,
                              pady=YPAD_VALUE, sticky=W)
         frame_for_toleramce.grid(row=5, column=0, sticky=W, padx=XPAD_VALUE,
-                                 pady=YPAD_VALUE, columnspan=5)
+                                 pady=YPAD_VALUE, columnspan=6)
 
     def _create_rts_check_btns(self, row_index, column_index):
         ''' Creates a frame with one Checkbutton for each returns to scale.
@@ -423,6 +439,16 @@ class OptionsFrame(LabelFrame):
             self.options['MODEL_TYPE'].set(1)
         else:
             self.set_one_radio_btn('MODEL_TYPE', ['radial', 'SBM'])
+        # parameter files written before MISSING_VALUES existed leave it
+        # empty, which means leave out
+        try:
+            missing_values = parse_missing_values(
+                self.params.get_parameter_value('MISSING_VALUES'))
+        except ValueError:
+            self._show_warning('MISSING_VALUES')
+            missing_values = MISSING_LEAVE_OUT
+        self.options['MISSING_VALUES'].set(
+            MISSING_VALUES_OPTIONS.index(missing_values) + 1)
 
     def set_rts_check_btns(self):
         ''' Checks the returns to scale Checkbuttons according to the

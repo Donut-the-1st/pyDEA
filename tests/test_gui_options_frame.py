@@ -348,3 +348,40 @@ def test_set_radio_btns_invalid_model_type(options_frame):
     assert options_frame.count_warning == 1
     assert options_frame.params.get_parameter_value('MODEL_TYPE') == 'radial'
     assert options_frame.params.get_parameter_value('ORIENTATION') == 'input'
+
+
+def test_missing_values_default(options_frame):
+    # parameter files written before MISSING_VALUES existed leave it empty
+    assert options_frame.options['MISSING_VALUES'].get() == 1
+    options_frame.params.update_parameter('MISSING_VALUES', '')
+    options_frame.params.update_parameter('DEA_FORM', 'env')
+    options_frame.set_radio_btns()
+    assert options_frame.warning_was_called is False
+    assert options_frame.options['MISSING_VALUES'].get() == 1
+
+
+def test_missing_values_radio_btns(options_frame):
+    options_frame.options['MISSING_VALUES'].set(2)
+    assert options_frame.params.get_parameter_value(
+        'MISSING_VALUES') == 'dummy values'
+    options_frame.options['MISSING_VALUES'].set(1)
+    assert options_frame.params.get_parameter_value(
+        'MISSING_VALUES') == 'leave out'
+
+
+def test_set_radio_btns_missing_values(options_frame):
+    options_frame.params.update_parameter('MISSING_VALUES', 'dummy values')
+    options_frame.params.update_parameter('DEA_FORM', 'env')
+    options_frame.set_radio_btns()
+    assert options_frame.warning_was_called is False
+    assert options_frame.options['MISSING_VALUES'].get() == 2
+
+
+def test_set_radio_btns_invalid_missing_values(options_frame):
+    options_frame.params.update_parameter('MISSING_VALUES', 'zero')
+    options_frame.params.update_parameter('DEA_FORM', 'env')
+    options_frame.set_radio_btns()
+    assert options_frame.count_warning == 1
+    assert options_frame.options['MISSING_VALUES'].get() == 1
+    assert options_frame.params.get_parameter_value(
+        'MISSING_VALUES') == 'leave out'
