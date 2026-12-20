@@ -1,3 +1,4 @@
+import csv
 import os
 import shutil
 import pytest
@@ -97,3 +98,15 @@ def test_save_preserves_numeric_categories(tmp_path):
     assert values == [['A', 1, 2]]
     assert dmu_name == 'DMUs'
     assert sheet_name == 'Data'
+
+
+def test_csv_preserves_input_precision_and_quoted_names(tmp_path):
+    path = tmp_path / 'table.csv'
+    categories = ['DMU', 'Cost, net', 'Units "sold"']
+    data = [['B, Ltd', 0.1234567, 3], ['A "North"\nOffice', 4, 1.0000000000000002]]
+    save_data_to_xlsx(str(path), categories, data)
+
+    with path.open(newline='') as stream:
+        assert list(csv.reader(stream)) == [
+            categories, *[[str(value) for value in row] for row in data]]
+    assert read_data(str(path)) == (categories[1:], data, 'DMU', '')
