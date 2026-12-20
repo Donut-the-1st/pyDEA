@@ -11,7 +11,8 @@ from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_CRS, RTS_NDRS,
                                        RTS_NIRS)
 from pyDEA.core.models.model_base import ModelBase
-from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE, get_lp_status
+from pyDEA.core.utils.dea_utils import (ZERO_TOLERANCE, get_lp_status,
+                                       is_negligible_value)
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED,
                                       get_constraint,
                                       in_name_order, set_constraint_coefficient,
@@ -123,6 +124,9 @@ class SBMModel(ModelBase):
         ''' Returns the categories that enter the average of slack ratios
             of a given DMU: those with a slack variable that are not
             non-discretionary and whose value for this DMU is not zero.
+            A value so close to 0 that it acts as 0 in the LP (see
+            is_negligible_value) is treated as zero: its slack ratio
+            S / x_io would get a coefficient too large for the solver.
 
             Args:
                 dmu_code (str): DMU code.
@@ -131,7 +135,7 @@ class SBMModel(ModelBase):
             Returns:
                 tuple of (list of str, list of str): categories that enter
                     the average, and categories left out because their value
-                    is zero.
+                    is zero or negligible.
         '''
         averaged = []
         zero = []
@@ -139,7 +143,7 @@ class SBMModel(ModelBase):
             if (not self._has_slack(category) or
                     category in self.non_discretionary_categories):
                 continue
-            if self.input_data.coefficients[dmu_code, category] == 0:
+            if is_negligible_value(self.input_data, dmu_code, category):
                 zero.append(category)
             else:
                 averaged.append(category)
@@ -331,6 +335,11 @@ class SBMModel(ModelBase):
             model_solution.add_VRS_dual(dmu_code, get_constraint(
                 self.lp_model, VRS_CONSTRAINT).pi)
         for category in self.zero_data_categories.get(dmu_code, []):
+            value = self.input_data.coefficients[dmu_code, category]
+            if value == 0:
+                description = 'is zero'
+            else:
+                description = 'is close to 0 ({0})'.format(value)
             model_solution.add_numerical_warning(
-                dmu_code, 'SBM: {0} is zero and is left out of the average '
-                'of slack ratios of this DMU'.format(category))
+                dmu_code, 'SBM: {0} {1} and is left out of the average '
+                'of slack ratios of this DMU'.format(category, description))

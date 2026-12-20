@@ -618,3 +618,59 @@ def test_sbm_everything_supported_together(tmp_path):
     assert 'WeightedData' not in sheets
     files = _run_terminal(params, tmp_path / 'csv', 'csv')
     assert files
+
+
+def _status_or_score(solution, code):
+    if solution.lp_status[code] != LP_STATUS_OPTIMAL:
+        return solution.lp_status[code]
+    return round(solution.get_efficiency_score(code), 9)
+
+
+@pytest.mark.parametrize('orientation', ['input', 'output', 'non'])
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+@pytest.mark.parametrize('order', ['ABC', 'BAC', 'ACB'])
+@pytest.mark.parametrize('value', [1e-310, 1e-200, 1e-20, 1e-16, 1e-15,
+                                   1e-14, 1e-12, 1e-10])
+def test_sbm_value_close_to_zero_acts_as_zero(orientation, rts, order,
+                                               value):
+    ''' Issue 7: a positive value close to 0 gave the DMU a solver error
+        and wrong scores to the DMUs solved after it (C scored 1.0 instead
+        of 0, or the run stopped). Such a value is now left out of the
+        averages like a zero, so every DMU gets the result it gets with an
+        exact zero, whatever the order of the DMUs.
+    '''
+    rows = {'A': [2, 3], 'B': [value, 2], 'C': [3, 5]}
+    zero_rows = dict(rows, B=[0, 2])
+
+    def solve(data_rows):
+        data = {name: data_rows[name] for name in order}
+        _, solution, _, codes = _run(['I1', 'O1'], data, ['I1'], ['O1'],
+                                     orientation, rts)
+        return solution, codes
+
+    solution, codes = solve(rows)
+    zero_solution, zero_codes = solve(zero_rows)
+    for name in 'ABC':
+        assert (_status_or_score(solution, codes[name]) ==
+                _status_or_score(zero_solution, zero_codes[name])), name
+    if (orientation != 'output' and
+            solution.lp_status[codes['B']] == LP_STATUS_OPTIMAL):
+        assert ('SBM: I1 is close to 0 ({0}) and is left out of the average '
+                'of slack ratios of this DMU'.format(value) in
+                solution.get_numerical_warnings(codes['B']))
+
+
+def test_sbm_value_close_to_zero_input_oriented_scores():
+    ''' With B's input close to 0, B is efficient and A and C, which can
+        scale B up for (almost) no input, score about 0.
+    '''
+    for order in ('ABC', 'BAC', 'CBA'):
+        rows = {'A': [2, 3], 'B': [1e-200, 2], 'C': [3, 5]}
+        data = {name: rows[name] for name in order}
+        _, solution, _, codes = _run(['I1', 'O1'], data, ['I1'], ['O1'],
+                                     'input', 'CRS')
+        assert solution.get_efficiency_score(codes['B']) == pytest.approx(1)
+        assert solution.get_efficiency_score(codes['A']) == pytest.approx(
+            0, abs=TOL)
+        assert solution.get_efficiency_score(codes['C']) == pytest.approx(
+            0, abs=TOL)
