@@ -364,6 +364,21 @@ A virtual weight restriction on the :math:`i^*`\ th input is of the form [WJ90]_
 which can be specified by making :math:`R^O_{kj} = 0, j \in O, R^I_{ki} = 0,i \in I \setminus i^*, R^I_{ki^*} = x_{oi^*}`.
 Note that to be feasible in DEA, :math:`c_k` must be less or equal to 1
 
+The bound is a constant, not a share of the total virtual input or output as in the
+proportional restrictions of [WJ90]_. For the input side of an input-oriented model the two
+are the same, because the virtual input is normalised to 1.
+
+Zero and Negative Scores with Weight Restrictions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Weight restrictions can make the optimal value of a DMU's LP zero or, in the VRS input-oriented
+models, whose free variable can then outweigh the virtual output, negative. Both happen only when
+the weight restrictions let the technology produce outputs from no inputs ("free production"):
+the restrictions are inconsistent with the data and need reviewing [PBC13]_. A negative value is not
+an efficiency score, so pyDEA does not report it as one. The DMU's efficiency is shown as
+*No valid score: weight restrictions are inconsistent with the data*, the optimal value is written
+to the log, and all other DMUs are solved and written as usual. A zero score is reported as 0.
+
 Price Ratio Constraints
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -579,3 +594,5 @@ References
 .. [Tone01] K. Tone. A slacks-based measure of efficiency in data envelopment analysis. European Journal of Operational Research, 130(3), pp. 498-509, 2001.
 
 .. [WJ90] Y.-HB. Wong and J.E. Beasley. Restricting weight flexibility in data envelopment analysis. Journal of the Operational Research Society 41-9 pp. 829-835, 1990.
+
+.. [PBC13] V. V. Podinovski and T. Bouzdine-Chameeva. Weight restrictions and free production in data envelopment analysis. Operations Research, 61(2), pp. 426-437, 2013.
