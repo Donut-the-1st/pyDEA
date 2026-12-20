@@ -87,7 +87,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
         if get_lp_status(self.model.lp_model) != LP_STATUS_OPTIMAL:
             return
 
-        lp_phase_two, phase_two_variables = self._create_phase_two_lp()
+        lp_phase_two, phase_two_variables = self._create_phase_two_lp(
+            dmu_code)
         lp_status = solve_lp(lp_phase_two)
         self.second_solution.add_lp_status(dmu_code, lp_status)
         if lp_status == LP_STATUS_OPTIMAL:
@@ -106,9 +107,15 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             self.second_solution.add_lambda_variables(dmu_code,
                                                       lambda_variables)
 
-    def _create_phase_two_lp(self):
+    def _create_phase_two_lp(self, dmu_code):
         ''' Creates the phase-2 LP from the phase-1 LP that has just been
-            solved for the current DMU.
+            solved for the current DMU. The slack of a category that the
+            DMU has no value for (a dummy value stands for it, see
+            InputData.is_missing) is not maximised: it has no meaning (see
+            models.missing_inputs).
+
+            Args:
+                dmu_code (str): code of the current DMU.
 
             Returns:
                 tuple of (pulp.LpProblem, dict of str to pulp.LpVariable):
@@ -123,8 +130,10 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             'output_slack', self.strongly_disposal_output_categories,
             0, None, pulp.LpContinuous)
         lp_phase_two.sense = pulp.LpMaximize
-        lp_phase_two.objective = (pulp.lpSum(list(input_slacks.values())) +
-                                  pulp.lpSum(list(output_slacks.values())))
+        lp_phase_two.objective = pulp.lpSum(
+            [slack for category, slack in
+             list(input_slacks.items()) + list(output_slacks.items())
+             if not self.input_data.is_missing(dmu_code, category)])
 
         # constraints of both inputs and outputs have the form expr >= 0,
         # the slack is the surplus: expr - slack = 0

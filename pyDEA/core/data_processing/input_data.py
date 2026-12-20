@@ -29,6 +29,9 @@ class InputData:
                 were left out of the data because of missing values, by user
                 name, each with the categories it has no value for (see
                 read_data.leave_out_missing_values).
+            missing_values (set of tuple of str, str): (DMU code, category)
+                pairs whose value is missing and was replaced by a dummy
+                value (see read_data.code_missing_values).
     '''
     def __init__(self):
         self.DMU_codes = set()
@@ -42,6 +45,7 @@ class InputData:
         self.input_categories = set()
         self._count = 0
         self.left_out_dmus = []
+        self.missing_values = set()
 
     def add_coefficient(self, dmu_user_name, category_name, value):
         ''' Adds coefficient value corresponding to DMU and
@@ -82,6 +86,28 @@ class InputData:
         self.DMU_codes.add(dmu_code)
         self.DMU_code_to_user_name.setdefault(dmu_code, dmu_user_name)
         self.categories.add(category_name)
+
+    def mark_missing(self, dmu_user_name, category_name):
+        ''' Records that the value of a given DMU and category is missing
+            and was replaced by a dummy value (see
+            read_data.code_missing_values).
+
+            Args:
+                dmu_user_name (str): DMU name as given by the user.
+                category_name (str): category name.
+        '''
+        self.missing_values.add((self._DMU_user_name_to_code[dmu_user_name],
+                                 category_name))
+
+    def is_missing(self, dmu_code, category_name):
+        ''' Returns True if the value of a given DMU and category is
+            missing (a dummy value stands for it, see mark_missing).
+
+            Args:
+                dmu_code (str): DMU code.
+                category_name (str): category name.
+        '''
+        return (dmu_code, category_name) in self.missing_values
 
     def _generate_next_DMU_code(self):
         ''' Generates a code for new DMU in the following format: {dmu_number}.

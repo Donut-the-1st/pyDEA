@@ -10,6 +10,7 @@ import pulp
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import (RETURNS_TO_SCALE, RTS_CRS, RTS_NDRS,
                                        RTS_NIRS)
+from pyDEA.core.models.missing_inputs import MissingInputs
 from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.utils.dea_utils import (ZERO_TOLERANCE, get_lp_status,
                                        is_negligible_value)
@@ -123,7 +124,8 @@ class SBMModel(ModelBase):
     def _average_categories(self, dmu_code, categories):
         ''' Returns the categories that enter the average of slack ratios
             of a given DMU: those with a slack variable that are not
-            non-discretionary and whose value for this DMU is not zero.
+            non-discretionary and whose value for this DMU is not zero or
+            missing (see InputData.is_missing).
             A value so close to 0 that it acts as 0 in the LP (see
             is_negligible_value) is treated as zero: its slack ratio
             S / x_io would get a coefficient too large for the solver.
@@ -143,6 +145,11 @@ class SBMModel(ModelBase):
             if (not self._has_slack(category) or
                     category in self.non_discretionary_categories):
                 continue
+            if self.input_data.is_missing(dmu_code, category):
+                # a dummy value stands for a missing value (Kuosmanen
+                # 2009): its slack ratio must not count, as the weight of
+                # the dummy value does not count in radial models
+                continue
             if is_negligible_value(self.input_data, dmu_code, category):
                 zero.append(category)
             else:
@@ -156,6 +163,7 @@ class SBMModel(ModelBase):
         self._variables.clear()
         self._slacks.clear()
         self._constraints.clear()
+        self._missing_inputs = MissingInputs(self.input_data)
         self.lp_model = pulp.LpProblem('SBM_model_{0}_oriented'.format(
             self.orientation), pulp.LpMinimize)
         t_var = self.lp_model.add_variable('t', 0, None, pulp.LpContinuous)
@@ -282,6 +290,9 @@ class SBMModel(ModelBase):
                 value = 1 / (len(averaged_outputs) *
                              coefficients[dmu_code, category])
             set_constraint_coefficient(normalisation, slack, value)
+        # missing inputs coded by dummy values (see MissingInputs)
+        self._missing_inputs.update_envelopment(
+            self.lp_model, dmu_code, self._variables, self._constraints)
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' Fills given solution with data calculated for one DMU.

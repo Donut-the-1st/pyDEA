@@ -989,6 +989,41 @@ def check_input_and_output_categories(input_data):
 # entries of 1e-9 or less in absolute value
 NEGLIGIBLE_VALUE_RATIO = 1e-9
 
+# values of parameter MISSING_VALUES: what a run does with a DMU that has
+# no value for a category the model uses (see parse_missing_values)
+MISSING_LEAVE_OUT = 'leave out'
+MISSING_DUMMY_VALUES = 'dummy values'
+MISSING_VALUES_OPTIONS = (MISSING_LEAVE_OUT, MISSING_DUMMY_VALUES)
+
+
+def parse_missing_values(value):
+    ''' Parses parameter MISSING_VALUES.
+
+        * 'leave out' (or empty, as in parameter files written before the
+          parameter existed): the DMU is left out of the run (see
+          read_data.leave_out_missing_values).
+        * 'dummy values': the DMU stays; its missing output is coded as 0
+          and its missing input as a very large number, so that the missing
+          value does not count (Kuosmanen 2009, see
+          read_data.code_missing_values and models.missing_inputs).
+
+        Args:
+            value (str): parameter value.
+
+        Returns:
+            str: MISSING_LEAVE_OUT or MISSING_DUMMY_VALUES.
+
+        Raises:
+            ValueError: for any other value.
+    '''
+    value = value.strip().lower()
+    if not value:
+        return MISSING_LEAVE_OUT
+    if value in MISSING_VALUES_OPTIONS:
+        return value
+    raise ValueError('Parameter MISSING_VALUES must be {0}, not <{1}>'.format(
+        ' or '.join(MISSING_VALUES_OPTIONS), value))
+
 
 def is_negligible_value(input_data, dmu_code, category):
     ''' Checks if the value of a category for a given DMU is 0, or so
@@ -1008,8 +1043,10 @@ def is_negligible_value(input_data, dmu_code, category):
     value = abs(coefficients[dmu_code, category])
     if value == 0:
         return True
+    # dummy values of missing data (see InputData.is_missing) are not data
     largest = max(abs(coefficients[dmu, category])
-                  for dmu in input_data.DMU_codes)
+                  for dmu in input_data.DMU_codes
+                  if not input_data.is_missing(dmu, category))
     return value <= NEGLIGIBLE_VALUE_RATIO * largest
 
 
@@ -1032,14 +1069,35 @@ def add_virtual_restriction_warnings(input_data, bounds, dmu_code,
     if model_solution.lp_status.get(dmu_code) == LP_STATUS_OPTIMAL:
         return
     for category, (lower_bound, _) in bounds.items():
-        if lower_bound and is_negligible_value(input_data, dmu_code,
-                                               category):
+        # the restriction of a missing value is relaxed (see
+        # is_restriction_relaxed)
+        if (lower_bound and not input_data.is_missing(dmu_code, category) and
+                is_negligible_value(input_data, dmu_code, category)):
             message = ('Virtual weight restriction {0} >= {1} cannot be '
                        'met: the value of {0} is 0 or close to 0 for this '
                        'DMU'.format(category, lower_bound))
             model_solution.add_numerical_warning(dmu_code, message)
             logging.getLogger().warning(
                 'DMU %s: %s', input_data.get_dmu_user_name(dmu_code), message)
+
+
+def is_restriction_relaxed(input_data, dmu_code, categories):
+    ''' Checks if a weight restriction on given categories is relaxed for
+        a given DMU: it is when the DMU has no value for one of them (a
+        dummy value stands for it, see InputData.is_missing). Kuosmanen
+        (2009) relaxes the restriction for such a DMU, so that the dummy
+        value does not count, as without restrictions.
+
+        Args:
+            input_data (InputData): input data.
+            dmu_code (str): DMU code.
+            categories (list of str): categories of the restriction.
+
+        Returns:
+            bool: True if the restriction is relaxed for this DMU.
+    '''
+    return any(input_data.is_missing(dmu_code, category)
+               for category in categories)
 
 
 def check_categories(categories_to_ckeck, categories, message=''):

@@ -126,6 +126,17 @@ def set_constraint_coefficient(constraint, variable, value):
     constraint[variable] = value
 
 
+def set_constraint_rhs(constraint, value):
+    ''' Sets the right-hand side of a constraint that is already part of
+        an LP.
+
+        Args:
+            constraint (pulp.LpConstraint): constraint.
+            value (double): new right-hand side.
+    '''
+    constraint.changeRHS(value)
+
+
 def add_to_constraint(constraint, expression):
     ''' Adds a given expression (e.g. coefficient * variable) to the left-hand
         side of a constraint that is already part of an LP.

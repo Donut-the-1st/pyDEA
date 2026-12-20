@@ -7,12 +7,14 @@ import pulp
 from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       remove_from_constraint,
                                       set_constraint_coefficient,
+                                      set_constraint_rhs,
                                       set_expression_coefficient)
 
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
+from pyDEA.core.utils.dea_utils import is_restriction_relaxed
 from pyDEA.core.utils.dea_utils import (check_categories,
                                         check_some_categories_discretionary)
 
@@ -296,6 +298,7 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
                         dmu_code, category])
         # LpProblem.objective returns a copy
         self.lp_model.objective = objective
+        self._update_missing_inputs(dmu_code)
 
     def _get_variables(self):
         ''' Returns proper variables.
@@ -456,6 +459,8 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
     def __init__(self, model_to_decorate, bounds):
         self._model_to_decorate = model_to_decorate
         self.bounds = bounds
+        # (category, constraint name, variable, bound) of each restriction
+        self._restrictions = []
 
     def __getattr__(self, name):
         return getattr(self._model_to_decorate, name)
@@ -465,6 +470,7 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         '''
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
+        self._restrictions = []
         for elem in self.input_data.DMU_codes:
             dmu_code = elem
             break
@@ -484,7 +490,8 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
                                    category))
                 self.lp_model += (multiplier * variable >= lower_bound,
                                   constraint_name)
-                self._store_vars_lb(category, constraint_name, variable)
+                self._restrictions.append((category, constraint_name,
+                                           variable, lower_bound))
 
             if upper_bound:
                 constraint_name = ('{0}_upper_bound_constraint_on_'
@@ -493,36 +500,40 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
                                    category))
                 self.lp_model += (multiplier * variable <= upper_bound,
                                   constraint_name)
-                self._store_vars_ub(category, constraint_name, variable)
+                self._restrictions.append((category, constraint_name,
+                                           variable, upper_bound))
 
     def _update_lp(self, dmu_code):
         ''' Updates existing linear program with coefficients corresponding
-            to a given DMU.
+            to a given DMU: the multiplier of each restriction (see
+            _get_multiplier). A restriction on a category that the DMU has
+            no value for is relaxed (see is_restriction_relaxed): it becomes
+            0 * w >= 0 or 0 * w <= 0.
 
             Args:
                 dmu_code (str): DMU code.
         '''
         self._model_to_decorate._update_lp(dmu_code)
+        if not self._has_dmu_specific_restrictions():
+            return
+        for category, constraint_name, variable, bound in self._restrictions:
+            constraint = get_constraint(self.lp_model, constraint_name)
+            if is_restriction_relaxed(self.input_data, dmu_code, [category]):
+                set_constraint_coefficient(constraint, variable, 0)
+                set_constraint_rhs(constraint, 0)
+            else:
+                set_constraint_coefficient(
+                    constraint, variable,
+                    self._get_multiplier(dmu_code, category))
+                set_constraint_rhs(constraint, bound)
 
-    def _store_vars_lb(self, category, constraint_name, variable):
-        ''' Stores a given variable in an internal data structure if needed.
-
-            Args:
-                category (str): category name.
-                constraint_name (str): constraint name.
-                variable (pulp.LpVariable): variable.
+    def _has_dmu_specific_restrictions(self):
+        ''' Returns True if a restriction can change from one DMU to the
+            next: always with virtual weight restrictions, whose multiplier
+            is the DMU's value, and with missing values (see
+            is_restriction_relaxed).
         '''
-        pass
-
-    def _store_vars_ub(self, category, constraint_name, variable):
-        ''' Stores a given variable in an internal data structure if needed.
-
-            Args:
-                category (str): category name.
-                constraint_name (str): constraint name.
-                variable (pulp.LpVariable): variable.
-        '''
-        pass
+        return bool(self.input_data.missing_values)
 
     def _create_solution(self):
         ''' Creates solution object.
@@ -595,30 +606,12 @@ class MultiplierModelWithVirtualWeightRestrictions(
         MultiplierModelWithWeigthRestrictionsBase):
     ''' Implements multiplier model with virtual weight restrictions.
 
-        Attributes:
-            lb_weight_rest_variables (dict): dictionary that maps category name to a
-                tuple of pulp variable and constraint name.
-            ub_weight_rest_variables (dict): dictionary that maps category name to a
-                tuple of pulp variable and constraint name.
-
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
             bounds (dict): dictionary with parsed values of constraints
                 (dict of str to tuple of double, double or dict of tuple
                 of str, str to tuple of double, double).
     '''
-    def __init__(self, model_to_decorate, bounds):
-        super().__init__(model_to_decorate, bounds)
-        self.lb_weight_rest_variables = dict()
-        self.ub_weight_rest_variables = dict()
-
-    def _create_lp(self):
-        ''' See base class.
-        '''
-        self.lb_weight_rest_variables.clear()
-        self.ub_weight_rest_variables.clear()
-        super()._create_lp()
-
     def _get_multiplier(self, dmu_code, category):
         ''' See base class.
         '''
@@ -630,37 +623,10 @@ class MultiplierModelWithVirtualWeightRestrictions(
         '''
         return 'Virtual'
 
-    def _update_lp(self, dmu_code):
+    def _has_dmu_specific_restrictions(self):
         ''' See base class.
         '''
-        self._model_to_decorate._update_lp(dmu_code)
-        for category, (lower_bound, upper_bound) in self.bounds.items():
-
-            multiplier = self._get_multiplier(dmu_code, category)
-
-            if lower_bound:
-                variable, constraint_name = self.lb_weight_rest_variables[
-                    category]
-                set_constraint_coefficient(
-                    get_constraint(self.lp_model, constraint_name), variable,
-                    multiplier)
-
-            if upper_bound:
-                variable, constraint_name = self.ub_weight_rest_variables[
-                    category]
-                set_constraint_coefficient(
-                    get_constraint(self.lp_model, constraint_name), variable,
-                    multiplier)
-
-    def _store_vars_lb(self, category, constraint_name, variable):
-        ''' See base class.
-        '''
-        self.lb_weight_rest_variables[category] = (variable, constraint_name)
-
-    def _store_vars_ub(self, category, constraint_name, variable):
-        ''' See base class.
-        '''
-        self.ub_weight_rest_variables[category] = (variable, constraint_name)
+        return True
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' See base class. Also explains virtual weight restrictions that
@@ -689,6 +655,9 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
     def __init__(self, model_to_decorate, bounds):
         self._model_to_decorate = model_to_decorate
         self.bounds = bounds
+        # (constraint name, category in numerator, its variable, category
+        # in denominator, its variable, bound) of each restriction
+        self._restrictions = []
 
     def __getattr__(self, name):
         return getattr(self._model_to_decorate, name)
@@ -698,6 +667,7 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         '''
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
+        self._restrictions = []
         for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
 
             variable_in_nom = self._model_to_decorate._input_variables.get(
@@ -713,28 +683,46 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                     category_in_denom]
 
             if lower_bound:
+                name = ('Price_ratio_lower_bound_constraint'
+                        '_on_categories_{0}_and_{1}'.format(
+                            category_in_nom, category_in_denom))
                 self.lp_model += (variable_in_nom >= variable_in_denom *
-                                  lower_bound,
-                                  'Price_ratio_lower_bound_constraint'
-                                  '_on_categories_{0}_and_{1}'.format(
-                                  category_in_nom,
-                                  category_in_denom))
+                                  lower_bound, name)
+                self._restrictions.append(
+                    (name, category_in_nom, variable_in_nom,
+                     category_in_denom, variable_in_denom, lower_bound))
             if upper_bound:
+                name = ('Price_ratio_upper_bound_constraint_on'
+                        '_category_{0}_and_{1}'.format(
+                            category_in_nom, category_in_denom))
                 self.lp_model += (variable_in_nom <= variable_in_denom *
-                                  upper_bound,
-                                  'Price_ratio_upper_bound_constraint_on'
-                                  '_category_{0}_and_{1}'.format(
-                                  category_in_nom,
-                                  category_in_denom))
+                                  upper_bound, name)
+                self._restrictions.append(
+                    (name, category_in_nom, variable_in_nom,
+                     category_in_denom, variable_in_denom, upper_bound))
 
     def _update_lp(self, dmu_code):
         ''' Updates existing linear program with coefficients corresponding
-            to a given DMU.
+            to a given DMU. A restriction on a category that the DMU has no
+            value for is relaxed (see is_restriction_relaxed): its
+            coefficients become 0.
 
             Args:
                 dmu_code (str): DMU code.
         '''
         self._model_to_decorate._update_lp(dmu_code)
+        if not self.input_data.missing_values:
+            return  # no restriction is ever relaxed
+        for (name, category_in_nom, variable_in_nom, category_in_denom,
+             variable_in_denom, bound) in self._restrictions:
+            relaxed = is_restriction_relaxed(
+                self.input_data, dmu_code,
+                [category_in_nom, category_in_denom])
+            constraint = get_constraint(self.lp_model, name)
+            set_constraint_coefficient(constraint, variable_in_nom,
+                                       0 if relaxed else 1)
+            set_constraint_coefficient(constraint, variable_in_denom,
+                                       0 if relaxed else -bound)
 
     def _create_solution(self):
         ''' Creates solution object.

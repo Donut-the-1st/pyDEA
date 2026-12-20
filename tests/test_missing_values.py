@@ -1,0 +1,376 @@
+''' Tests of parameter MISSING_VALUES = dummy values: missing values are
+    coded as in Kuosmanen ("Data envelopment analysis with missing data",
+    JORS 60, 2009) and the models build in the limit of a very large dummy
+    input (see pyDEA.core.models.missing_inputs).
+'''
+import random
+
+import pulp
+import pytest
+
+from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.data_processing.read_data import (
+    code_missing_values, construct_input_data_instance, describe_missing_values)
+from pyDEA.core.utils import model_builder
+from pyDEA.core.utils.dea_utils import (
+    MISSING_DUMMY_VALUES, MISSING_LEAVE_OUT, parse_missing_values)
+from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL
+from pyDEA.core.utils.run_routine import RunMethodTerminal
+
+
+def _run_models(data, inputs, outputs, **options):
+    ''' Runs the models chosen by options on data with missing values
+        (None) coded by dummy values. Returns the solutions and InputData.
+    '''
+    categories = list(inputs) + list(outputs)
+    coefficients = {dmu: [values.get(category) for category in categories]
+                    for dmu, values in data.items()}
+    categories, coefficients, missing, left_out = code_missing_values(
+        categories, coefficients, inputs, outputs)
+    assert left_out == []
+    input_data = construct_input_data_instance(categories, coefficients)
+    for dmu, category in missing:
+        input_data.mark_missing(dmu, category)
+    params = Parameters()
+    params.update_parameter('INPUT_CATEGORIES', ';'.join(inputs))
+    params.update_parameter('OUTPUT_CATEGORIES', ';'.join(outputs))
+    params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0')
+    for name, value in options.items():
+        params.update_parameter(name, value)
+    models, _ = model_builder.build_models(params, input_data)
+    return [model.run() for model in models], input_data
+
+
+def _scores(data, inputs, outputs, **options):
+    ''' Returns {DMU name: score or None if the LP is not optimal} of the
+        first model chosen by options.
+    '''
+    (solution, *_), input_data = _run_models(data, inputs, outputs, **options)
+    scores = {}
+    for dmu in data:
+        code = input_data._DMU_user_name_to_code[dmu]
+        if solution.lp_status[code] == LP_STATUS_OPTIMAL:
+            scores[dmu] = solution.get_efficiency_score(code)
+        else:
+            scores[dmu] = None
+    return scores
+
+
+def _limit_score(data, inputs, outputs, dmu, rts, orientation, ratios=()):
+    ''' Independent multiplier LP of Kuosmanen's model in the limit of a
+        very large dummy input, written from the definition: a DMU with no
+        value for an input that dmu has gives no constraint; the weight of
+        an input that dmu has no value for counts 1 for every DMU with no
+        value for it and 0 for the others; a missing output is 0. Ratio
+        restrictions (a, b, lower bound) are left out if dmu has no value
+        for a or b. Returns None if the LP has no optimal solution.
+    '''
+    own_missing = {i for i in inputs if data[dmu].get(i) is None}
+
+    def x(other, category):
+        if category in own_missing:
+            return 1.0 if data[other].get(category) is None else 0.0
+        return data[other][category]
+
+    lp = pulp.LpProblem('limit', pulp.LpMaximize if orientation == 'input'
+                        else pulp.LpMinimize)
+    u = {r: lp.add_variable('u_' + r, 0) for r in outputs}
+    v = {i: lp.add_variable('v_' + i, 0) for i in inputs}
+    w = lp.add_variable('w', None, None) if rts == 'VRS' else 0
+    weights = dict(u, **v)
+
+    def virtual_input(other):
+        return pulp.lpSum(x(other, i) * v[i] for i in inputs)
+
+    def virtual_output(other):
+        return pulp.lpSum((data[other].get(r) or 0) * u[r] for r in outputs)
+
+    if orientation == 'input':
+        lp += virtual_output(dmu) + w
+        lp += virtual_input(dmu) == 1
+    else:
+        lp += virtual_input(dmu) + w
+        lp += virtual_output(dmu) == 1
+    for other in data:
+        if any(data[other].get(i) is None for i in inputs
+               if i not in own_missing):
+            continue
+        if orientation == 'input':
+            lp += virtual_output(other) - virtual_input(other) + w <= 0
+        else:
+            lp += virtual_input(other) - virtual_output(other) + w >= 0
+    for a, b, lower_bound in ratios:
+        if data[dmu].get(a) is not None and data[dmu].get(b) is not None:
+            lp += weights[a] >= lower_bound * weights[b]
+    result = lp.solve(pulp.HiGHS(msg=False))
+    if int(result.status) != 1:
+        return None
+    value = pulp.value(lp.objective)
+    return value if orientation == 'input' else 1 / value
+
+
+def _random_data(seed, count, spread, gap_share):
+    ''' Data with two inputs and two outputs, values over a given number
+        of orders of magnitude, and a given share of gaps. Every DMU keeps
+        at least one input and one output.
+    '''
+    generator = random.Random(seed)
+    data = {}
+    for number in range(count):
+        values = {
+            'I1': 10 ** generator.uniform(1, 1 + spread),
+            'I2': generator.uniform(10, 1000)}
+        values['O1'] = (values['I1'] ** 0.5 * values['I2'] ** 0.3 *
+                        generator.uniform(0.4, 1))
+        values['O2'] = (values['I1'] ** 0.3 * values['I2'] ** 0.4 *
+                        generator.uniform(0.4, 1))
+        for pair in (('I1', 'I2'), ('O1', 'O2')):
+            gap = [category for category in pair
+                   if generator.random() < gap_share]
+            for category in gap[:1]:
+                values[category] = None
+        data['D{0:02d}'.format(number)] = values
+    return data
+
+
+def test_parse_missing_values():
+    assert parse_missing_values('') == MISSING_LEAVE_OUT
+    assert parse_missing_values(' leave out ') == MISSING_LEAVE_OUT
+    assert parse_missing_values('dummy values') == MISSING_DUMMY_VALUES
+    with pytest.raises(ValueError) as excinfo:
+        parse_missing_values('zero')
+    assert 'MISSING_VALUES' in str(excinfo.value)
+
+
+def test_code_missing_values():
+    categories, coefficients, missing, left_out = code_missing_values(
+        ['I1', 'I2', 'O1', 'X', 'O2'],
+        {'A': [2, 1, 3, 1, 1], 'B': [None, 2, 4, None, 2],
+         'C': [8, 1, None, 2, 5], 'D': [None, 3, None, 1, 3],
+         'E': [9, 1, None, 1, None]},
+        ['I1', 'I2'], ['O1', 'O2'])
+    # X is not used and has a gap; E has no output at all; the dummy
+    # value of I1 is a placeholder: the largest value of the DMUs kept
+    assert categories == ['I1', 'I2', 'O1', 'O2']
+    assert dict(coefficients) == {'A': [2, 1, 3, 1], 'B': [8, 2, 4, 2],
+                                  'C': [8, 1, 0, 5], 'D': [8, 3, 0, 3]}
+    assert missing == [('B', 'I1'), ('C', 'O1'), ('D', 'I1'), ('D', 'O1')]
+    assert left_out == [('E', ['O1', 'O2'])]
+    assert describe_missing_values(missing) == (
+        'B (no value for I1); C (no value for O1); D (no value for I1, O1)')
+
+
+def test_code_missing_values_errors():
+    with pytest.raises(ValueError) as excinfo:
+        code_missing_values(['I1', 'C', 'O1'],
+                            {'A': [1, 1, 2], 'B': [2, None, 3]},
+                            ['I1'], ['O1'], ['C'])
+    assert str(excinfo.value) == (
+        'DMU <B> has no value for category <C>. Dummy values for missing '
+        'data cannot be used for this category')
+    with pytest.raises(ValueError) as excinfo:
+        code_missing_values(['I1', 'I2', 'O1'],
+                            {'A': [1, None, 2], 'B': [2, None, 3]},
+                            ['I1', 'I2'], ['O1'])
+    assert str(excinfo.value) == 'Category <I2> has no values'
+
+
+def test_every_dmu_without_outputs_is_left_out():
+    _, coefficients, missing, left_out = code_missing_values(
+        ['I1', 'O1'], {'A': [1, None], 'B': [2, None]}, ['I1'], ['O1'])
+    assert not coefficients
+    assert missing == []
+    assert left_out == [('A', ['O1']), ('B', ['O1'])]
+
+
+DATA_WITH_ONE_INCOMPLETE_DMU = {
+    'A': {'I1': 2, 'I2': 5, 'O1': 3, 'O2': 1},
+    'B': {'I1': 4, 'I2': 2, 'O1': 4, 'O2': 2},
+    'C': {'I1': 3, 'I2': 2, 'O1': 5, 'O2': 2},
+    'D': {'I1': 4, 'I2': 3, 'O1': 2, 'O2': 3},
+    'E': {'I1': 5, 'I2': 6, 'O1': 6, 'O2': 4},
+    'F': {'I1': 1, 'I2': 7, 'O1': 2, 'O2': 2},
+}
+
+
+@pytest.mark.parametrize('missing', [('I1',), ('O2',), ('I1', 'O1'),
+                                     ('I2', 'O2')])
+@pytest.mark.parametrize('options', [
+    dict(DEA_FORM='env', RETURN_TO_SCALE='CRS', ORIENTATION='input'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='VRS', ORIENTATION='output'),
+    dict(DEA_FORM='multi', RETURN_TO_SCALE='CRS', ORIENTATION='output'),
+    dict(DEA_FORM='multi', RETURN_TO_SCALE='VRS', ORIENTATION='input'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='NIRS', ORIENTATION='input'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='CRS', ORIENTATION='input',
+         MAXIMIZE_SLACKS='yes'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='VRS', ORIENTATION='input',
+         USE_SUPER_EFFICIENCY='yes'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='CRS', ORIENTATION='non',
+         MODEL_TYPE='SBM'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='VRS', ORIENTATION='input',
+         MODEL_TYPE='SBM'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='CRS', ORIENTATION='input',
+         PRICE_RATIO_RESTRICTIONS='I1/I2 >= 0.5; O2/O1 <= 2'),
+    dict(DEA_FORM='multi', RETURN_TO_SCALE='CRS', ORIENTATION='input',
+         ABS_WEIGHT_RESTRICTIONS='I1 >= 0.01; O1 <= 1'),
+    dict(DEA_FORM='env', RETURN_TO_SCALE='VRS', ORIENTATION='output',
+         VIRTUAL_WEIGHT_RESTRICTIONS='I1 >= 0.1; O2 >= 0.1'),
+])
+def test_score_is_the_score_without_the_missing_values(missing, options):
+    ''' Theorem 1 of Kuosmanen (2009): when only DMU E has missing values,
+        its score is its score with those categories left out of the
+        data (the restrictions on them do not apply either).
+    '''
+    data = {dmu: dict(values) for dmu, values in
+            DATA_WITH_ONE_INCOMPLETE_DMU.items()}
+    for category in missing:
+        data['E'][category] = None
+    inputs = ['I1', 'I2']
+    outputs = ['O1', 'O2']
+    with_gaps = _scores(data, inputs, outputs, **options)
+
+    kept_inputs = [i for i in inputs if i not in missing]
+    kept_outputs = [r for r in outputs if r not in missing]
+    reduced_options = dict(options)
+    for name in ('PRICE_RATIO_RESTRICTIONS', 'ABS_WEIGHT_RESTRICTIONS',
+                 'VIRTUAL_WEIGHT_RESTRICTIONS'):
+        if name in options:
+            kept = [restriction.strip()
+                    for restriction in options[name].split(';')
+                    if not any(category in restriction
+                               for category in missing)]
+            reduced_options[name] = ';'.join(kept)
+    reduced = {dmu: {category: value for category, value in values.items()
+                     if category not in missing}
+               for dmu, values in data.items()}
+    without = _scores(reduced, kept_inputs, kept_outputs, **reduced_options)
+    assert with_gaps['E'] == pytest.approx(without['E'], abs=1e-9)
+
+
+@pytest.mark.parametrize('rts', ['CRS', 'VRS'])
+@pytest.mark.parametrize('orientation', ['input', 'output'])
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('seed, spread', [(3, 2), (7, 5)])
+def test_scores_match_the_limit_model(rts, orientation, dea_form, seed,
+                                      spread):
+    ''' Scores agree with an independent LP of the limit model, also on
+        data whose first input spans five orders of magnitude, where no
+        finite dummy value is both large enough and safe for the solver.
+    '''
+    data = _random_data(seed, 30, spread, 0.15)
+    ratios = (('I1', 'I2', 0.5),)
+    scores = _scores(data, ['I1', 'I2'], ['O1', 'O2'], DEA_FORM=dea_form,
+                     RETURN_TO_SCALE=rts, ORIENTATION=orientation,
+                     PRICE_RATIO_RESTRICTIONS='I1/I2 >= 0.5')
+    assert sum(values[category] is None for values in data.values()
+               for category in values) >= 5
+    for dmu in data:
+        expected = _limit_score(data, ['I1', 'I2'], ['O1', 'O2'], dmu, rts,
+                                orientation, ratios)
+        if expected is None:
+            assert scores[dmu] is None, dmu
+        else:
+            assert scores[dmu] == pytest.approx(expected, abs=1e-7), dmu
+
+
+def test_dmu_without_an_input_is_no_peer_of_dmus_with_it():
+    ''' G has no value for I2 and outputs that would make it the only
+        peer; it cannot be a peer of the DMUs that have I2, but it can be
+        a peer of H, which has no value for I2 either.
+    '''
+    data = {dmu: dict(values) for dmu, values in
+            DATA_WITH_ONE_INCOMPLETE_DMU.items()}
+    data['G'] = {'I1': 1, 'I2': None, 'O1': 50, 'O2': 50}
+    data['H'] = {'I1': 2, 'I2': None, 'O1': 3, 'O2': 3}
+    for dea_form in ('env', 'multi'):
+        (solution,), input_data = _run_models(
+            data, ['I1', 'I2'], ['O1', 'O2'], DEA_FORM=dea_form,
+            RETURN_TO_SCALE='CRS', ORIENTATION='input')
+        code = input_data._DMU_user_name_to_code
+        for dmu in DATA_WITH_ONE_INCOMPLETE_DMU:
+            assert code['G'] not in solution.get_lambda_variables(code[dmu])
+        assert code['G'] in solution.get_lambda_variables(code['H'])
+        assert solution.get_efficiency_score(code['H']) == pytest.approx(
+            _limit_score(data, ['I1', 'I2'], ['O1', 'O2'], 'H', 'CRS',
+                         'input'))
+
+
+def test_dummy_values_run_writes_missing_values(tmp_path, capsys):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,I2,O1,O2\nA,2,1,3,1\nB,,1,4,2\nC,3,1,5,\n'
+                         'D,4,2,2,3\nE,1,1,,\nF,,,3,3\n')
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1;I2',
+            OUTPUT_CATEGORIES='O1;O2', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', MISSING_VALUES='dummy values').items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('Warning: 2 DMU(s) left out because of no value for any input '
+            'or for any output: E (no value for O1, O2); F (no value for I1, '
+            'I2)' in output)
+    assert ('Warning: 2 missing value(s) replaced by dummy values, which '
+            'the models leave out (Kuosmanen 2009): B (no value for I1); C '
+            '(no value for O2)' in output)
+    assert 'Successfully solved given DEA models.' in output
+    (result_dir,) = list(out_dir.iterdir())
+    scores = (result_dir / 'EfficiencyScores.csv').read_text()
+    assert '\nB,' in scores
+    assert '\nE,' not in scores and '\nF,' not in scores
+    parameters = (result_dir / 'Parameters.csv').read_text()
+    assert ('Missing values replaced by dummy values,No value for\n'
+            'B,I1\nC,O2\n' in parameters)
+    assert ('DMUs left out because of no value for any input or for any '
+            'output' not in parameters)
+    targets = (result_dir / 'Targets.csv').read_text()
+    assert 'B,I1,missing,missing,missing,missing' in targets
+    assert ',I2,1.000000,' in targets
+    assert ',O2,missing,missing,missing,missing' in targets
+    weights = (result_dir / 'InputOutputWeights.csv').read_text()
+    weight_rows = {row.split(',')[0]: row.split(',')
+                   for row in weights.splitlines()}
+    # columns: DMU, Efficiency, I1, I2, O1, O2
+    assert weight_rows['B'][2] == 'missing'
+    assert 'missing' not in weight_rows['B'][3:]
+    assert weight_rows['C'][5] == 'missing'
+    assert 'missing' not in weight_rows['A']
+
+
+def test_categorical_gap_is_refused_with_dummy_values(tmp_path, capsys):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,O1,K\nA,2,3,1\nB,1,4,\nC,3,5,2\n')
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1',
+            OUTPUT_CATEGORIES='O1', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', CATEGORICAL_CATEGORY='K',
+            MISSING_VALUES='dummy values').items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('DMU <B> has no value for category <K>. Dummy values for '
+            'missing data cannot be used for this category' in output)
+    assert list(out_dir.iterdir()) == []
+
+
+def test_invalid_missing_values_parameter(tmp_path, capsys):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,O1\nA,2,3\nB,1,4\n')
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1',
+            OUTPUT_CATEGORIES='O1', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', MISSING_VALUES='zero').items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('Parameter MISSING_VALUES must be leave out or dummy values, '
+            'not <zero>' in output)
+    assert list(out_dir.iterdir()) == []

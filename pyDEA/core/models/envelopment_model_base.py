@@ -2,6 +2,7 @@
 '''
 import pulp
 
+from pyDEA.core.models.missing_inputs import MissingInputs
 from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE, get_lp_status
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, get_constraint,
@@ -43,6 +44,7 @@ class EnvelopmentModelBase(ModelBase):
         self._variables = dict()
         self._constraints = dict()
         self._should_add_efficiency = True
+        self._missing_inputs = MissingInputs(input_data)
 
     def _create_lp(self):
         ''' Creates initial linear program.
@@ -50,6 +52,7 @@ class EnvelopmentModelBase(ModelBase):
         assert len(self.input_data.DMU_codes) != 0
         self._variables.clear()
         self._constraints.clear()
+        self._missing_inputs = MissingInputs(self.input_data)
         # create LP for the first DMU - it is the easiest way to
         # adapt current code
         for elem in self.input_data.DMU_codes:
@@ -104,6 +107,9 @@ class EnvelopmentModelBase(ModelBase):
             self._concrete_model.update_input_category_coefficient(
                 current_input, constraint, self._variables['obj_var'],
                 input_category)
+        # missing inputs coded by dummy values (see MissingInputs)
+        self._missing_inputs.update_envelopment(
+            self.lp_model, dmu_code, self._variables, self._constraints)
 
     def _add_constraints_for_outputs(self, variables, dmu_code,
                                      obj_variable):

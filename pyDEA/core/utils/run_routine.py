@@ -8,8 +8,10 @@ from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
-    category_text, describe_left_out_dmus, find_data_error,
-    leave_out_missing_values)
+    category_text, code_missing_values, describe_left_out_dmus,
+    describe_missing_values, find_data_error, leave_out_missing_values)
+from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
+                                       parse_missing_values)
 from pyDEA.core.data_processing.read_data import construct_input_data_instance, read_data
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
@@ -53,23 +55,11 @@ class RunMethodBase(object):
             logger.exception('Cannot read the data')
             self.show_error(describe_run_error(excinfo))
             return
-        used_categories = (params.get_set_of_parameters('INPUT_CATEGORIES') |
-                           params.get_set_of_parameters('OUTPUT_CATEGORIES') |
-                           params.get_set_of_parameters(
-                               'CATEGORICAL_CATEGORY'))
-        categories, coefficients, left_out_dmus = leave_out_missing_values(
-            categories, coefficients, used_categories)
-        if left_out_dmus:
-            if not coefficients:
-                self.show_error('Every DMU has a missing value for a '
-                                'category the model uses: {0}'.format(
-                                    describe_left_out_dmus(left_out_dmus)))
-                return
-            message = ('{0} DMU(s) left out because of missing values: '
-                       '{1}'.format(len(left_out_dmus),
-                                    describe_left_out_dmus(left_out_dmus)))
-            logger.warning(message)
-            self.show_warning(message)
+        result = self._handle_missing_values(params, categories,
+                                             coefficients)
+        if result is None:
+            return
+        categories, coefficients, left_out_dmus, missing_values = result
         data_error = find_data_error(categories, coefficients)
 
         if has_same_dmus:
@@ -84,6 +74,8 @@ class RunMethodBase(object):
                     model_input = construct_input_data_instance(categories,
                                                                 coefficients)
                     model_input.left_out_dmus = left_out_dmus
+                    for dmu, category in missing_values:
+                        model_input.mark_missing(dmu, category)
 
                     models, all_params = model_builder.build_models(params,
                                                                     model_input)
@@ -188,6 +180,74 @@ class RunMethodBase(object):
             else:
                 self.show_error('Some of the input data is not correct: '
                                 '{0}'.format(data_error))
+
+    def _handle_missing_values(self, params, categories, coefficients):
+        ''' Applies parameter MISSING_VALUES to the data: DMUs with a
+            missing value in a used category are left out (see
+            leave_out_missing_values), or the missing values are coded by
+            dummy values (see code_missing_values). Shows a warning that
+            names them, or an error.
+
+            Args:
+                params (Parameters): parameters.
+                categories (list of str): list of categories.
+                coefficients (dict of str to list of double or None):
+                    dictionary that maps DMU name to a list with
+                    coefficients, None for a missing value.
+
+            Returns:
+                tuple of list of str, dict of str to list of double, list
+                of tuple of str, list of str, list of tuple of str, str:
+                    categories, coefficients, DMUs left out with their
+                    missing categories, and (DMU, category) pairs coded by
+                    dummy values; None if an error was shown.
+        '''
+        logger = get_logger()
+        inputs = params.get_set_of_parameters('INPUT_CATEGORIES')
+        outputs = params.get_set_of_parameters('OUTPUT_CATEGORIES')
+        categorical = params.get_set_of_parameters('CATEGORICAL_CATEGORY')
+        try:
+            mode = parse_missing_values(
+                params.get_parameter_value('MISSING_VALUES'))
+            if mode == MISSING_DUMMY_VALUES:
+                categories, coefficients, missing_values, left_out_dmus = (
+                    code_missing_values(
+                        categories, coefficients, inputs, outputs,
+                        categorical | params.get_set_of_parameters(
+                            'WEAKLY_DISPOSAL_CATEGORIES')))
+            else:
+                categories, coefficients, left_out_dmus = (
+                    leave_out_missing_values(categories, coefficients,
+                                             inputs | outputs | categorical))
+                missing_values = []
+        except ValueError as excinfo:
+            logger.error(str(excinfo))
+            self.show_error(str(excinfo))
+            return None
+        if left_out_dmus:
+            if not coefficients:
+                self.show_error('Every DMU has a missing value for a '
+                                'category the model uses: {0}'.format(
+                                    describe_left_out_dmus(left_out_dmus)))
+                return None
+            if mode == MISSING_DUMMY_VALUES:
+                reason = 'no value for any input or for any output'
+            else:
+                reason = 'missing values'
+            message = ('{0} DMU(s) left out because of {1}: '
+                       '{2}'.format(len(left_out_dmus), reason,
+                                    describe_left_out_dmus(left_out_dmus)))
+            logger.warning(message)
+            self.show_warning(message)
+        if missing_values:
+            message = ('{0} missing value(s) replaced by dummy values, '
+                       'which the models leave out (Kuosmanen 2009): '
+                       '{1}'.format(
+                           len(missing_values), describe_missing_values(
+                               missing_values)))
+            logger.warning(message)
+            self.show_warning(message)
+        return categories, coefficients, left_out_dmus, missing_values
 
     def get_categories(self):
         ''' Returns current categories.

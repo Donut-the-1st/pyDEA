@@ -73,8 +73,25 @@ class SheetWithParameters(object):
             work_sheet.write(row_index, 0, param_name)
             work_sheet.write(row_index, 1, param_value)
             row_index += 1
-        left_out_dmus = getattr(solution, '_input_data', None)
-        left_out_dmus = getattr(left_out_dmus, 'left_out_dmus', None)
+        input_data = getattr(solution, '_input_data', None)
+        missing_values = getattr(input_data, 'missing_values', None)
+        if missing_values:
+            row_index += 1
+            work_sheet.write(row_index, 0, 'Missing values replaced by '
+                             'dummy values')
+            work_sheet.write(row_index, 1, 'No value for')
+            row_index += 1
+            by_dmu = {}
+            for dmu_code, category in missing_values:
+                by_dmu.setdefault(dmu_code, []).append(category)
+            for dmu_code in input_data.DMU_codes_in_added_order:
+                if dmu_code in by_dmu:
+                    work_sheet.write(row_index, 0,
+                                     input_data.get_dmu_user_name(dmu_code))
+                    work_sheet.write(row_index, 1,
+                                     ', '.join(sorted(by_dmu[dmu_code])))
+                    row_index += 1
+        left_out_dmus = getattr(input_data, 'left_out_dmus', None)
         if left_out_dmus:
             row_index += 1
             work_sheet.write(row_index, 0, 'DMUs left out because of '
@@ -317,17 +334,29 @@ class SheetWithCategoricalVar(object):
 
                 column_index = init_column_index
                 for input_category in solution._input_data.input_categories:
-                    work_sheet.write(
-                        row_index, column_index,
-                        get_multiplier(solution, dmu_code, input_category) *
-                        solution.get_input_dual(dmu_code, input_category))
+                    if solution._input_data.is_missing(dmu_code,
+                                                       input_category):
+                        # the weight of a dummy value has no meaning (see
+                        # models.missing_inputs)
+                        value = MISSING_VALUE_TEXT
+                    else:
+                        value = (get_multiplier(solution, dmu_code,
+                                                input_category) *
+                                 solution.get_input_dual(dmu_code,
+                                                         input_category))
+                    work_sheet.write(row_index, column_index, value)
                     column_index += 1
 
                 for output_category in solution._input_data.output_categories:
-                    work_sheet.write(
-                        row_index, column_index,
-                        get_multiplier(solution, dmu_code, output_category) *
-                        solution.get_output_dual(dmu_code, output_category))
+                    if solution._input_data.is_missing(dmu_code,
+                                                       output_category):
+                        value = MISSING_VALUE_TEXT
+                    else:
+                        value = (get_multiplier(solution, dmu_code,
+                                                output_category) *
+                                 solution.get_output_dual(dmu_code,
+                                                          output_category))
+                    work_sheet.write(row_index, column_index, value)
                     column_index += 1
 
                 try:
@@ -472,6 +501,22 @@ class SheetWithCategoricalVar(object):
                 for category in chain(solution._input_data.input_categories,
                                       solution._input_data.output_categories):
                     work_sheet.write(row_index, 1, category)
+                    if _has_missing_value(solution._input_data, category,
+                                          [dmu_code] + list(all_lambda_vars)):
+                        # a dummy value stands for the value of this DMU or
+                        # of a peer: the target is not known
+                        work_sheet.write(row_index, 2, MISSING_VALUE_TEXT if
+                                         solution._input_data.is_missing(
+                                             dmu_code, category) else
+                                         solution._input_data.coefficients[
+                                             dmu_code, category])
+                        for column in (3, 4, 5):
+                            work_sheet.write(row_index, column,
+                                             MISSING_VALUE_TEXT)
+                        once = self._write_categorical_and_score(
+                            work_sheet, solution, dmu_code, row_index, once)
+                        row_index += 1
+                        continue
                     original = solution._input_data.coefficients[
                         dmu_code, category]
                     work_sheet.write(row_index, 2, original)
@@ -496,16 +541,8 @@ class SheetWithCategoricalVar(object):
                     work_sheet.write(row_index, 4, radial_reduction)
                     work_sheet.write(row_index, 5, non_radial_reduction)
 
-                    if once:
-                        if self.categorical is not None:
-                            work_sheet.write(
-                                row_index, 6,
-                                int(solution._input_data.coefficients[
-                                    dmu_code, self.categorical]))
-                        work_sheet.write(
-                            row_index + 1, 0,
-                            solution.get_efficiency_score(dmu_code))
-                        once = False
+                    once = self._write_categorical_and_score(
+                        work_sheet, solution, dmu_code, row_index, once)
                     row_index += 1
             else:
                 work_sheet.write(
@@ -513,6 +550,39 @@ class SheetWithCategoricalVar(object):
 
             row_index += 2
         return row_index
+
+    def _write_categorical_and_score(self, work_sheet, solution, dmu_code,
+                                     row_index, once):
+        ''' Writes the categorical value and the efficiency score of a DMU
+            next to its first target row (see create_sheet_targets).
+
+            Returns:
+                bool: False, the new value of once, if they were written
+                    now; once otherwise.
+        '''
+        if not once:
+            return once
+        if self.categorical is not None:
+            work_sheet.write(
+                row_index, 6,
+                int(solution._input_data.coefficients[
+                    dmu_code, self.categorical]))
+        work_sheet.write(row_index + 1, 0,
+                         solution.get_efficiency_score(dmu_code))
+        return False
+
+
+# written in the Targets sheet in place of a value that is missing, and of
+# a target that depends on a missing value (see code_missing_values)
+MISSING_VALUE_TEXT = 'missing'
+
+
+def _has_missing_value(input_data, category, dmu_codes):
+    ''' Returns True if one of the given DMUs has no value for a given
+        category (a dummy value stands for it, see InputData.is_missing).
+    '''
+    return any(input_data.is_missing(dmu_code, category)
+               for dmu_code in dmu_codes)
 
 
 class FileWriter(object):

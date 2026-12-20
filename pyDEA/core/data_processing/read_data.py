@@ -171,6 +171,127 @@ def leave_out_missing_values(categories, coefficients, used_categories):
             left_out)
 
 
+
+
+def code_missing_values(categories, coefficients, input_categories,
+                        output_categories, excluded_categories=()):
+    ''' Replaces missing values (None, see convert_to_dictionary) by dummy
+        values that make the DEA model leave them out (Kuosmanen, "Data
+        envelopment analysis with missing data", JORS 60, 2009): 0 for an
+        output, and a "sufficiently large" number for an input. The DMU's
+        score is then its score without that value. The models do not use
+        the number for an input: they build in what Kuosmanen's model gives
+        as it grows without bound (see models.missing_inputs), so it is
+        only a placeholder of a sensible size, the largest value of the
+        input. The DMUs with missing values must be marked in the InputData
+        instance (see InputData.mark_missing).
+
+        Categories the model does not use are left out if they have a
+        missing value. A DMU with no value for any of the inputs, or for
+        any of the outputs, cannot be evaluated and is left out.
+
+        Args:
+            categories (list of str): list of categories.
+            coefficients (dict of str to list of double or None): dictionary
+                that maps DMU name to a list with coefficients.
+            input_categories (collection of str): input categories.
+            output_categories (collection of str): output categories.
+            excluded_categories (collection of str, optional): used
+                categories that cannot have a missing value (the categorical
+                category, weakly disposable categories); a missing value in
+                one of them raises ValueError.
+
+        Returns:
+            tuple of list of str, dict of str to list of double, list of
+            tuple of str, str, list of tuple of str, list of str: the
+                categories and coefficients with dummy values, the (DMU,
+                category) pairs that were missing, in the order of the
+                data, and the DMUs left out with their missing categories
+                (see leave_out_missing_values).
+
+        Raises:
+            ValueError: if a missing value cannot be coded, or a used
+                category has no value at all.
+    '''
+    def value(values, count):
+        # a row of the GUI table can be shorter than the header
+        return values[count] if count < len(values) else None
+
+    used_categories = (set(input_categories) | set(output_categories) |
+                       set(excluded_categories))
+    left_out = []
+    kept_dmus = OrderedDict()
+    for dmu, values in coefficients.items():
+        no_value = [category for count, category in enumerate(categories)
+                    if category in used_categories and
+                    value(values, count) is None]
+        for side in (input_categories, output_categories):
+            used_side = [category for category in categories
+                         if category in side]
+            if used_side and all(category in no_value
+                                 for category in used_side):
+                left_out.append((dmu, no_value))
+                break
+        else:
+            kept_dmus[dmu] = values
+    if left_out and not kept_dmus:
+        return categories, kept_dmus, [], left_out
+    coefficients = kept_dmus
+    kept_columns = []
+    for count, category in enumerate(categories):
+        column = [value(values, count) for values in coefficients.values()]
+        if category not in used_categories:
+            if None not in column:
+                kept_columns.append(count)
+            continue
+        if all(elem is None for elem in column):
+            raise ValueError('Category <{0}> has no values{1}'.format(
+                category, ' in the DMUs that can be evaluated' if left_out
+                else ''))
+        if None in column and category in excluded_categories:
+            dmu = list(coefficients)[column.index(None)]
+            raise ValueError(
+                'DMU <{0}> has no value for category <{1}>. Dummy values '
+                'for missing data cannot be used for this category'.format(
+                    dmu, category))
+        kept_columns.append(count)
+    dummies = {}
+    for count in kept_columns:
+        category = categories[count]
+        if category in input_categories:
+            largest = max(abs(value(values, count))
+                          for values in coefficients.values()
+                          if value(values, count) is not None)
+            # a placeholder only, see models.missing_inputs; every
+            # observed value can be 0
+            dummies[category] = largest or 1.0
+        else:
+            dummies[category] = 0.0
+    missing = []
+    coded = OrderedDict()
+    for dmu, values in coefficients.items():
+        coded[dmu] = []
+        for count in kept_columns:
+            elem = value(values, count)
+            if elem is None:
+                missing.append((dmu, categories[count]))
+                elem = dummies[categories[count]]
+            coded[dmu].append(elem)
+    return ([categories[count] for count in kept_columns], coded, missing,
+            left_out)
+
+
+def describe_missing_values(missing):
+    ''' Describes (DMU, category) pairs with missing values (see
+        code_missing_values) in one line, by DMU.
+    '''
+    by_dmu = OrderedDict()
+    for dmu, category in missing:
+        by_dmu.setdefault(dmu, []).append(category)
+    return '; '.join('{0} (no value for {1})'.format(dmu, ', '.join(cats))
+                     for dmu, cats in by_dmu.items())
+
+
 def describe_left_out_dmus(left_out):
     ''' Describes DMUs left out because of missing values (see
         leave_out_missing_values) in one line.

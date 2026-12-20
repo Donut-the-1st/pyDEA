@@ -5,6 +5,7 @@ import logging
 
 import pulp
 
+from pyDEA.core.models.missing_inputs import MissingInputs
 from pyDEA.core.models.model_base import ModelBase
 from pyDEA.core.models.multiplier_solution_check import certified_dual_bound
 from pyDEA.core.models.multiplier_solution_check import check_primal
@@ -60,6 +61,8 @@ class MultiplierModelBase(ModelBase):
         self._input_variables = dict()
         self._output_variables = dict()
         self._dmu_constraint_names = dict()
+        self._missing_inputs = MissingInputs(input_data)
+        self._relaxation_variables = dict()
 
     def _create_lp(self):
         ''' Creates initial LP model.
@@ -105,6 +108,12 @@ class MultiplierModelBase(ModelBase):
             self.input_data, dmu_code, self._input_variables,
             self._output_variables), 'equality_constraint')
 
+        # missing inputs coded by dummy values (see MissingInputs)
+        self._missing_inputs = MissingInputs(self.input_data)
+        self._relaxation_variables = (
+            self._missing_inputs.add_relaxation_variables(
+                self.lp_model, self._dmu_constraint_names))
+
     def _update_lp(self, dmu_code):
         ''' Updates existing linear program with coefficients corresponding
             to a given DMU.
@@ -121,6 +130,19 @@ class MultiplierModelBase(ModelBase):
                                                         self._input_variables,
                                                         self._output_variables,
                                                         self.lp_model)
+        self._update_missing_inputs(dmu_code)
+
+    def _update_missing_inputs(self, dmu_code):
+        ''' Changes the LP for missing inputs coded by dummy values (see
+            MissingInputs). Decorators that do not call _update_lp of the
+            model they decorate must call this method.
+
+            Args:
+                dmu_code (str): DMU code.
+        '''
+        self._missing_inputs.update_multiplier(
+            self.lp_model, dmu_code, self._input_variables,
+            self._dmu_constraint_names, self._relaxation_variables)
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' Fills given solution with data calculated for one DMU.

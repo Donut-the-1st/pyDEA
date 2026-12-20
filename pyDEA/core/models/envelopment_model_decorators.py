@@ -12,6 +12,7 @@ from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
+from pyDEA.core.utils.dea_utils import is_restriction_relaxed
 
 
 class EnvelopmentModelVRSDecorator(EnvelopmentModelBase):
@@ -243,9 +244,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                 set_constraint_coefficient(
                     get_constraint(self.lp_model, name), variable,
                     self._get_constraint_coefficient(dmu_code, category))
-                self.lp_model.objective += (self._get_multiplier(
-                                            dmu_code, category) *
-                                            lower_bound * variable)
+                self.lp_model.objective += (self._get_objective_coefficient(
+                                            dmu_code, category,
+                                            lower_bound) * variable)
 
             if upper_bound:
                 variable = self.lp_model.add_variable(
@@ -257,9 +258,9 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                 set_constraint_coefficient(
                     get_constraint(self.lp_model, name), variable,
                     self._get_constraint_coefficient(dmu_code, category))
-                self.lp_model.objective += (self._get_multiplier(
-                                            dmu_code, category) *
-                                            upper_bound * variable)
+                self.lp_model.objective += (self._get_objective_coefficient(
+                                            dmu_code, category,
+                                            upper_bound) * variable)
         #if self._multiplier == -1:
             # add constraint that objective function is >= 1 for
             # output-oriented model
@@ -278,15 +279,15 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                 variable = self.new_vars_lb[category]
                 set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
-                    self.lp_model, variable,
-                    self._get_multiplier(dmu_code, category) * lower_bound)
+                    self.lp_model, variable, self._get_objective_coefficient(
+                        dmu_code, category, lower_bound))
 
             if upper_bound:
                 variable = self.new_vars_ub[category]
                 set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
-                    self.lp_model, variable,
-                    self._get_multiplier(dmu_code, category) * upper_bound)
+                    self.lp_model, variable, self._get_objective_coefficient(
+                        dmu_code, category, upper_bound))
 
     def _create_solution(self):
         ''' See base class.
@@ -307,12 +308,50 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         '''
         return self._multiplier
 
+    def _get_objective_coefficient(self, dmu_code, category, bound):
+        ''' Returns the objective coefficient of a restriction's variable:
+            the bound times the multiplier, or 0 if the restriction is
+            relaxed for the DMU (see _get_constraint_coefficient).
+
+            Args:
+                dmu_code (str): DMU code.
+                category (str): category name.
+                bound (double): bound of the restriction.
+
+            Returns:
+                double: coefficient.
+        '''
+        if is_restriction_relaxed(self.input_data, dmu_code, [category]):
+            return 0
+        return self._get_multiplier(dmu_code, category) * bound
+
     def _get_constraint_coefficient(self, dmu_code, category):
         ''' Returns the coefficient of the restriction's variables in the
             constraint of a given category. It is 1 for absolute weight
             restrictions: their variables are the duals of the bounds
             lower_bound <= w and w <= upper_bound on the weight w of the
             category in the multiplier form.
+
+            It is 0 if the DMU has no value for the category (see
+            is_restriction_relaxed): with no coefficients the variable has
+            no effect, which relaxes the restriction.
+
+            Args:
+                dmu_code (str): DMU code.
+                category (str): category name.
+
+            Returns:
+                double: coefficient.
+        '''
+        if is_restriction_relaxed(self.input_data, dmu_code, [category]):
+            return 0
+        return self._get_restriction_coefficient(dmu_code, category)
+
+    def _get_restriction_coefficient(self, dmu_code, category):
+        ''' Returns the coefficient of the restriction's variables in the
+            constraint of a given category when the restriction is not
+            relaxed (see _get_constraint_coefficient): 1 for absolute
+            weight restrictions.
 
             Args:
                 dmu_code (str): DMU code.
@@ -356,7 +395,7 @@ class EnvelopmentModelWithVirtualWeightRestrictions(
     ''' This class implements envelopment model with virtual weight
         restrictions.
     '''
-    def _get_constraint_coefficient(self, dmu_code, category):
+    def _get_restriction_coefficient(self, dmu_code, category):
         ''' Returns the value of the category for a given DMU. The
             restriction's variables are the duals of the virtual weight
             bounds lower_bound <= x * w and x * w <= upper_bound of the
@@ -416,6 +455,9 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
     def __init__(self, model_to_decorate, bounds):
         self.model = model_to_decorate
         self.bounds = bounds
+        # (variable, category in numerator, its coefficient, category in
+        # denominator, its coefficient) of each restriction
+        self._restriction_columns = []
 
     def __getattr__(self, name):
         return getattr(self.model, name)
@@ -425,6 +467,7 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         '''
         self.model._create_lp()
         self.lp_model = self.model.lp_model
+        self._restriction_columns = []
 
         # create varibales
         for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
@@ -439,6 +482,9 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
                 name = self.model._constraints[category_in_denom]
                 add_to_constraint(get_constraint(self.lp_model, name),
                                   lower_bound * variable)
+                self._restriction_columns.append(
+                    (variable, category_in_nom, -1, category_in_denom,
+                     lower_bound))
 
             if upper_bound:
                 variable = self.lp_model.add_variable(
@@ -451,6 +497,9 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
                 name = self.model._constraints[category_in_denom]
                 add_to_constraint(get_constraint(self.lp_model, name),
                                   -upper_bound * variable)
+                self._restriction_columns.append(
+                    (variable, category_in_nom, 1, category_in_denom,
+                     -upper_bound))
 
     def _create_solution(self):
         ''' See base class.
@@ -463,9 +512,25 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         self.model._fill_solution(dmu_code, model_solution)
 
     def _update_lp(self, dmu_code):
-        ''' See base class.
+        ''' See base class. A restriction on a category that the DMU has
+            no value for is relaxed (see is_restriction_relaxed): its
+            variable gets no coefficients, so it has no effect.
         '''
         self.model._update_lp(dmu_code)
+        if not self.input_data.missing_values:
+            return  # no restriction is ever relaxed
+        for (variable, category_in_nom, nom_coefficient, category_in_denom,
+             denom_coefficient) in self._restriction_columns:
+            relaxed = is_restriction_relaxed(
+                self.input_data, dmu_code,
+                [category_in_nom, category_in_denom])
+            for category, coefficient in ((category_in_nom, nom_coefficient),
+                                          (category_in_denom,
+                                           denom_coefficient)):
+                set_constraint_coefficient(
+                    get_constraint(self.lp_model,
+                                   self.model._constraints[category]),
+                    variable, 0 if relaxed else coefficient)
 
     def _add_constraints_for_outputs(self, variables, dmu_code,
                                      obj_variable):
