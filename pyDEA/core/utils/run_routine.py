@@ -12,6 +12,7 @@ from pyDEA.core.data_processing.read_data import construct_input_data_instance, 
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
 from pyDEA.core.utils.dea_utils import get_logger, ZERO_TOLERANCE
+from pyDEA.core.utils.dea_utils import describe_run_error
 from pyDEA.core.utils.dea_utils import (RTS_CRS, RTS_VRS,
                                        parse_returns_to_scale)
 from pyDEA.core.data_processing.parameters import Parameters
@@ -151,7 +152,7 @@ class RunMethodBase(object):
                     else:
                         self.show_success()
                 except Exception as excinfo:
-                    self.show_error(excinfo)
+                    self.show_error(describe_run_error(excinfo))
                 else:
                     logger.info('Given DEA model(s) successfully solved.')
             else:

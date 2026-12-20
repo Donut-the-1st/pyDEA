@@ -511,8 +511,8 @@ class MultiplierModelFactory(ModelFactoryBase):
                         weakly_disposal_categories, params):
         ''' See base class.
         '''
-        tolerance = float(params.get_parameter_value(
-            'MULTIPLIER_MODEL_TOLERANCE'))
+        tolerance = dea_utils.parse_multiplier_model_tolerance(
+            params.get_parameter_value('MULTIPLIER_MODEL_TOLERANCE'))
         return MultiplierModelBase(model_input, tolerance, concrete_model)
 
     @classmethod

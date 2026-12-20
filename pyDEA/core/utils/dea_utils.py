@@ -40,6 +40,7 @@
 from tkinter import StringVar
 from tkinter import ALL
 import atexit
+import math
 import os
 import shutil
 import tempfile
@@ -966,6 +967,95 @@ def check_some_categories_discretionary(non_discretionary_categories,
                          ' one {0} must be discretionary'.format(side))
 
 
+# HiGHS takes bounds and objective coefficients of 1e20 or more as
+# infinite, so weight restrictions must stay below this
+MAX_RESTRICTION_BOUND = 1e20
+
+
+def parse_restriction_bound(value, constraint):
+    ''' Converts the bound of a weight restriction to a number.
+
+        Args:
+            value (str): text of the bound.
+            constraint (str): the whole restriction, for messages.
+
+        Returns:
+            double: the bound.
+
+        Raises:
+            ValueError: if the bound is not a number, not finite, or too
+                large for the solver (MAX_RESTRICTION_BOUND or more).
+    '''
+    try:
+        bound = float(value)
+    except ValueError:
+        raise ValueError('Weight restriction <{0}> needs a number as its '
+                         'bound, not <{1}>'.format(constraint,
+                                                   value.strip()))
+    if not math.isfinite(bound):
+        raise ValueError('Weight restriction <{0}> needs a finite number as '
+                         'its bound'.format(constraint))
+    if abs(bound) >= MAX_RESTRICTION_BOUND:
+        raise ValueError('The bound of weight restriction <{0}> is too large '
+                         'for the solver: it must be less than {1:g}'.format(
+                             constraint, MAX_RESTRICTION_BOUND))
+    return bound
+
+
+def parse_multiplier_model_tolerance(value):
+    ''' Converts the value of parameter MULTIPLIER_MODEL_TOLERANCE (the
+        lower bound of the weights in the multiplier form) to a number.
+
+        Args:
+            value (str): value of the parameter.
+
+        Returns:
+            double: the tolerance.
+
+        Raises:
+            ValueError: if the value is empty, not a number, not finite or
+                negative.
+    '''
+    name = 'MULTIPLIER_MODEL_TOLERANCE'
+    text = (value or '').strip()
+    if not text:
+        raise ValueError('Parameter <{0}> must be set for the multiplier '
+                         'form, for example to 0'.format(name))
+    try:
+        tolerance = float(text)
+    except ValueError:
+        raise ValueError('Parameter <{0}> must be a number, not <{1}>'.format(
+            name, text))
+    if not math.isfinite(tolerance):
+        raise ValueError('Parameter <{0}> must be a finite number, not '
+                         '<{1}>'.format(name, text))
+    if tolerance < 0:
+        raise ValueError('Parameter <{0}> must be 0 or more, not '
+                         '<{1}>'.format(name, text))
+    return tolerance
+
+
+def describe_run_error(error):
+    ''' Returns the message shown to the user for an error that stopped a
+        run. HiGHS refuses an LP whose matrix has a coefficient of 1e15 or
+        more (PuLP then raises "HiGHS: cannot add the constraints, check for
+        very large coefficients"); the message says which inputs to check.
+
+        Args:
+            error (Exception): the error.
+
+        Returns:
+            str: message.
+    '''
+    text = str(error)
+    if isinstance(error, pulp.PulpSolverError) and 'cannot add' in text:
+        return ('The solver cannot accept the linear program: check the '
+                'data and the weight restrictions for very large values '
+                '(1e15 or more) or values very close to 0. ({0})'.format(
+                    text))
+    return text
+
+
 def parse_price_ratio(elem, value, constraint, categories, bounds):
     ''' Parses price ratio constraints and writes result to bounds.
         This function is internal utility function that is used for parsing
@@ -1003,7 +1093,7 @@ def parse_price_ratio(elem, value, constraint, categories, bounds):
                          ' exist: {0}'.format(
                             constraint))
     key = two_categories[0], two_categories[1]
-    bounds[key] = float(value)
+    bounds[key] = parse_restriction_bound(value, constraint)
 
 
 def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
@@ -1064,9 +1154,11 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
                               constraint, categories, new_bounds_lb)
         else:
             if elements[first] in categories:
-                new_bounds_ub[elements[first]] = float(elements[1 - first])
+                new_bounds_ub[elements[first]] = parse_restriction_bound(
+                    elements[1 - first], constraint)
             elif elements[1 - first] in categories:
-                new_bounds_lb[elements[1 - first]] = float(elements[first])
+                new_bounds_lb[elements[1 - first]] = parse_restriction_bound(
+                    elements[first], constraint)
             else:
                 raise ValueError('Incorrect constraint, category does not'
                                  ' exist: {0}'.format(

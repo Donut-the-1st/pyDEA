@@ -1,3 +1,4 @@
+import pulp
 import pytest
 import os
 
@@ -124,7 +125,73 @@ def test_create_bounds():
     invalid_bounds = ['I1/I2 <= 10', 'I1/I2 >= 1', 'I2 >= O1']
     with pytest.raises(ValueError) as excinfo:
         parsed_bounds = dea_utils.create_bounds(invalid_bounds, categories)
-    assert str(excinfo.value) == "could not convert string to float: 'I2'"
+    assert str(excinfo.value) == ('Weight restriction <I2 >= O1> needs a '
+                                  'number as its bound, not <I2>')
+
+
+@pytest.mark.parametrize('constraint, message', [
+    ('O1 >= inf', 'Weight restriction <O1 >= inf> needs a finite number as '
+     'its bound'),
+    ('O1 <= nan', 'Weight restriction <O1 <= nan> needs a finite number as '
+     'its bound'),
+    ('-inf <= I1', 'Weight restriction <-inf <= I1> needs a finite number '
+     'as its bound'),
+    ('I1/O1 <= inf', 'Weight restriction <I1/O1 <= inf> needs a finite '
+     'number as its bound'),
+    ('O1 >= 1e25', 'The bound of weight restriction <O1 >= 1e25> is too '
+     'large for the solver: it must be less than 1e+20'),
+    ('O1 >= abc', 'Weight restriction <O1 >= abc> needs a number as its '
+     'bound, not <abc>'),
+])
+def test_create_bounds_refuses_invalid_bounds(constraint, message):
+    categories = set(['I1', 'I2', 'O1', 'O2'])
+    with pytest.raises(ValueError) as excinfo:
+        dea_utils.create_bounds([constraint], categories)
+    assert str(excinfo.value) == message
+
+
+def test_create_bounds_accepts_large_finite_bounds():
+    categories = set(['I1', 'O1'])
+    assert dea_utils.create_bounds(['O1 >= 1e19'], categories) == {
+        'O1': (1e19, None)}
+
+
+@pytest.mark.parametrize('value, message', [
+    ('', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be set for the '
+     'multiplier form, for example to 0'),
+    ('  ', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be set for the '
+     'multiplier form, for example to 0'),
+    ('abc', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be a number, not '
+     '<abc>'),
+    ('inf', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be a finite '
+     'number, not <inf>'),
+    ('nan', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be a finite '
+     'number, not <nan>'),
+    ('-1', 'Parameter <MULTIPLIER_MODEL_TOLERANCE> must be 0 or more, not '
+     '<-1>'),
+])
+def test_parse_multiplier_model_tolerance_refuses_invalid_values(value,
+                                                                 message):
+    with pytest.raises(ValueError) as excinfo:
+        dea_utils.parse_multiplier_model_tolerance(value)
+    assert str(excinfo.value) == message
+
+
+@pytest.mark.parametrize('value, expected', [('0', 0), (' 1e-6 ', 1e-6),
+                                             ('0.5', 0.5)])
+def test_parse_multiplier_model_tolerance(value, expected):
+    assert dea_utils.parse_multiplier_model_tolerance(value) == expected
+
+
+def test_describe_run_error():
+    error = pulp.PulpSolverError(
+        'HiGHS: cannot add the constraints, check for very large '
+        'coefficients')
+    message = dea_utils.describe_run_error(error)
+    assert message.startswith('The solver cannot accept the linear '
+                              'program: check the data and the weight '
+                              'restrictions for very large values')
+    assert dea_utils.describe_run_error(ValueError('abc')) == 'abc'
 
 
 def test_get_price_ratio_categories():
