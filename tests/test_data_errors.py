@@ -94,3 +94,30 @@ def test_convert_to_dictionary_skips_unchecked_values():
 
 def test_find_data_error_valid_data():
     assert find_data_error(['I1', 'O1'], {'A': [1, 0], 'B': [2, 3]}) is None
+
+
+@pytest.mark.parametrize('header', ['DMU,I1,O1,I1', 'DMU,I1,O1,X,X'])
+def test_category_named_twice(tmp_path, capsys, header):
+    extra = ',1' * (header.count(',') - 2)
+    text = header + '\n' + ''.join(
+        '{0},{1},{2}{3}\n'.format(name, i + 1, i + 2, extra)
+        for i, name in enumerate('ABC'))
+    output, written = _run(tmp_path, capsys, _csv(tmp_path, text))
+    duplicate = header.split(',')[-1]
+    assert ('Category <{0}> appears more than once in the data'.format(
+        duplicate) in output)
+    assert written == []
+
+
+def test_number_in_xlsx_header_is_a_category_name(tmp_path, capsys):
+    data_file = tmp_path / 'data.xlsx'
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(['DMU', 5, 7.0])
+    for row in (['A', 2, 3], ['B', 1, 4], ['C', 3, 5]):
+        sheet.append(row)
+    workbook.save(data_file)
+    output, written = _run(tmp_path, capsys, data_file, inputs='5',
+                           outputs='7')
+    assert 'Successfully solved given DEA models.' in output
+    assert written

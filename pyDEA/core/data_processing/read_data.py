@@ -34,7 +34,7 @@ def read_data(file_name, sheet_name=''):
 
         Note:
             DMUs and categories can be strings or numbers, so returned types
-            depend on these types.
+            depend on these types (see category_text).
     '''
     just_name, extension = os.path.splitext(file_name)
     if extension == '.xlsx':
@@ -155,6 +155,12 @@ def find_data_error(categories, coefficients):
         return 'The data has no categories'
     if len(coefficients) == 0:
         return 'The data has no DMUs'
+    seen = set()
+    for category in categories:
+        if category in seen:
+            return 'Category <{0}> appears more than once in the data'.format(
+                category)
+        seen.add(category)
     for dmu, dmu_coeffs in coefficients.items():
         if len(dmu_coeffs) != nb_categories:
             return ('DMU <{0}> has {1} values, but there are {2} '
@@ -177,7 +183,8 @@ def find_data_error(categories, coefficients):
 
 def validate_data(categories, coefficients):
     ''' Checks if given data is valid: there are categories and DMUs,
-        every DMU has a value for every category, and every value is a
+        no category is named twice, every DMU has a value for every
+        category, and every value is a
         finite number that is not negative (see find_data_error).
 
         Args:
@@ -257,6 +264,24 @@ def extract_categories(reader, row):
                 categories.append(reader.get_cell_content(cell))
 
     return categories, col_indexes
+
+
+def category_text(category):
+    ''' Returns the name of a category as text. A number in the header of
+        an xlsx file is read as a number (5 or 5.0); parameters name it by
+        its text, '5'.
+
+        Args:
+            category (str, int or double): category as read from the data.
+
+        Returns:
+            str: name of the category.
+    '''
+    if isinstance(category, str):
+        return category
+    if isinstance(category, float) and category.is_integer():
+        category = int(category)
+    return str(category)
 
 
 def extract_coefficients(reader, row, col_indexes):

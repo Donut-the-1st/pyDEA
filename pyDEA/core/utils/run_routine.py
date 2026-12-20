@@ -7,7 +7,8 @@ import os
 from tkinter.messagebox import showerror
 from tkinter import StringVar
 
-from pyDEA.core.data_processing.read_data import find_data_error
+from pyDEA.core.data_processing.read_data import (category_text,
+                                                  find_data_error)
 from pyDEA.core.data_processing.read_data import construct_input_data_instance, read_data
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
@@ -41,7 +42,10 @@ class RunMethodBase(object):
         logger.info('Started solving given DEA model(s).')
         logger.info('Parameters: %s', params.get_all_params_as_string())
         try:
-            categories = self.get_categories()
+            # parameters name categories by their text, also a number in
+            # the header of an xlsx file
+            categories = [category_text(category)
+                          for category in self.get_categories()]
             coefficients, has_same_dmus = self.get_coefficients()
         except Exception as excinfo:
             # for example an empty or text cell in the data file
