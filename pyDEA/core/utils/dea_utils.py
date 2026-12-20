@@ -134,6 +134,23 @@ LP_REUSE_MODES = ('hot', 'cold', 'off')
 PRIMAL_SIMPLEX_OPTIONS = {'simplex_strategy': 4}
 LP_REUSE = 'hot'
 
+# HiGHS options tried, in this order, when an optimal solution of a fresh
+# build fails is_certified_optimal (see solve_lp). The simplex method checks
+# feasibility on the scaled (and presolved) problem with absolute
+# tolerances of 1e-7. With data of very different magnitudes (values from
+# 10 to 5e6), a solution that passes there can be primal feasible but not
+# optimal: in issue 13 a row dual of -3e-9 on an input row with values up
+# to 5e6 left the efficiency score of an envelopment LP 5.5e-4 too high.
+# Each set adds to the previous one: feasibility tolerances of 1e-10, then
+# presolve off, then scaling off.
+_STRICT_TOLERANCES = {'primal_feasibility_tolerance': 1e-10,
+                      'dual_feasibility_tolerance': 1e-10}
+STRICT_SOLVER_OPTIONS = (
+    _STRICT_TOLERANCES,
+    dict(_STRICT_TOLERANCES, presolve='off'),
+    dict(_STRICT_TOLERANCES, presolve='off', simplex_scale_strategy=0),
+)
+
 # Relative tolerance of is_certified_optimal for primal and dual
 # feasibility and for the gap between the primal and dual objectives. On
 # the test data (including the 1000-DMU Book1) every measure stays below
@@ -244,6 +261,9 @@ def get_lp_solver(options=None):
 # place ('reused'), and of those whose solution was rejected and solved
 # again from scratch ('rejected'); for diagnostics and tests
 lp_reuse_counts = {'reused': 0, 'rejected': 0}
+# number of LPs solved again with STRICT_SOLVER_OPTIONS, and of those for
+# which no solution passed is_certified_optimal (see solve_lp)
+strict_solves = {'started': 0, 'uncertified': 0}
 
 
 def solve_lp(lp_model, options=None, reuse=False):
@@ -266,16 +286,24 @@ def solve_lp(lp_model, options=None, reuse=False):
         LP), the LP is solved again from scratch with primal simplex
         (PRIMAL_SIMPLEX_OPTIONS) before a solver error is reported.
 
+        An optimal solution of a fresh build that fails is_certified_optimal
+        is solved again with each of STRICT_SOLVER_OPTIONS in turn, until
+        one passes. If none does, the last solution is kept, a warning is
+        logged and lp_model.pydea_certified is False.
+
         Returns:
             int: LP status code (see pyDEA.core.utils.lp_utils).
     '''
     solver = get_lp_solver(options)
+    fresh = True
     if reuse and LP_REUSE != 'off':
         status = _lp_status(lp_model, lp_model.resolve(solver))
         if getattr(lp_model, 'pydea_model_reused', False):
             lp_reuse_counts['reused'] += 1
-            if (status != LP_STATUS_OPTIMAL or
-                    not is_certified_optimal(lp_model)):
+            if (status == LP_STATUS_OPTIMAL and
+                    is_certified_optimal(lp_model)):
+                fresh = False
+            else:
                 lp_reuse_counts['rejected'] += 1
                 logging.getLogger().info(
                     'Solution of an updated HiGHS model (status %s) was '
@@ -283,6 +311,10 @@ def solve_lp(lp_model, options=None, reuse=False):
                 status = _lp_status(lp_model, lp_model.solve(solver))
     else:
         status = _lp_status(lp_model, lp_model.solve(solver))
+    lp_model.pydea_certified = True
+    if (fresh and status == LP_STATUS_OPTIMAL and
+            not is_certified_optimal(lp_model)):
+        status = _solve_strictly(lp_model, options)
     if (status == LP_STATUS_UNDEFINED and
             _highs_model_status(lp_model) ==
             highspy.HighsModelStatus.kUnknown):
@@ -295,6 +327,37 @@ def solve_lp(lp_model, options=None, reuse=False):
             status = _lp_status(
                 lp_model, lp_model.solve(get_lp_solver(primal_options)))
     lp_model.pydea_lp_status = status
+    return status
+
+
+def _solve_strictly(lp_model, options):
+    ''' Solves an LP whose optimal solution failed is_certified_optimal
+        again with each of STRICT_SOLVER_OPTIONS (added to the given
+        options) until a solution passes. See solve_lp.
+
+        Args:
+            lp_model (pulp.LpProblem): linear program.
+            options (dict of str to object): HiGHS options of the first
+                solve, or None.
+
+        Returns:
+            int: LP status code of the last solve.
+    '''
+    strict_solves['started'] += 1
+    status = LP_STATUS_OPTIMAL
+    for strict_options in STRICT_SOLVER_OPTIONS:
+        all_options = dict(options or {})
+        all_options.update(strict_options)
+        status = _lp_status(lp_model,
+                            lp_model.solve(get_lp_solver(all_options)))
+        if status == LP_STATUS_OPTIMAL and is_certified_optimal(lp_model):
+            return status
+    strict_solves['uncertified'] += 1
+    lp_model.pydea_certified = False
+    logging.getLogger().warning(
+        'HiGHS could not return a certified optimal solution of LP %s '
+        '(status %s), even with stricter options; it may be inaccurate.',
+        lp_model.name, status)
     return status
 
 
@@ -405,8 +468,15 @@ def certificate_measures(lp_model):
     col_bound = np.where(reduced_cost > 0, col_lower, col_upper)
     row_unbounded = np.abs(row_bound) >= inf
     col_unbounded = np.abs(col_bound) >= inf
-    dual = max(_largest(np.where(row_unbounded, np.abs(y), 0) /
-                        (1 + np.abs(y))),
+    # a row dual of the wrong sign enters the reduced cost of each column
+    # times the column's coefficient in the row, so its violation is
+    # measured against the row's largest coefficient: in issue 13 a dual of
+    # -3e-9 on a row with coefficients up to 5e6 left the score 5.5e-4 off
+    row_scale = np.zeros(num_row)
+    np.maximum.at(row_scale, rows, np.abs(values))
+    dual_violation = np.where(row_unbounded, np.abs(y), 0) * np.maximum(
+        row_scale, 1)
+    dual = max(_largest(dual_violation / (1 + dual_violation)),
                _largest(np.where(col_unbounded, np.abs(reduced_cost), 0) /
                         col_size))
 

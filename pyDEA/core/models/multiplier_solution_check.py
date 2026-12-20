@@ -31,7 +31,7 @@
 '''
 import pulp
 
-from pyDEA.core.utils.dea_utils import solve_lp
+from pyDEA.core.utils.dea_utils import STRICT_SOLVER_OPTIONS, solve_lp
 from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, finite_bound,
                                       list_constraints)
 
@@ -53,13 +53,8 @@ SECOND_STAGE_TOLERANCES = (1e-9, 1e-7, 1e-5)
 # passes there may violate the original constraints, and its dual solution
 # may not be optimal. Each set adds to the previous one: feasibility
 # tolerances of 1e-10, then presolve off, then scaling off.
-_STRICT_TOLERANCES = {'primal_feasibility_tolerance': 1e-10,
-                      'dual_feasibility_tolerance': 1e-10}
-STRICT_SOLVER_OPTIONS = (
-    _STRICT_TOLERANCES,
-    dict(_STRICT_TOLERANCES, presolve='off'),
-    dict(_STRICT_TOLERANCES, presolve='off', simplex_scale_strategy=0),
-)
+# (STRICT_SOLVER_OPTIONS is defined in dea_utils, which also uses it for
+# every LP; see solve_lp)
 
 
 def _sense_sign(lp_model):

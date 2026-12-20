@@ -148,9 +148,12 @@ def test_rejected_solution_is_solved_again_from_scratch(monkeypatch):
     monkeypatch.setattr(dea_utils, 'is_certified_optimal', failing_check)
     set_constraint_coefficient(get_constraint(lp_model, 'c1'), x, 2)
     assert dea_utils.solve_lp(lp_model, reuse=True) == LP_STATUS_OPTIMAL
-    # only the solution of the updated model is checked
-    assert checked == [True]
+    # the solution of the updated model is checked, then the fresh build's
+    # and those of the strict re-solves (see test_strict_resolve_*)
+    assert checked == [True] + [False] * (
+        1 + len(dea_utils.STRICT_SOLVER_OPTIONS))
     assert not lp_model.pydea_model_reused
+    assert not lp_model.pydea_certified
     assert dea_utils.lp_reuse_counts == {'reused': 1, 'rejected': 1}
     assert lp_model.pydea_lp_status == LP_STATUS_OPTIMAL
     # max 3x + 2y s.t. 2x + y <= 4, 2x + y <= 6: x = 0, y = 4
@@ -366,3 +369,73 @@ def test_certificate_uses_numpy_index_type(monkeypatch):
     dea_utils.solve_lp(lp_model)
     measures = dea_utils.certificate_measures(_with_int64_matrix(lp_model))
     assert max(measures.values()) < 1e-12
+
+
+def test_strict_resolve_after_uncertified_fresh_solve(monkeypatch):
+    # issue 13: a fresh build's optimal solution that fails the check is
+    # solved again with each of STRICT_SOLVER_OPTIONS until one passes
+    monkeypatch.setattr(dea_utils, 'strict_solves',
+                        {'started': 0, 'uncertified': 0})
+    lp_model, x, y = _small_lp(pulp.LpMaximize)
+    results = iter([False, False, True])
+    options_seen = []
+    original_get_lp_solver = dea_utils.get_lp_solver
+
+    def fake_check(lp_model, tolerance=None):
+        return next(results)
+
+    def recording_get_lp_solver(options=None):
+        options_seen.append(dict(options or {}))
+        return original_get_lp_solver(options)
+
+    monkeypatch.setattr(dea_utils, 'is_certified_optimal', fake_check)
+    monkeypatch.setattr(dea_utils, 'get_lp_solver', recording_get_lp_solver)
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_OPTIMAL
+    assert options_seen == [{}] + [dict(options) for options in
+                                   dea_utils.STRICT_SOLVER_OPTIONS[:2]]
+    assert lp_model.pydea_certified
+    assert dea_utils.strict_solves == {'started': 1, 'uncertified': 0}
+    # max 3x + 2y s.t. x + y <= 4, 2x + y <= 6: x = 2, y = 2
+    assert y.varValue == pytest.approx(2)
+
+
+def test_certified_fresh_solve_is_not_solved_again(monkeypatch):
+    monkeypatch.setattr(dea_utils, 'strict_solves',
+                        {'started': 0, 'uncertified': 0})
+    lp_model, _, _ = _small_lp(pulp.LpMinimize)
+    assert dea_utils.solve_lp(lp_model) == LP_STATUS_OPTIMAL
+    assert lp_model.pydea_certified
+    assert dea_utils.strict_solves == {'started': 0, 'uncertified': 0}
+
+
+def test_dual_sign_violation_is_measured_against_row_coefficients():
+    ''' Issue 13: a row dual of the wrong sign must be measured against
+        the row's coefficients. min t s.t. 5e6 t - 5e6 l >= 0, t - l >= 0,
+        l = 1 has the optimum t = 1. The duals (-3e-10, 1 + 1.5e-3, 1)
+        give zero reduced costs and no gap; only the first dual has the
+        wrong sign. Unscaled that is 3e-10, below CERTIFICATE_TOLERANCE,
+        but it carries 1.5e-3 of t's reduced cost.
+    '''
+    lp_model = pulp.LpProblem('scaled', pulp.LpMinimize)
+    t = lp_model.add_variable('t', None, None)
+    lam = lp_model.add_variable('lam', 0, None)
+    lp_model += t
+    lp_model += (5e6 * t - 5e6 * lam >= 0, 'big')
+    lp_model += (t - lam >= 0, 'small')
+    lp_model += (lam == 1, 'fix')
+    dea_utils.solve_lp(lp_model)
+    assert dea_utils.is_certified_optimal(lp_model)
+    highs = lp_model.solverModel
+    solution = highs.getSolution()
+    # rows are passed to HiGHS in the order they were added
+    lp = highs.getLp()
+    assert list(lp.row_lower_) == [0, 0, 1]
+    assert max(abs(value) for value in lp.a_matrix_.value_) == 5e6
+    solution.row_dual = [-3e-10, 1 + 1.5e-3, 1.0]
+    highs.setSolution(solution)
+    measures = dea_utils.certificate_measures(lp_model)
+    assert measures['primal'] < 1e-12
+    assert measures['gap'] < 1e-12
+    assert measures['dual'] == pytest.approx(1.5e-3 / (1 + 1.5e-3),
+                                             rel=1e-6)
+    assert not dea_utils.is_certified_optimal(lp_model)
