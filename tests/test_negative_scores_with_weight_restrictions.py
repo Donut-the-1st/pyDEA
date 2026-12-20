@@ -38,7 +38,9 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE,
                                       LP_STATUS_NEGATIVE_SCORE,
                                       LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED,
                                       lp_status_text)
-from pyDEA.core.models.peel_the_onion import NOT_RANKED_NO_VALID_SCORE
+from pyDEA.core.models.peel_the_onion import (EXTREME_EFFICIENT,
+                                             NOT_RANKED_NO_VALID_SCORE,
+                                             NOT_RANKED_PEEL_STOPPED)
 from pyDEA.core.utils.model_builder import build_models
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
@@ -220,5 +222,33 @@ def test_peel_the_onion_names_the_cause(dea_form, data_file, tmp_path,
     header = [count for count, row in enumerate(rows) if row[0] == 'DMU']
     assert len(header) == 1
     ranks = {row[0]: row[2] for row in rows[header[0] + 1:header[0] + 4]}
+    # C has a valid score (0), so only B is blamed
     assert ranks == {'A': 1, 'B': NOT_RANKED_NO_VALID_SCORE,
-                     'C': NOT_RANKED_NO_VALID_SCORE}
+                     'C': NOT_RANKED_PEEL_STOPPED}
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_peel_with_super_efficiency_keeps_within_tier_value(
+        dea_form, data_file, tmp_path):
+    # A keeps tier 1 when the peel stops, so it also gets its within-tier
+    # super efficiency: its super efficiency LP has no optimal solution
+    # (see test_negative_score_with_super_efficiency), so A is extreme
+    # efficient
+    output_dir = tmp_path / 'output'
+    output_dir.mkdir()
+    params = _params(data_file, dea_form, peel='yes', super_efficiency='yes')
+    RunMethodTerminal(params, '', 'xlsx', str(output_dir)).run(params)
+    workbook = load_workbook(list(output_dir.glob('*.xlsx'))[0],
+                             data_only=True)
+    try:
+        rows = list(workbook['OnionRank'].values)
+    finally:
+        workbook.close()
+    header = [count for count, row in enumerate(rows) if row[0] == 'DMU']
+    assert len(header) == 1
+    assert rows[header[0]][3] == 'Super efficiency within tier'
+    values = {row[0]: (row[2], row[3])
+              for row in rows[header[0] + 1:header[0] + 4]}
+    assert values['A'] == (1, EXTREME_EFFICIENT)
+    assert values['B'][0] == NOT_RANKED_NO_VALID_SCORE
+    assert values['C'][0] == NOT_RANKED_PEEL_STOPPED

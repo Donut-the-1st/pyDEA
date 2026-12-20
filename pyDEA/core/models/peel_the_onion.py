@@ -16,11 +16,13 @@ from pyDEA.core.utils.lp_utils import lp_status_text
 # happens under VRS for DMUs at the extremes of the frontier
 EXTREME_EFFICIENT = 'Extreme efficient (super efficiency infeasible)'
 
-# rank of the DMUs left without a tier when the peel stops only because
+# ranks of the DMUs left without a tier when the peel stops only because
 # DMUs have no valid score (a negative optimal value, see
-# Solution.add_efficiency_score_if_valid)
+# Solution.add_efficiency_score_if_valid): the DMUs without a valid score,
+# and the other DMUs, whose LPs are optimal
 NOT_RANKED_NO_VALID_SCORE = ('Not ranked: weight restrictions are '
                              'inconsistent with the data')
+NOT_RANKED_PEEL_STOPPED = 'Not ranked: peel the onion stopped early'
 
 
 class OnionRanks(dict):
@@ -153,9 +155,18 @@ def peel_the_onion_method(model, tier_model=None,
                 # every LP is optimal: the DMUs without a tier are not
                 # infeasible or unbounded
                 ranks.stopped_on_invalid_scores_only = True
+                for dmu_code in not_efficient_dmus:
+                    ranks[dmu_code] = NOT_RANKED_PEEL_STOPPED
                 for dmu_code in tier_model.input_data.DMU_codes:
-                    if dmu_code not in dmus_to_remove:
+                    if solution.lp_status[dmu_code] != LP_STATUS_OPTIMAL:
                         ranks[dmu_code] = NOT_RANKED_NO_VALID_SCORE
+                # the efficient DMUs of this tier keep it, so they get
+                # their within-tier super efficiency too
+                if ranks.super_efficiency is not None:
+                    for dmu_code in dmus_to_remove:
+                        ranks.super_efficiency[dmu_code] = (
+                            _within_tier_value(super_efficiency_solution,
+                                               dmu_code))
             restore_base(model, first_solution, copy_of_dmu_codes,
                          max_slack_solution)
             return first_solution, ranks, False
