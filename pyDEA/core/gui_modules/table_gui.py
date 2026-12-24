@@ -953,7 +953,7 @@ class ObserverCheckbutton(Checkbutton):
             try:
                 # col - 1  - first column contains DMU names
                 data_elem = float(self.data[row_index][col - 1])
-            except ValueError:
+            except (TypeError, ValueError):  # TypeError: a date or time
                 state = NOT_VALID_COEFF
             else:
                 state = is_valid_coeff(data_elem)

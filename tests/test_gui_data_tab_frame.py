@@ -1,3 +1,4 @@
+import datetime
 from tkinter import StringVar, Tk
 from tkinter.ttk import Frame, Style
 import os
@@ -684,3 +685,82 @@ def test_nameless_row_with_a_value_under_a_heading_is_marked(data_tab,
     run = RunMethodGUIMock(data_tab)
     run.run(Parameters())
     assert run.errors == ['Row 3 has no DMU name.']
+
+
+DATE = datetime.datetime(2025, 3, 4)
+TIME = datetime.time(13, 30)
+DURATION = datetime.timedelta(hours=30)
+
+# columns C to F hold a date, a time, a duration and a boolean
+HEADED_DATES = [['DMU', 'I', 'When', 'At', 'Took', 'Flag', 'O'],
+                ['A', 2, DATE, TIME, DURATION, True, 1],
+                ['B', 4, DATE, TIME, DURATION, False, 3]]
+UNHEADED_DATES = [['DMU', 'I', None, None, None, None, 'O'],
+                  ['A', 2, DATE, TIME, DURATION, True, 1],
+                  ['B', 4, DATE, TIME, DURATION, False, 3],
+                  [],
+                  [None, None, None, None, 'Updated:', DATE]]
+
+
+def _callback_errors(data_tab):
+    """ Returns a list that collects the errors Tk callbacks raise, which
+        would otherwise only be printed.
+    """
+    errors = []
+    data_tab._root().report_callback_exception = (
+        lambda kind, value, traceback: errors.append(value))
+    return errors
+
+
+def _load_xlsx(data_tab, tmp_path, rows):
+    data_file = tmp_path / 'data.xlsx'
+    workbook = openpyxl.Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    workbook.save(data_file)
+    data_tab.show_loaded_data(str(data_file))
+
+
+def _typed(rows):
+    return [[(value, type(value)) for value in row] for row in rows]
+
+
+@pytest.mark.parametrize('rows, states', [
+    (HEADED_DATES, ['normal', 'disabled', 'disabled', 'disabled', 'normal',
+                    'normal']),
+    (UNHEADED_DATES, ['normal', 'disabled', 'disabled', 'disabled',
+                      'disabled', 'normal']),
+])
+def test_dates_load_and_keep_their_type_when_saved(data_tab, tmp_path, rows,
+                                                   states):
+    errors = _callback_errors(data_tab)
+    _load_xlsx(data_tab, tmp_path, rows)
+    assert errors == []
+    cells = data_tab.table.cells
+    assert [cells[1][col].text_value.get() for col in [2, 3, 4]] == [
+        '2025-03-04 00:00:00', '13:30:00', '1 day, 6:00:00']
+    assert [_box_states(data_tab, col)[0] for col in range(1, 7)] == states
+    loaded = _typed(data_tab.data)
+    # Save as, then Save over the same file
+    data_tab.file_to_save = str(tmp_path / 'saved.xlsx')
+    data_tab.save_data_as()
+    data_tab.sheet_name = 'Data'
+    data_tab.save_data()
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    assert errors == []
+    # numbers are saved as floats, the other values keep their type
+    assert [[pair for pair in row if pair[1] not in (int, float)]
+            for row in _typed(data_tab.data)] == [
+        [pair for pair in row if pair[1] not in (int, float)]
+        for row in loaded]
+
+
+def test_dates_are_saved_to_csv_as_text(data_tab, tmp_path):
+    errors = _callback_errors(data_tab)
+    _load_xlsx(data_tab, tmp_path, HEADED_DATES)
+    data_tab.file_to_save = str(tmp_path / 'saved.csv')
+    data_tab.save_data_as()
+    assert (tmp_path / 'saved.csv').read_text('utf-8-sig').splitlines()[1] == (
+        'A,2,2025-03-04 00:00:00,13:30:00,"1 day, 6:00:00",True,1')
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    assert errors == []

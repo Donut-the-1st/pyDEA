@@ -1,4 +1,5 @@
 import csv
+import datetime
 import os
 import shutil
 import pytest
@@ -116,3 +117,16 @@ def test_xlsx_save_keeps_dmu_names(tmp_path):
     path = str(tmp_path / 'n.xlsx')
     save_data_to_xlsx(path, ['DMU', 'I1'], [['001', '2'], ['1', '4']])
     assert [row[0] for row in read_data(path)[1]] == ['001', '1']
+
+
+def test_values_that_are_not_numbers_keep_their_type(tmp_path):
+    values = [datetime.datetime(2025, 3, 4), datetime.time(13, 30),
+              datetime.timedelta(hours=30), True, False]
+    data_file = str(tmp_path / 'data.xlsx')
+    save_data_to_xlsx(data_file, ['DMU', 'a', 'b', 'c', 'd', 'e', 'f'],
+                      [['A'] + values + ['5']])
+    saved = [cell.value for cell in
+             load_workbook(data_file)['Data'][2]]
+    assert saved == ['A'] + values + [5.0]
+    assert [type(value) for value in saved[1:6]] == [
+        type(value) for value in values]
