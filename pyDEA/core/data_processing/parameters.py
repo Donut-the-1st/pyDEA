@@ -193,6 +193,19 @@ def _renamed_value(param_name, val, new_names):
     return val[:index] + name_to_add + val[index + len(value_to_compare):]
 
 
+def _restricted_categories(param_name, val):
+    ''' Returns the names of the categories of a weight restriction, none if
+        it cannot be split into its parts.
+    '''
+    try:
+        category, _ = dea_utils.find_category_name_in_restrictions(val)
+        if param_name == 'PRICE_RATIO_RESTRICTIONS':
+            return dea_utils.get_price_ratio_categories(category)
+    except AssertionError:
+        return ()
+    return (category,)
+
+
 class Parameters:
     ''' This class stores and manipulates all parameters needed to run
         DEA models. After object creation all parameter values are set
@@ -329,6 +342,36 @@ class Parameters:
         '''
         for param_name in CATEGORICAL_AND_DATA_FIELDS:
             self.update_parameter(param_name, '')
+
+    def leave_out_restrictions(self, category_names):
+        ''' Removes the weight restrictions that name one of the categories.
+
+            Args:
+                category_names (set of str): names of the categories.
+
+            Returns:
+                list of tuple of str, str: each removed restriction, with the
+                    name of the category it was removed for.
+        '''
+        left_out = []
+        for param_name in ('ABS_WEIGHT_RESTRICTIONS',
+                           'VIRTUAL_WEIGHT_RESTRICTIONS',
+                           'PRICE_RATIO_RESTRICTIONS'):
+            kept = []
+            removed = []
+            for val in sorted(self.get_set_of_parameters(param_name)):
+                named = [category for category in
+                         _restricted_categories(param_name, val)
+                         if category in category_names]
+                if named:
+                    removed.append((val, named[0]))
+                else:
+                    kept.append(val)
+            if removed:
+                self.update_parameter(param_name,
+                                      ''.join(val + ';' for val in kept))
+                left_out.extend(removed)
+        return left_out
 
     def change_category_name(self, old_name, new_name):
         ''' Changes a given category name to a new name in all parameter

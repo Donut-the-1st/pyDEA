@@ -2221,3 +2221,185 @@ def test_a_column_named_like_a_ratio_leaves_the_ratio_alone(app, tmp_path):
                     ['I1/I2 >= 3'])
     _retype(table, [(3, 'O1/I2')])
     assert _renamed_window(app) == expected
+
+
+LEFT_OUT = ('The weight restriction <{0}> was left out, because column {1} is '
+            'now called {2}. Write it again if it is meant for this column.')
+LEFT_OUT_SEVERAL = (
+    'The weight restrictions {0} were left out, because column {1} is now '
+    'called {2}. Write them again if they are meant for this column.')
+
+
+def _rename_warnings(app, monkeypatch):
+    """Returns the list that gets each warning, with the window as it was
+        when the warning was shown.
+    """
+    shown = []
+
+    def show(title, message):
+        params = app.params_frame.params
+        shown.append((message, list(app.current_categories),
+                      params.get_set_of_parameters('INPUT_CATEGORIES'),
+                      sorted(app.params_frame.input_categories_frame
+                             .category_objects),
+                      params.get_set_of_parameters('ABS_WEIGHT_RESTRICTIONS'),
+                      app.params_frame.weight_tab.abs_weights.text.get(
+                          '1.0', 'end').split('\n')))
+    monkeypatch.setattr(params_frame_gui, 'showwarning', show)
+    return shown
+
+
+def _messages(app, shown):
+    app.update_idletasks()
+    return [warning[0] for warning in shown]
+
+
+def _choose(app, tmp_path, headings, inputs, absolute=(), ratios=()):
+    """Ticks the given columns as inputs and the last column as output, and
+        types and validates restrictions.
+    """
+    table = _open_swap_data(app, tmp_path, headings)
+    for column in inputs:
+        _tick(table, column)
+    _tick(table, len(headings), output=True)
+    weights = app.params_frame.weight_tab
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        for line in lines:
+            text.text.insert('end', line + '\n')
+    weights.on_validate_weights()
+    assert not weights.weights_status_str.get()
+    return table
+
+
+@pytest.mark.parametrize('retyped', [
+    [(2, 'I3'), (3, 'I2')],
+    [(2, 'I3'), (3, ''), (3, 'I2')],
+    [(3, ''), (2, 'I3'), (3, 'I2')],
+])
+def test_a_restriction_of_another_column_is_left_out(app, tmp_path,
+                                                     monkeypatch, retyped):
+    _choose(app, tmp_path, ['I1', 'I3', 'I2', 'O1'], (1, 2))
+    expected = _renamed_window(app)
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, retyped)
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I3 <= 0.01', 'C', 'I3')]
+    # shown once everything had its new name
+    assert shown[0][1:] == (['I1', 'I3', 'I2', 'O1'], {'I1', 'I3'},
+                            ['I1', 'I3'], set(), [''] * len(shown[0][5]))
+    assert _renamed_window(app) == expected
+
+
+def test_a_restriction_of_an_unticked_column_is_left_out(app, tmp_path,
+                                                         monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I1 <= 5', 'I2 <= 0.01'])
+    _tick(table, 2)  # untick
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(1, 'I2'), (2, 'I1')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I2 <= 0.01', 'B', 'I2')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I2 <= 5'}
+
+
+def test_a_plain_rename_leaves_out_a_restriction_of_another_column(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 3),
+                    ['I2 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(2, 'X'), (1, 'I2')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I2 <= 0.01', 'B', 'I2')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == set()
+
+
+def test_restrictions_left_out_together_are_listed_in_one_warning(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01', 'I3 >= 0.001', 'I1 <= 5'],
+                    ['I3/I1 >= 2', 'I1/I2 >= 3'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [LEFT_OUT_SEVERAL.format(
+        '<I3 <= 0.01>, <I3 >= 0.001>, <I3/I1 >= 2>', 'C', 'I3')]
+    params = app.params_frame.params
+    assert params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I1 <= 5'}
+    assert params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'I1/I3 >= 3'}
+
+
+def test_each_column_has_its_own_sentence_in_one_warning(app, tmp_path,
+                                                        monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'], ['O1/I3 >= 2', 'I3/I2 >= 3'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    params = app.params_frame.params
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'N <= 5')
+    _retype(table, [(1, 'N')])
+    assert _messages(app, shown) == [
+        LEFT_OUT_SEVERAL.format(
+            '<I3 <= 0.01>, <I3/I2 >= 3>, <O1/I3 >= 2>', 'C', 'I3')
+        + '\n' + LEFT_OUT.format('N <= 5', 'B', 'N')]
+
+
+def test_correcting_a_typo_says_which_restriction_to_write_again(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['Stafff', 'I2', 'I3', 'O1'], (1, 2))
+    # written for the column with the typo, for example in a parameters file
+    params = app.params_frame.params
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'Staff <= 0.01')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(1, 'Staff')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('Staff <= 0.01', 'B', 'Staff')]
+    assert params.get_set_of_parameters('ABS_WEIGHT_RESTRICTIONS') == set()
+
+
+def test_a_heading_that_only_passes_another_name_leaves_nothing_out(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I1 <= 5', 'I2 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    # I1 is held by the first column on the way to I10
+    _retype(table, [(2, 'I'), (2, 'I1'), (2, 'I10')])
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I1 <= 5', 'I10 <= 0.01'}
+
+
+def test_ticking_a_column_keeps_the_restrictions_under_its_name(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _tick(table, 3)
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I3 <= 0.01'}
+
+
+def test_the_categorical_column_keeps_its_own_and_no_other_restrictions(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1,),
+                    ['I2 <= 5', 'I3 <= 0.01'])
+    options = app.params_frame.options_frame
+    options.change_categorical_box()
+    options.combobox_text_var.set('I2')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(2, 'C')])
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'C <= 5', 'I3 <= 0.01'}
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I3 <= 0.01', 'C', 'I3')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I3 <= 5'}
+    assert options.combobox_text_var.get() == 'I3'

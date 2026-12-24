@@ -273,3 +273,26 @@ def test_only_the_two_categories_of_a_price_ratio_are_renamed():
     assert p.get_parameter_value('ABS_WEIGHT_RESTRICTIONS') == 'o1/i2 <= 9;'
     assert p.get_parameter_value(
         'VIRTUAL_WEIGHT_RESTRICTIONS') == '0.1 <= o1/i2;'
+
+
+def test_leave_out_restrictions_that_name_a_category():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                       'i1 <= 9; 2 <= i2; i2/i1 <= 4; 0.1 <= i2 <= 5')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', 'i2 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS',
+                       'i1/i2 >= 2; 7 >= i2 / o1; i1/o1 <= 3')
+    left_out = p.leave_out_restrictions({'i2'})
+    assert sorted(left_out) == [
+        (restriction, 'i2') for restriction in (
+            '2 <= i2', '7 >= i2 / o1', 'i1/i2 >= 2', 'i2 >= 1')]
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i1', 'i2'}),
+            # another category, and one that cannot be split
+            ('ABS_WEIGHT_RESTRICTIONS',
+             {'i1 <= 9', 'i2/i1 <= 4', '0.1 <= i2 <= 5'}),
+            ('VIRTUAL_WEIGHT_RESTRICTIONS', set()),
+            ('PRICE_RATIO_RESTRICTIONS', {'i1/o1 <= 3'})):
+        assert p.get_set_of_parameters(name) == values
+    assert p.leave_out_restrictions({'i2'}) == []

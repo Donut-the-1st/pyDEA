@@ -18,6 +18,7 @@ from pyDEA.core.gui_modules.categories_checkbox_gui import CategoriesCheckBox
 from pyDEA.core.gui_modules.scrollable_frame_gui import VerticalScrolledFrame
 from pyDEA.core.data_processing.parameters import parse_parameters_from_file, Parameters
 from pyDEA.core.data_processing.parameters import CATEGORICAL_AND_DATA_FIELDS, write_parameters_to_file
+from pyDEA.core.data_processing.read_data import column_letter
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
 from pyDEA.core.gui_modules.weight_frame_gui import WeightFrame
 from pyDEA.core.gui_modules.options_frame_gui import OptionsFrame
@@ -96,6 +97,8 @@ class ParamsFrame(Notebook):
         # names of the parameters that the loaded data does not have,
         # None if no data file was loaded with the parameters
         self._missing_names = None
+        # restrictions left out that the user has not been told about
+        self._left_out = []
         self.create_widgets(weights_status_str)
 
     def create_widgets(self, weights_status_str):
@@ -354,11 +357,21 @@ class ParamsFrame(Notebook):
                 new_name (str): new name of the category.
         '''
         if old_name != new_name:
+            categorical = (
+                self.options_frame.combobox_text_var.get() == old_name)
+            listed = (
+                old_name in self.input_categories_frame.category_objects or
+                old_name in self.output_categories_frame.category_objects)
+            # no restriction follows a column that is not chosen
+            if listed or categorical:
+                self._leave_out_restrictions({old_name: new_name})
             self.input_categories_frame.change_category_name(old_name, new_name)
             self.output_categories_frame.change_category_name(old_name,
                                                               new_name)
+            if categorical and not listed:  # the lists do it for the others
+                self.params.change_category_name(old_name, new_name)
             self.weight_tab.add_weights()
-            if self.options_frame.combobox_text_var.get() == old_name:
+            if categorical:
                 self.options_frame.change_categorical_box()
                 self.options_frame.set_categorical_box(new_name)
 
@@ -374,6 +387,7 @@ class ParamsFrame(Notebook):
         '''
         # read first: the parameter follows the combobox, and changes too
         categorical = self.options_frame.combobox_text_var.get()
+        self._leave_out_restrictions(new_names)
         self.params.change_category_names(new_names)
         self.input_categories_frame.change_category_names(new_names)
         self.output_categories_frame.change_category_names(new_names)
@@ -381,6 +395,45 @@ class ParamsFrame(Notebook):
         if categorical in new_names:
             self.options_frame.change_categorical_box()
             self.options_frame.set_categorical_box(new_names[categorical])
+
+    def _leave_out_restrictions(self, new_names):
+        ''' Before chosen columns are renamed, removes the restrictions that
+            already name one of the new names and do not come with one of the
+            renamed columns: they were for another column. The user is told
+            once the window is idle, when the renaming is finished.
+        '''
+        left_out = self.params.leave_out_restrictions(
+            set(new_names.values()) - set(new_names))
+        if left_out:
+            if not self._left_out:
+                self.after_idle(self._warn_about_left_out)
+            # the table has the new names already; column A holds the DMU names
+            self._left_out.extend(
+                (restriction, name, column_letter(
+                    self.current_categories.index(name) + 2))
+                for restriction, name in left_out)
+
+    def _warn_about_left_out(self):
+        ''' Names all restrictions left out since the last warning.
+        '''
+        by_column = {}
+        for restriction, name, letter in self._left_out:
+            by_column.setdefault((letter, name), []).append(
+                '<{0}>'.format(restriction))
+        self._left_out = []
+        messages = []
+        for (letter, name), restrictions in by_column.items():
+            if len(restrictions) == 1:
+                message = ('The weight restriction {0} was left out, because '
+                           'column {1} is now called {2}. Write it again if it '
+                           'is meant for this column.')
+            else:
+                message = ('The weight restrictions {0} were left out, because '
+                           'column {1} is now called {2}. Write them again if '
+                           'they are meant for this column.')
+            messages.append(
+                message.format(', '.join(restrictions), letter, name))
+        showwarning('Warning', '\n'.join(messages))
 
     def add_categories(self, name, frame, categories_container):
         ''' Adds input or output categories to a specified widget
