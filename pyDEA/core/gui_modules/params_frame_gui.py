@@ -355,8 +355,10 @@ class ParamsFrame(Notebook):
             This method is overridden in unit tests.
         '''
         if self._data_would_stay(self.params.get_parameter_value('DATA_FILE')):
-            outcome = ('. Nothing was changed. To use these parameters with '
-                       'the data that is loaded, tick Load without data.')
+            outcome = ('. Nothing was changed. To use the options in this '
+                       'file with the data that is loaded, tick Load without '
+                       'data. The chosen columns and weight restrictions stay '
+                       'as they are.')
         else:
             outcome = '. Parameters will be loaded without data.'
         showwarning('Warning',

@@ -2642,8 +2642,9 @@ def test_parameters_naming_a_missing_data_file_change_nothing(
     data_file, shown = _missing_data_file_messages(app, tmp_path, monkeypatch)
     assert shown == [
         'Cannot load data file: ' + data_file + '. Nothing was changed. To '
-        'use these parameters with the data that is loaded, tick Load '
-        'without data.']
+        'use the options in this file with the data that is loaded, tick '
+        'Load without data. The chosen columns and weight restrictions stay '
+        'as they are.']
     assert _window_state(app) == before
     assert [_ticked(table, column) for column in (1, 2)] == ticks
     assert _scores(app) == scores
