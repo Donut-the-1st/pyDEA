@@ -18,7 +18,8 @@ from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_page
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
 from pyDEA.core.data_processing.read_data import (convert_to_dictionary,
                                                   is_blank_row,
-                                                  is_missing_value)
+                                                  is_missing_value,
+                                                  without_blank_headings)
 
 CELL_WIDTH = 10
 
@@ -236,9 +237,15 @@ class TableFrame(Frame):
         # a missing value is allowed: the run leaves out a DMU that has one
         # for a category the model uses (see leave_out_missing_values)
         return convert_to_dictionary(
-            [row for row in self.data if not is_blank_row(row)],
+            self.dmu_rows(),
             self.check_value,
             getattr(self, 'current_categories', None), allow_missing=True)
+
+    def dmu_rows(self):
+        ''' Returns the rows of data that are DMUs, used by
+            read_coefficients.
+        '''
+        return [row for row in self.data if not is_blank_row(row)]
 
     def check_value(self, count):
         ''' This method is called in read_coefficients method to check what
@@ -558,7 +565,7 @@ class TableFrameWithInputOutputBox(TableFrame):
 
             # the removed column may have held a row's only values
             for row_cells in self.cells[1:]:
-                mark_unnamed_row(row_cells)
+                mark_unnamed_row(row_cells, self.cells[0])
 
             self.frames[col].destroy()
             for i in range(col + 1, len(self.frames)):
@@ -708,6 +715,19 @@ class TableFrameWithInputOutputBox(TableFrame):
         while self.canvas.bbox(ALL)[3] <= frame_height - 20:
             self.add_row()
         self._update_scroll_region()
+
+    def headed_rows(self):
+        ''' Returns the rows of data with only the values of the columns that
+            have a heading, see without_blank_headings.
+        '''
+        return without_blank_headings(self.data, _headings(self.cells[0]))
+
+    def dmu_rows(self):
+        ''' Returns the rows of data that are DMUs: a row with no name and no
+            value in a column with a heading is not one.
+        '''
+        return [row for row, headed in zip(self.data, self.headed_rows())
+                if not is_blank_row(headed)]
 
     def check_value(self, count):
         ''' This method is called in read_coefficients method to check what
@@ -933,7 +953,7 @@ class ObserverCheckbutton(Checkbutton):
             try:
                 # col - 1  - first column contains DMU names
                 data_elem = float(self.data[row_index][col - 1])
-            except ValueError:
+            except (TypeError, ValueError):  # TypeError: a date or time
                 state = NOT_VALID_COEFF
             else:
                 state = is_valid_coeff(data_elem)
@@ -944,8 +964,8 @@ class ObserverCheckbutton(Checkbutton):
             elif state == VALID_COEFF or state == WARNING_COEFF:
                 has_one_valid_entry = True
 
-        if not has_one_valid_entry:
-            # every value is missing
+        if not has_one_valid_entry or not category_name:
+            # every value is missing, or the column has no heading
             self.disable(internal_col, category_name)
             return
         self.config(state=NORMAL)
@@ -1097,7 +1117,8 @@ class DefaultCategoriesAndDMUModifier(object):
 
     def change_state_if_needed(self, entry, entry_state, row, col):
         ''' Writes automatic category and DMU names if they were not
-            specified before. A DMU is named only when the user types.
+            specified before. Names are made up only when the user types:
+            loaded data keeps its empty names and headings.
 
             Args:
                 entry (SelfValidatingEntry): Entry widget the content
@@ -1109,13 +1130,12 @@ class DefaultCategoriesAndDMUModifier(object):
                 col (int): column index of entry widget. It is the real grid
                     value, we need to subtract 2 to get internal index.
         '''
-        if (entry_state != EMPTY_COEFF and entry_state != CELL_DESTROY and
+        if (entry.modify_data and entry_state != EMPTY_COEFF and
+                entry_state != CELL_DESTROY and
                 entry_state != CHANGE_CATEGORY_NAME):
             internal_row_index = row - 2
             dmu_name = self.cells[internal_row_index][0].text_value.get().strip()
-            # not while loaded data is shown: a row without a name in the
-            # file keeps its empty name
-            if not dmu_name and entry.modify_data:
+            if not dmu_name:
                 self.cells[internal_row_index][0].text_value.set(
                     'DMU{0}'.format(internal_row_index))
             category_name = self.cells[0][col - 1].text_value.get().strip()
@@ -1139,16 +1159,30 @@ UNNAMED_CELL_COLOUR = '#ffcccc'
 UNNAMED_CELL_STYLE = 'Unnamed.TEntry'
 
 
-def mark_unnamed_row(cells):
+def _headings(heading_cells):
+    ''' Returns the heading of each column of values, '' if it has none.
+
+        Args:
+            heading_cells (list of SelfValidatingEntry): first row of the
+                table, the cell above the DMU names first.
+    '''
+    return [cell.text_value.get().strip() for cell in heading_cells[1:]]
+
+
+def mark_unnamed_row(cells, heading_cells):
     ''' Marks the DMU name cell of a data row of the table if it is empty
-        and the row has a value, and removes the mark otherwise.
+        and the row has a value in a column with a heading, and removes the
+        mark otherwise.
 
         Args:
             cells (list of SelfValidatingEntry): cells of the row, the DMU
                 name first.
+            heading_cells (list of SelfValidatingEntry): first row of the
+                table.
     '''
-    values = [cell.text_value.get() for cell in cells]
-    if is_missing_value(values[0]) and not is_blank_row(values):
+    row = [cell.text_value.get() for cell in cells]
+    headed = without_blank_headings([row], _headings(heading_cells))[0]
+    if is_missing_value(row[0]) and not is_blank_row(headed):
         _create_unnamed_cell_style(cells[0])
         cells[0].configure(style=UNNAMED_CELL_STYLE)
     else:
@@ -1237,7 +1271,11 @@ class SelfValidatingEntry(Entry):
         self.notify_panel_observer()
         if row > 2:
             # any cell of a data row can change whether its name is marked
-            mark_unnamed_row(self.all_cells[row - 2])
+            mark_unnamed_row(self.all_cells[row - 2], self.all_cells[0])
+        else:
+            # a heading given or removed can change it for every row
+            for cells in self.all_cells[1:]:
+                mark_unnamed_row(cells, self.all_cells[0])
         if row == 2:  # possibly name of category is modified
             self.notify_observers(CHANGE_CATEGORY_NAME, row, col)
         elif col == 1 and row > 2:  # column with DMU names, strings are allowed

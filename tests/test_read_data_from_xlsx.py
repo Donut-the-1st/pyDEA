@@ -1,9 +1,13 @@
+import random
+
 import openpyxl
 import pytest
 from openpyxl.cell import Cell
 
 from pyDEA.core.data_processing.read_data import read_data, XLSXReader
 from pyDEA.core.data_processing.read_data import read_data_table
+from pyDEA.core.data_processing.read_data import (
+    column_letter, describe_blank_headings)
 from pyDEA.core.data_processing.read_data import has_non_empty_cells
 from pyDEA.core.data_processing.read_data import extract_categories
 from pyDEA.core.data_processing.read_data import extract_coefficients
@@ -376,3 +380,171 @@ def test_names_column_without_a_heading_or_without_values(tmp_path, kind,
                                                           rows, expected):
     table = read_data_table(_file(tmp_path, kind, rows))
     assert [row[:len(expected[0])] for row in table.rows] == expected
+
+
+def test_column_without_heading_is_kept(tmp_path):
+    table = read_data_table(_csv(tmp_path, '\nDMU,I,,O\nA,2,5,1\nB,4,1,3\n'))
+    assert table.categories == ['I', '', 'O']
+    assert table.column_numbers == [2, 3, 4]
+    assert table.rows[0] == ['A', 2, 5, 1]
+    assert table.row_numbers == [3, 4]  # the blank line is counted
+    assert describe_blank_headings(table, in_window=True) == [
+        'Column C has values but no heading. Type a heading to use it.']
+    assert describe_blank_headings(table, in_window=False) == [
+        'Column C has values but no heading, so it was not used.']
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_heading_of_only_spaces_and_columns_after_the_headings(tmp_path,
+                                                             kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['DMU', 'I', '  ', 'O'], ['A', 2, 'note', 1], ['B', 4, '', 3, '', 7]]))
+    assert table.categories == ['I', '', 'O', '']
+    assert table.column_numbers == [2, 3, 4, 6]
+    assert table.rows == [['A', 2, 'note', 1, ''], ['B', 4, '', 3, 7]]
+    assert [message.split(' has ')[0] for message in
+            describe_blank_headings(table, in_window=True)] == [
+        'Column C', 'Column F']
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_column_without_heading_or_values_is_not_reported(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['DMU', 'I', '', 'O'], ['A', 2, '  ', 1], ['B', 4, '', 3]]))
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [2, 4]
+    assert describe_blank_headings(table, in_window=True) == []
+    # nor in a table that has such a column
+    table.categories = ['I', '']
+    table.rows = [['A', 2, ''], ['B', 4]]
+    assert describe_blank_headings(table, in_window=True) == []
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_note_right_of_the_table_is_not_a_column(tmp_path, kind):
+    rows = [['DMU', 'I', 'O'], ['A', 2, 1], ['', '', '', '', 'Checked'],
+            ['B', 4, 3]]
+    table = read_data_table(_file(tmp_path, kind, rows))
+    assert table.categories == ['I', 'O']
+    assert table.rows == [['A', 2, 1], ['B', 4, 3]]
+    assert table.row_numbers == [2, 4]
+    # when another row gives that column a value beside other cells, the
+    # cell belongs to the column, also above that row
+    rows[3] = ['B', 4, 3, '', 9]
+    table = read_data_table(_file(tmp_path, kind, rows))
+    assert table.categories == ['I', 'O', '']
+    assert table.rows == [['A', 2, 1, ''], ['', '', '', 'Checked'],
+                          ['B', 4, 3, 9]]
+    assert table.row_numbers == [2, 3, 4]
+
+
+def test_read_data_leaves_out_columns_without_a_heading(tmp_path):
+    categories, rows, dmu_name, _ = read_data(
+        _csv(tmp_path, 'DMU,I,,O\nA,2,5,1\nB,4\n'))
+    assert categories == ['I', 'O']
+    assert rows == [['A', 2, 1], ['B', 4, '']]
+    assert dmu_name == 'DMU'
+
+
+def test_column_letter():
+    assert [column_letter(number) for number in [1, 26, 27]] == ['A', 'Z', 'AA']
+
+
+def test_read_data_has_no_row_that_is_empty_without_its_columns(tmp_path):
+    categories, rows, _, _ = read_data(
+        _csv(tmp_path, 'DMU,I,O\nA,2,1\n,,,,Source:,Stats NZ\n'))
+    assert categories == ['I', 'O']
+    assert rows == [['A', 2, 1]]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_lone_value_in_a_column_without_a_heading_is_kept(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['DMU', 'I', '', 'O'], ['A', 2, 5, 1], ['', '', 7],
+        # a column that only ever has a lone cell is still a note
+        ['', '', '', '', 'Note'], ['', '', '', '', 'Another note']]))
+    assert table.categories == ['I', '', 'O']
+    assert table.rows == [['A', 2, 5, 1], ['', '', 7, '']]
+    assert table.row_numbers == [2, 3]
+
+
+def test_every_row_has_a_value_for_every_column(tmp_path):
+    table = read_data_table(_csv(
+        tmp_path, 'DMU,I,O\nA\nB,4\nC,1,2\n,,,,Source:,Stats NZ\n'))
+    assert table.rows == [['A', '', '', '', ''], ['B', 4, '', '', ''],
+                          ['C', 1, 2, '', ''],
+                          ['', '', '', 'Source:', 'Stats NZ']]
+
+
+TITLE_LEFT_OF_THE_NAMES = [['Bank data'], ['', 'DMU', 'I', 'O'],
+                           ['', 'A', 2, 1], ['', 'B', 4, 3]]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_heading_left_of_the_names_is_not_a_category(tmp_path, kind):
+    data_file = _file(tmp_path, kind, TITLE_LEFT_OF_THE_NAMES)
+    table = read_data_table(data_file)
+    assert table.categories == ['', '']
+    assert table.column_numbers == [3, 4]
+    assert table.rows == [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    assert table.dmu_name == ''
+    assert read_data(data_file)[:2] == ([], [['DMU'], ['A'], ['B']])
+
+
+def _random_grid(rng):
+    ''' Rows of cells, each empty or with a value that says where it is, so
+        that a value in the wrong column shows. The first rows are sparse
+        sometimes, as a title is.
+    '''
+    nb_cols = rng.randint(1, 5)
+    grid = []
+    for row in range(rng.randint(1, 6)):
+        filled = rng.choice([0.2, 0.6, 0.9])
+        grid.append([str(100 * row + col + 1) if rng.random() < filled
+                     else '' for col in range(nb_cols)])
+    if rng.random() < 0.3:  # a title: one cell
+        column = rng.randrange(nb_cols)
+        if rng.random() < 0.5:  # left of the whole table
+            column = 0
+            for row in grid:
+                row[0] = ''
+        grid.insert(0, [str(column + 1) if col == column else ''
+                        for col in range(nb_cols)])
+    return grid
+
+
+def _cell(grid, row_number, column_number):
+    row = grid[row_number - 1]
+    return row[column_number - 1] if column_number <= len(row) else ''
+
+
+@pytest.mark.parametrize('kind, nb_tables', [('csv', 1500), ('xlsx', 150)])
+def test_each_category_has_the_values_of_its_own_column(tmp_path, kind,
+                                                        nb_tables):
+    rng = random.Random(1)
+    for _ in range(nb_tables):
+        grid = _random_grid(rng)
+        if not any(any(row) for row in grid):
+            continue
+        written = grid
+        if kind == 'csv':  # rows that end early
+            written = [row if rng.random() < 0.5 else
+                       row[:max([i + 1 for i, cell in enumerate(row) if cell],
+                                default=0)] for row in grid]
+        table = read_data_table(_file(tmp_path, kind, written))
+        header = next(number for number, row in enumerate(grid, start=1)
+                      if any(row))
+        columns = table.column_numbers
+        assert columns == sorted(set(columns)), grid
+        assert len(table.categories) == len(columns), grid
+        for category, column in zip(table.categories, columns):
+            assert str(category) == _cell(grid, header, column), grid
+        for row, row_number in zip(table.rows, table.row_numbers):
+            assert len(row) == 1 + len(columns), grid
+            for value, column in zip(row[1:], columns):
+                cell = _cell(grid, row_number, column)
+                assert value == (float(cell) if cell else ''), grid
+            # the name is left of every category
+            if row[0] != '':
+                name_column = int(row[0]) % 100
+                assert all(name_column < column for column in columns), grid
