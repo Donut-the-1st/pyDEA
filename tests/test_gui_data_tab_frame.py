@@ -2513,3 +2513,92 @@ def test_a_repeated_heading_that_no_parameter_names_is_not_mentioned(
     assert _load_warnings(app, tmp_path, monkeypatch,
                           'DMU,I1,O1,I2,I2\nA,2,1,3,1\nB,4,3,1,1\n',
                           'I1') == []
+
+
+HUNDRED = 'DMU,I,O\n' + ''.join(
+    'D{0},{1},{2}\n'.format(i, 10 + i % 7, 5 + i % 3) for i in range(100))
+
+
+def _go_to_page(app, page):
+    navigation = app.data_frame.data_tab.navigation_frame
+    navigation.current_page_str.set(page)
+    navigation.on_page_change()
+
+
+def _shown_values(table):
+    """The value shown in the third column beside each DMU on the page."""
+    return {table.cells[row][0].get(): table.cells[row][3].get()
+            for row in range(1, table.nb_rows) if table.cells[row][0].get()}
+
+
+@pytest.mark.parametrize('page_when_added, page_typed', [
+    (1, 1), (2, 2), (99, 99), (1, 3), (3, 1)])
+def test_a_value_typed_in_a_new_column_is_stored_for_its_dmu(
+        app, tmp_path, page_when_added, page_typed):
+    table = _open(app, tmp_path, HUNDRED)
+    data = app.data_frame.data_tab.data
+    _go_to_page(app, page_when_added)
+    table.add_column()
+    table.cells[0][3].text_value.set('P')
+    _go_to_page(app, page_typed)
+    name = table.cells[2][0].get()
+    table.cells[2][3].text_value.set('777')
+    assert [row[0] for row in data if len(row) > 3 and row[3] != ''] == [name]
+    assert len(data) == 100
+    assert _shown_values(table)[name] == '777'
+    _go_to_page(app, page_typed + 1 if page_typed == 1 else 1)
+    assert set(_shown_values(table).values()) == {''}
+
+
+def test_a_new_column_filled_page_by_page_keeps_every_value(app, tmp_path,
+                                                          monkeypatch):
+    table = _open(app, tmp_path, HUNDRED)
+    data_tab = app.data_frame.data_tab
+    table.add_column()
+    table.cells[0][3].text_value.set('O2')
+    want = {'D{0}'.format(i): str(10 + i) for i in range(100)}
+    # page by page, then each shown again
+    pages = range(1, 100 // (table.nb_rows - 1) + 2)
+    for page in pages:
+        _go_to_page(app, page)
+        for row in range(1, table.nb_rows):
+            name = table.cells[row][0].get()
+            if name:
+                table.cells[row][3].text_value.set(want[name])
+    assert {row[0]: row[3] for row in data_tab.data} == want
+    for page in pages:
+        _go_to_page(app, page)
+        shown = _shown_values(table)
+        assert shown == {name: want[name] for name in shown}
+    saved = tmp_path / 'saved.csv'
+    data_tab.save_data_to_given_file(str(saved))
+    lines = saved.read_text().splitlines()[1:]
+    assert {line.split(',')[0]: line.split(',')[3] for line in lines} == want
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    _tick(table, 3, output=True)
+    typed = _scores(app)
+    _open(app, tmp_path, saved.read_text(), 'again.csv')
+    for column, output in ((1, False), (2, True), (3, True)):
+        _tick(table, column, output)
+    assert _scores(app) == typed
+    assert len(typed) == 100
+
+
+@pytest.mark.parametrize('page', [1, 2, 99])
+def test_a_value_typed_in_a_new_column_of_an_added_row(app, tmp_path, page):
+    table = _open(app, tmp_path, HUNDRED)
+    data = app.data_frame.data_tab.data
+    _go_to_page(app, page)
+    table.add_column()
+    table.cells[0][3].text_value.set('P')
+    app.data_frame.data_tab.table_modifier_frame.add_rows()
+    last = table.nb_rows - 1
+    name = table.cells[last][0].get()
+    table.cells[last][3].text_value.set('777')
+    stored = [row[0] for row in data if len(row) > 3 and row[3] == '777']
+    # a row below the data gets a name made up for it
+    assert stored == [name or table.cells[last][0].get()]
+    assert table.cells[last][3].get() == '777'
+    assert [row[:3] for row in data[:100]] == [
+        ['D{0}'.format(i), 10 + i % 7, 5 + i % 3] for i in range(100)]
