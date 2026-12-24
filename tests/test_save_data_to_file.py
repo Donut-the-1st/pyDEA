@@ -110,3 +110,9 @@ def test_csv_preserves_input_precision_and_quoted_names(tmp_path):
         assert list(csv.reader(stream)) == [
             categories, *[[str(value) for value in row] for row in data]]
     assert read_data(str(path)) == (categories[1:], data, 'DMU', '')
+
+
+def test_xlsx_save_keeps_dmu_names(tmp_path):
+    path = str(tmp_path / 'n.xlsx')
+    save_data_to_xlsx(path, ['DMU', 'I1'], [['001', '2'], ['1', '4']])
+    assert [row[0] for row in read_data(path)[1]] == ['001', '1']

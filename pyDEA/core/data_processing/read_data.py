@@ -301,7 +301,8 @@ def describe_missing_values(missing):
     by_dmu = OrderedDict()
     for dmu, category in missing:
         by_dmu.setdefault(dmu, []).append(category)
-    return '; '.join('{0} (no value for {1})'.format(dmu, ', '.join(cats))
+    return '; '.join('{0} (no value for {1})'.format(category_text(dmu),
+                                                    ', '.join(cats))
                      for dmu, cats in by_dmu.items())
 
 
@@ -309,7 +310,8 @@ def describe_left_out_dmus(left_out):
     ''' Describes DMUs left out because of missing values (see
         leave_out_missing_values) in one line.
     '''
-    return '; '.join('{0} (no value for {1})'.format(dmu, ', '.join(missing))
+    return '; '.join('{0} (no value for {1})'.format(category_text(dmu),
+                                                    ', '.join(missing))
                      for dmu, missing in left_out)
 
 

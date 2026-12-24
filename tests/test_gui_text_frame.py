@@ -29,12 +29,18 @@ def test_write(text_frame):
     text_frame.write(0, 0, 'A')
     assert text_frame.text.get(1.0, END) == '\nA\n'
     text_frame.write(0, 1, '123')
-    assert text_frame.text.get(1.0, END) == '\nA\t123.000000\n'
+    assert text_frame.text.get(1.0, END) == '\nA\t123\n'
     text_frame.write(1, 0, 'new text')
-    assert text_frame.text.get(1.0, END) == '\nA\t123.000000\nnew text\n'
+    assert text_frame.text.get(1.0, END) == '\nA\t123\nnew text\n'
     text_frame.write(1, 1, '3.6')
     assert text_frame.text.get(
-        1.0, END) == '\nA\t123.000000\nnew text\t3.600000\n'
+        1.0, END) == '\nA\t123\nnew text\t3.6\n'
     text_frame.write(2, 1, 'haha')
     assert text_frame.text.get(
-        1.0, END) == '\nA\t123.000000\nnew text\t3.600000\n\thaha\n'
+        1.0, END) == '\nA\t123\nnew text\t3.6\n\thaha\n'
+
+
+def test_write_name(text_frame):
+    text_frame.write_name(0, 0, 2019)
+    text_frame.write_name(1, 0, '001')
+    assert text_frame.text.get(1.0, END) == '\n2019\n001\n'

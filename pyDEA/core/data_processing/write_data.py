@@ -12,6 +12,7 @@ from itertools import chain
 from collections import defaultdict
 
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
+from pyDEA.core.data_processing.read_data import category_text
 from pyDEA.core.data_processing.targets_and_slacks import calculate_target
 from pyDEA.core.data_processing.targets_and_slacks import calculate_radial_reduction
 from pyDEA.core.data_processing.targets_and_slacks import calculate_non_radial_reduction
@@ -20,6 +21,17 @@ from pyDEA.core.utils.progress_recorders import NullProgress
 # written in the Classification column of the peers sheet for DMUs that
 # have no returns-to-scale classification
 RTS_NOT_AVAILABLE = 'n/a'
+
+
+def _write_dmu_name(work_sheet, row_index, column_index, name):
+    ''' Writes a DMU name with the sheet's write_name, which keeps a name
+        that is a number free of decimals.
+
+        A sheet need only have a write method (and a name), so a sheet
+        without write_name gets the name through write.
+    '''
+    write_name = getattr(work_sheet, 'write_name', work_sheet.write)
+    write_name(row_index, column_index, name)
 
 
 class SheetWithParameters(object):
@@ -86,8 +98,9 @@ class SheetWithParameters(object):
                 by_dmu.setdefault(dmu_code, []).append(category)
             for dmu_code in input_data.DMU_codes_in_added_order:
                 if dmu_code in by_dmu:
-                    work_sheet.write(row_index, 0,
-                                     input_data.get_dmu_user_name(dmu_code))
+                    _write_dmu_name(
+                        work_sheet, row_index, 0,
+                        input_data.get_dmu_user_name(dmu_code))
                     work_sheet.write(row_index, 1,
                                      ', '.join(sorted(by_dmu[dmu_code])))
                     row_index += 1
@@ -99,7 +112,7 @@ class SheetWithParameters(object):
             work_sheet.write(row_index, 1, 'No value for')
             row_index += 1
             for dmu, missing in left_out_dmus:
-                work_sheet.write(row_index, 0, dmu)
+                _write_dmu_name(work_sheet, row_index, 0, dmu)
                 work_sheet.write(row_index, 1, ', '.join(missing))
                 row_index += 1
         return row_index
@@ -167,8 +180,8 @@ class SheetOnionRank(object):
             ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
             row_index = start_row_index + 3
             for dmu_code in ordered_dmu_codes:
-                work_sheet.write(
-                    row_index, 0,
+                _write_dmu_name(
+                    work_sheet, row_index, 0,
                     solution._input_data.get_dmu_user_name(dmu_code))
                 if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     work_sheet.write(row_index, 1,
@@ -244,8 +257,9 @@ class SheetWithCategoricalVar(object):
         row_index = 0
         for count, dmu_code in enumerate(ordered_dmu_codes):
             row_index = start_row_index + count + 2
-            work_sheet.write(
-                row_index, 0, solution._input_data.get_dmu_user_name(dmu_code))
+            _write_dmu_name(
+                work_sheet, row_index, 0,
+                solution._input_data.get_dmu_user_name(dmu_code))
             if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                 work_sheet.write(
                     row_index, 1, solution.get_efficiency_score(dmu_code))
@@ -318,7 +332,7 @@ class SheetWithCategoricalVar(object):
         ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
         for dmu_code in ordered_dmu_codes:
             dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
-            work_sheet.write(row_index, 0, dmu_name)
+            _write_dmu_name(work_sheet, row_index, 0, dmu_name)
 
             if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                 work_sheet.write(
@@ -475,7 +489,8 @@ class SheetWithCategoricalVar(object):
                 for warning in solution.get_numerical_warnings(dmu_code):
                     start_row_index += 1
                     work_sheet.write(start_row_index, 0, '{0}: {1}'.format(
-                        solution._input_data.get_dmu_user_name(dmu_code),
+                        category_text(solution._input_data.get_dmu_user_name(
+                            dmu_code)),
                         warning))
         work_sheet.write(start_row_index + 1, 0, 'DMU')
         work_sheet.write(start_row_index + 1, 1, 'Category')
@@ -491,8 +506,9 @@ class SheetWithCategoricalVar(object):
         ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
         row_index = start_row_index + 2
         for dmu_code in ordered_dmu_codes:
-            work_sheet.write(
-                row_index, 0, solution._input_data.get_dmu_user_name(dmu_code))
+            _write_dmu_name(
+                work_sheet, row_index, 0,
+                solution._input_data.get_dmu_user_name(dmu_code))
 
             if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
 
@@ -769,8 +785,9 @@ def create_sheet_peers(work_sheet, solution, start_row_index, params_str):
     ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
     row_index = start_row_index + 2
     for dmu_code in ordered_dmu_codes:
-        work_sheet.write(row_index, 0, solution._input_data.get_dmu_user_name(
-            dmu_code))
+        _write_dmu_name(
+            work_sheet, row_index, 0,
+            solution._input_data.get_dmu_user_name(dmu_code))
         if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
             lambda_vars = solution.get_lambda_variables(dmu_code)
 #            sum_of_lambda_values = 0
@@ -782,7 +799,7 @@ def create_sheet_peers(work_sheet, solution, start_row_index, params_str):
             for dmu, lambda_value in lambda_vars.items():
                 if lambda_value:
                     dmu_name = solution._input_data.get_dmu_user_name(dmu)
-                    work_sheet.write(row_index, 2, dmu_name)
+                    _write_dmu_name(work_sheet, row_index, 2, dmu_name)
                     work_sheet.write(row_index, 3, lambda_value)
                     if write_classification and once:
                         # a DMU can be optimal here but have no
@@ -832,7 +849,8 @@ def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
         if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
             if solution.is_efficient(dmu_code):
                 dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
-                work_sheet.write(start_row_index + 1, column_index, dmu_name)
+                _write_dmu_name(work_sheet, start_row_index + 1, column_index,
+                                dmu_name)
                 column_index += 1
 
     work_sheet.write(start_row_index + 2, 0, 'DMU')
@@ -842,7 +860,7 @@ def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
     for dmu_code in ordered_dmu_codes:
 
         dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
-        work_sheet.write(row_index, 0, dmu_name)
+        _write_dmu_name(work_sheet, row_index, 0, dmu_name)
 
         if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
             column_index = 1

@@ -4,6 +4,7 @@
 
 import os
 
+from pyDEA.core.data_processing.read_data import category_text
 from pyDEA.core.utils.dea_utils import create_unique_file, format_data
 
 
@@ -88,6 +89,17 @@ class SolutionTextWriter(object):
         self.current_row = row_index
         self.current_col = column_index
         self.write_fnc(self.format_field(data))
+
+    def write_name(self, row_index, column_index, name):
+        ''' Writes a DMU name (see write). A name read from a number cell
+            is written as its plain number, without six decimals.
+
+            Args:
+                row_index (int): index of the row.
+                column_index (int): index of the column.
+                name (str, int or double): DMU name.
+        '''
+        self.write(row_index, column_index, category_text(name))
 
     def format_field(self, data):
         ''' Formats data for one cell (see format_data), so that a

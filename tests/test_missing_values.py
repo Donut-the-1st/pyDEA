@@ -425,3 +425,8 @@ def test_super_efficiency_with_virtual_restriction_on_a_rare_input():
             USE_SUPER_EFFICIENCY='yes',
             VIRTUAL_WEIGHT_RESTRICTIONS='I2 >= 0.2')
         assert set(solution.lp_status) == set(input_data.DMU_codes)
+
+
+def test_description_of_a_number_name_has_no_decimals():
+    assert describe_missing_values([(2019.0, 'O1'), (2.5, 'I1')]) == (
+        '2019 (no value for O1); 2.5 (no value for I1)')

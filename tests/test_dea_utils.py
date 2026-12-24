@@ -12,7 +12,7 @@ from tests.utils_for_tests import DEA_example_data
 
 def test_format_data():
     assert dea_utils.format_data('test') == 'test'
-    assert dea_utils.format_data('0.05') == '0.050000'
+    assert dea_utils.format_data('0.05') == '0.05'
     assert dea_utils.format_data(0.123456789) == '0.123457'
     assert dea_utils.format_data(0.1234500000) == '0.123450'
 

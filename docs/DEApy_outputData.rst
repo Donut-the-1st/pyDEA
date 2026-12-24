@@ -12,6 +12,12 @@ information of all runs (if multiple runs were selected by checking
 several returns to scale or using *Both* for orientation) whereas for the CSV results, the following items are
 individual .csv files.
 
+DMU names and other text are written as they are in the data, so *001*,
+*1* and *1e3* stay different. Numbers have six decimals in CSV files. A
+DMU name that is a number is written without them (*2019*), and stays a
+number in the Excel file. Excel itself shows *001* in a CSV file as 1;
+the Excel results file does not have this limit.
+
 -  *Efficiency Scores – always first sheet*: Lists efficiency scores of
    all DMUs on sheet *EfficiencyScores* and slacks on sheet *Slacks*.
 

@@ -2,11 +2,14 @@ import os
 import shutil
 import csv
 import math
-from openpyxl import load_workbook
+import pytest
+from openpyxl import Workbook, load_workbook
 
 from pyDEA.main import main
-from pyDEA.core.data_processing.parameters import parse_parameters_from_file
+from pyDEA.core.data_processing.parameters import (
+    Parameters, parse_parameters_from_file)
 from pyDEA.core.utils.dea_utils import auto_name_if_needed
+from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 
 def check_result_workbook(filename):
@@ -80,3 +83,72 @@ def test_main_csv():
     assert os.path.exists(auto_name) is True
     check_result_workbook(auto_name)
     os.remove(auto_name)
+
+
+@pytest.mark.parametrize('model_type', ['', 'SBM'])
+def test_results_show_dmu_names_as_typed(tmp_path, model_type):
+    names = [2019, 2.5, '001', 'E', 1000.0]
+    book = Workbook()
+    for row in (['DMU', 'I1', 'I2', 'O1'], [2019, 0, 2, 5], [2.5, 4, 1, 3],
+                ['001', 5, 5, 5], ['E', 6, 6, 2], [1000.0, 7, 7, None]):
+        book.active.append(row)
+    data_file = str(tmp_path / 'names.xlsx')
+    book.save(data_file)
+    params = Parameters()
+    for name, value in (
+            ('DATA_FILE', data_file), ('INPUT_CATEGORIES', 'I1;I2'),
+            ('OUTPUT_CATEGORIES', 'O1'), ('DEA_FORM', 'env'),
+            ('RETURN_TO_SCALE', 'VRS'), ('ORIENTATION', 'input'),
+            ('MODEL_TYPE', model_type), ('PEEL_THE_ONION', 'yes'),
+            ('OUTPUT_FILE', str(tmp_path / 'out.csv'))):
+        params.update_parameter(name, value)
+
+    RunMethodTerminal(params, '', 'csv', '').run(params)
+
+    sheets = {}
+    for sheet_file in (tmp_path / 'out').glob('*.csv'):
+        with open(sheet_file, newline='') as stream:
+            sheets[sheet_file.stem] = list(csv.reader(stream))
+    written = {'2019', '2.5', '001', 'E'}
+    for sheet in ('EfficiencyScores', 'Peers', 'InputOutputWeights',
+                  'Targets', 'OnionRank', 'PeerCount'):
+        assert written <= {row[0] for row in sheets[sheet] if row}, sheet
+    # csv files have no empty cell for the column left out before Peer
+    assert {row[1] for row in sheets['Peers'][3:] if row} <= written
+    assert set(sheets['PeerCount'][2][1:]) <= written
+    assert ['1000', 'O1'] in sheets['Parameters']
+    if model_type == 'SBM':
+        assert any(row and row[0].startswith('2019: SBM')
+                   for row in sheets['Targets'])
+
+
+def _run_number_names(tmp_path, output_file, **parameters):
+    book = Workbook()
+    for row in (['DMU', 'I1', 'O1', 'O2'], [2019, 2, 5, None],
+                [2.5, 4, 3, 2], ['001', 5, 5, 5]):
+        book.active.append(row)
+    data_file = str(tmp_path / 'names.xlsx')
+    book.save(data_file)
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=data_file, INPUT_CATEGORIES='I1',
+            OUTPUT_CATEGORIES='O1;O2', DEA_FORM='env',
+            RETURN_TO_SCALE='CRS', ORIENTATION='input',
+            OUTPUT_FILE=str(tmp_path / output_file), **parameters).items():
+        params.update_parameter(name, value)
+    RunMethodTerminal(params, '', 'xlsx', '').run(params)
+
+
+def test_xlsx_results_keep_a_number_name_as_a_number(tmp_path):
+    _run_number_names(tmp_path, 'out.xlsx', MISSING_VALUES='dummy values')
+    book = load_workbook(tmp_path / 'out.xlsx')
+    rows = list(book['EfficiencyScores'].values)
+    assert [row[0] for row in rows[2:]] == [2019, 2.5, '001']
+    assert (2019, 'O2') in [row[:2] for row in book['Parameters'].values]
+
+
+def test_dummy_values_list_writes_a_number_name_without_decimals(tmp_path):
+    _run_number_names(tmp_path, 'out.csv', MISSING_VALUES='dummy values')
+    with open(tmp_path / 'out' / 'Parameters.csv', newline='') as stream:
+        rows = list(csv.reader(stream))
+    assert ['2019', 'O2'] in rows
