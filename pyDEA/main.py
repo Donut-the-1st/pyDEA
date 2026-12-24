@@ -27,6 +27,9 @@ def main(filename, output_format='xlsx', output_dir='', sheet_name_usr=''):
                 in csv format,
                 this value is ignored.
 
+        Returns:
+            int: exit code, 1 if an error was shown (results may still have
+                been written), 0 otherwise.
     '''
     print('Params file', filename, 'output_format', output_format,
           'output_dir', output_dir, 'sheet_name_usr', sheet_name_usr)
@@ -42,6 +45,7 @@ def main(filename, output_format='xlsx', output_dir='', sheet_name_usr=''):
     run_method.run(params)
     clean_up_pickled_files()
     logger.info('pyDEA exited.')
+    return 1 if run_method.has_errors else 0
 
 if __name__ == '__main__':
     # redirected output on Windows cannot show every name: escape the
@@ -70,7 +74,7 @@ if __name__ == '__main__':
                          '(optional, if not specified, data is read from'
                          ' the first sheet)')
     try:
-        main(*args)
+        sys.exit(main(*args))
     except Exception as excinfo:
         logger.error(excinfo)
         raise    

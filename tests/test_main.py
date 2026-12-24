@@ -1,5 +1,7 @@
 import os
 import shutil
+import subprocess
+import sys
 import csv
 import math
 import pytest
@@ -153,3 +155,62 @@ def test_dummy_values_list_writes_a_number_name_without_decimals(tmp_path):
     with open(tmp_path / 'out' / 'Parameters.csv', newline='') as stream:
         rows = list(csv.reader(stream))
     assert ['2019', 'O2'] in rows
+
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _write_run(tmp_path, data, **parameters):
+    ''' Writes csv data and a parameters file for it, and returns the path
+        to the parameters file.
+    '''
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(data)
+    values = dict(
+        DATA_FILE=data_file, INPUT_CATEGORIES='x', OUTPUT_CATEGORIES='y',
+        DEA_FORM='env', RETURN_TO_SCALE='VRS', ORIENTATION='input',
+        OUTPUT_FILE=tmp_path / 'out.csv')
+    values.update(parameters)
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(''.join(
+        '<{0}> {{{1}}}\n'.format(name, value)
+        for name, value in values.items()))
+    return str(params_file)
+
+
+TEXT_CELL = 'DMU,x,y\nA,1,10\nB,many,1\n'
+
+
+@pytest.mark.parametrize('data', [
+    'DMU,x,y\nA,1,10\nB,4,1\n',
+    # B is left out with a warning
+    'DMU,x,y\nA,1,10\nB,,1\n'], ids=['good', 'warning'])
+def test_main_returns_0_without_errors(tmp_path, data):
+    assert main(_write_run(tmp_path, data), 'csv') == 0
+    assert (tmp_path / 'out' / 'EfficiencyScores.csv').exists()
+
+
+def test_main_returns_1_for_a_text_cell(tmp_path, capsys):
+    assert main(_write_run(tmp_path, TEXT_CELL), 'csv') == 1
+    assert 'many' in capsys.readouterr().out
+
+
+def test_main_returns_1_when_peel_the_onion_stops_early(tmp_path, capsys):
+    # with this weight restriction B has no valid score, so only A gets a
+    # tier; the results are still written
+    params_file = _write_run(
+        tmp_path, 'DMU,x,y\nA,1,10\nB,4,1\nC,2,5\n',
+        VIRTUAL_WEIGHT_RESTRICTIONS='y >= 0.5', PEEL_THE_ONION='yes')
+    assert main(params_file, 'csv') == 1
+    assert 'Peel the onion stopped early' in capsys.readouterr().out
+    assert (tmp_path / 'out' / 'OnionRank.csv').exists()
+
+
+@pytest.mark.parametrize('data, exit_code', [
+    ('DMU,x,y\nA,1,10\nB,4,1\n', 0), (TEXT_CELL, 1)], ids=['good', 'error'])
+def test_command_line_exit_code(tmp_path, data, exit_code):
+    result = subprocess.run(
+        [sys.executable, '-m', 'pyDEA.main', _write_run(tmp_path, data),
+         'csv'], cwd=tmp_path, env=dict(os.environ, PYTHONPATH=REPO_ROOT),
+        capture_output=True)
+    assert result.returncode == exit_code, result.stderr
