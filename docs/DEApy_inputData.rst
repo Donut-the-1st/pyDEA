@@ -40,7 +40,8 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    DMUs that have no name or share one. Names are compared as text, so the
    number 1 and the text "1" are the same name. The rows are those of the
    file on the command line, and of the table (the headings are row 1) in
-   the window.
+   the window. The window also gives the empty name cell of a row with
+   values a light red background.
 
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).

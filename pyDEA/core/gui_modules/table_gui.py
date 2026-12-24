@@ -7,7 +7,7 @@
 '''
 from tkinter import S, N, E, W, END, VERTICAL, HORIZONTAL, ALL
 from tkinter import IntVar, DISABLED, StringVar, NORMAL
-from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton
+from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton, Style
 
 from pyDEA.core.gui_modules.scrollable_frame_gui import MouseWheel
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF, VALID_COEFF
@@ -555,6 +555,10 @@ class TableFrameWithInputOutputBox(TableFrame):
                             for j in range(column_index, self.nb_cols):
                                 self.cells[row][j].data_column -= 1
                         self.panel_text_observer.change_state_if_needed()
+
+            # the removed column may have held a row's only values
+            for row_cells in self.cells[1:]:
+                mark_unnamed_row(row_cells)
 
             self.frames[col].destroy()
             for i in range(col + 1, len(self.frames)):
@@ -1129,6 +1133,44 @@ class DefaultCategoriesAndDMUModifier(object):
                 self.cells[0][col - 1].text_value.set(name)
 
 
+# background of the empty DMU name of a row with values: invalid cells have
+# red text, which shows nothing in an empty cell
+UNNAMED_CELL_COLOUR = '#ffcccc'
+UNNAMED_CELL_STYLE = 'Unnamed.TEntry'
+
+
+def mark_unnamed_row(cells):
+    ''' Marks the DMU name cell of a data row of the table if it is empty
+        and the row has a value, and removes the mark otherwise.
+
+        Args:
+            cells (list of SelfValidatingEntry): cells of the row, the DMU
+                name first.
+    '''
+    values = [cell.text_value.get() for cell in cells]
+    if is_missing_value(values[0]) and not is_blank_row(values):
+        _create_unnamed_cell_style(cells[0])
+        cells[0].configure(style=UNNAMED_CELL_STYLE)
+    else:
+        cells[0].configure(style='')
+
+
+def _create_unnamed_cell_style(widget):
+    ''' Creates the style of a marked cell, once per Tk interpreter. The
+        field of the default theme is borrowed, because the fields of the
+        Windows themes cannot be coloured.
+    '''
+    style = Style(widget)
+    if 'Unnamed.field' in style.element_names():
+        return
+    style.element_create('Unnamed.field', 'from', 'default', 'Entry.field')
+    style.layout(UNNAMED_CELL_STYLE, [('Unnamed.field', {
+        'sticky': 'nswe', 'border': '1', 'children': [('Entry.padding', {
+            'sticky': 'nswe', 'children': [('Entry.textarea', {
+                'sticky': 'nswe'})]})]})])
+    style.configure(UNNAMED_CELL_STYLE, fieldbackground=UNNAMED_CELL_COLOUR)
+
+
 class SelfValidatingEntry(Entry):
     ''' This class implement Entry widget that knows how to highlight
         invalid data. It also notifies other widgets if the content of
@@ -1182,7 +1224,8 @@ class SelfValidatingEntry(Entry):
 
     def on_text_changed(self, *args):
         ''' This method is called each time the content of Entry is modified.
-            It highlights invalid data, changes data if needed and notifies
+            It highlights invalid data and an empty DMU name, changes data if
+            needed and notifies
             other objects when data was changed.
             Args are provided by StringVar trace method, but are not used.
         '''
@@ -1192,6 +1235,9 @@ class SelfValidatingEntry(Entry):
         row = int(info['row'])
 
         self.notify_panel_observer()
+        if row > 2:
+            # any cell of a data row can change whether its name is marked
+            mark_unnamed_row(self.all_cells[row - 2])
         if row == 2:  # possibly name of category is modified
             self.notify_observers(CHANGE_CATEGORY_NAME, row, col)
         elif col == 1 and row > 2:  # column with DMU names, strings are allowed

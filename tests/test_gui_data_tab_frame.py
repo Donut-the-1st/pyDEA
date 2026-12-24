@@ -1,11 +1,13 @@
 from tkinter import StringVar, Tk
-from tkinter.ttk import Frame
+from tkinter.ttk import Frame, Style
 import os
 import shutil
 from types import SimpleNamespace
 import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
+from pyDEA.core.gui_modules.table_gui import (
+    UNNAMED_CELL_COLOUR, UNNAMED_CELL_STYLE)
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.utils.run_routine import RunMethodGUI
@@ -337,3 +339,100 @@ def test_empty_rows_of_the_table_are_not_dmus(data_tab):
     # the empty rows keep their place in the numbering
     assert run.errors == [
         'DMU <A> appears more than once, in rows 2 and 7.']
+
+
+def _marked_rows(data_tab):
+    ''' Table rows (the headings are row 0) with a marked name cell.
+    '''
+    marked = []
+    for row, cells in enumerate(data_tab.table.cells):
+        for col, cell in enumerate(cells):
+            if str(cell.cget('style')) == UNNAMED_CELL_STYLE:
+                assert col == 0
+                marked.append(row)
+    return marked
+
+
+def _load(data_tab, tmp_path, text, name='data.csv'):
+    data_file = tmp_path / name
+    data_file.write_text(text)
+    data_tab.show_loaded_data(str(data_file))
+    return data_tab.table.cells
+
+
+UNNAMED_SECOND_ROW = 'DMU,I,O\nA,2,1\n,4,3\nC,5,5\n'
+
+
+def test_empty_name_of_a_row_with_values_is_marked(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    # not the empty rows below the data
+    assert _marked_rows(data_tab) == [2]
+    # a red background: red text shows nothing in an empty cell
+    assert str(Style(data_tab).lookup(
+        UNNAMED_CELL_STYLE, 'fieldbackground')) == UNNAMED_CELL_COLOUR
+
+
+def test_mark_goes_with_a_name_and_comes_back_without(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][0].text_value.set('B')
+    assert _marked_rows(data_tab) == []
+    cells[2][0].text_value.set('')
+    assert _marked_rows(data_tab) == [2]
+    cells[1][0].text_value.set('  ')
+    assert _marked_rows(data_tab) == [1, 2]
+
+
+def test_mark_goes_with_an_automatic_name(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].text_value.set('6')
+    assert cells[2][0].text_value.get() != ''
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_the_values_are_cleared(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].delete(0, 'end')
+    assert _marked_rows(data_tab) == [2]
+    cells[2][2].delete(0, 'end')
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_the_data_is_cleared(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    data_tab.clear_all()
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_another_file_is_loaded(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\nB,4,3\n', 'named.csv')
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_follows_its_row_between_pages(data_tab, tmp_path):
+    text = 'DMU,I,O\nA,2,1\n,4,3\n' + ''.join(
+        'D{0},1,1\n'.format(i) for i in range(100))
+    _load(data_tab, tmp_path, text)
+    rows_per_page = data_tab.table.nb_rows - 1
+    assert rows_per_page < len(data_tab.data)
+    assert _marked_rows(data_tab) == [2]
+    data_tab.table.display_data(rows_per_page)
+    assert _marked_rows(data_tab) == []
+    data_tab.table.display_data(0)
+    assert _marked_rows(data_tab) == [2]
+
+
+def test_mark_goes_when_the_only_columns_with_values_are_removed(data_tab,
+                                                                tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\n,4,\n')
+    assert _marked_rows(data_tab) == [2]
+    data_tab.table.remove_column(1)
+    assert _marked_rows(data_tab) == []
+
+
+def test_name_deleted_from_a_typed_row_is_marked(data_tab):
+    cells = data_tab.table.cells
+    cells[1][1].text_value.set('5')
+    assert _marked_rows(data_tab) == []
+    cells[1][0].delete(0, 'end')
+    assert _marked_rows(data_tab) == [1]
