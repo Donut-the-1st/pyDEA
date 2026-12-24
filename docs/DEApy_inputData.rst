@@ -91,8 +91,19 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    values a light red background. A row has values here only if they are in
    columns with a heading.
 
--  Columns that contain empty or negative value cells will be loaded but
-   disabled (greyed out).
+-  A column that has a value that is not a number, or is negative, is loaded
+   but cannot be chosen (its boxes are greyed out). A column with some empty
+   cells can be chosen: see missing values.
+
+-  A chosen column (an input, an output or the categorical category) stays
+   chosen if one of its values is changed to one that cannot be used, or its
+   heading is removed or made the same as another. Its heading cell gets a
+   light red background, and a run stops and says what is wrong, for example
+   "DMU <D> has <8,5> for category <I2>, which is not a number. Correct it, or
+   stop using I2." Untick the column to stop using it. The same applies to a
+   column named by a parameters file, and you are told when the file is
+   loaded, as you are if it names a column the data does not have. On the
+   command line only the chosen columns are checked.
 
 -  Columns that contain zero entries will be loaded and highlighted. You
    can still run *pyDEA*.

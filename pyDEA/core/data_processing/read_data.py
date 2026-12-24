@@ -18,8 +18,10 @@ from pyDEA.core.data_processing.input_data import InputData
 from pyDEA.core.data_processing.text_files import read_text
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 
-# a longer title is cut short where it is shown
-MAX_TITLE_LENGTH = 80
+# a longer title or value of a cell is cut short where it is shown
+MAX_SHOWN_LENGTH = 80
+# more bad cells than this are only counted
+MAX_BAD_CELLS_LISTED = 3
 
 
 @dataclass
@@ -29,7 +31,7 @@ class TitleGuess(object):
 
         Attributes:
             title (str): the title as it is shown, on one line and at most
-                MAX_TITLE_LENGTH characters.
+                MAX_SHOWN_LENGTH characters.
             title_row (int): row of the file, from 1, of the title.
             heading_row (int): row of the file that would be the headings.
             headings (list of str): the cells of that row that have
@@ -245,23 +247,23 @@ def find_title(reader, rows):
     heading_row, heading_cells = next(
         (row_number, row) for row_number, row, nb_filled in filled_rows
         if nb_filled > 1)
-    title = _title_text(extract_categories(reader, title_cells)[0][0])
+    title = _shown_text(extract_categories(reader, title_cells)[0][0])
     headings = [category_text(heading) for heading in
                 extract_categories(reader, heading_cells)[0]]
     return TitleGuess(title, title_row, heading_row, headings)
 
 
-def _title_text(title):
-    ''' Returns the value of a title cell as it is shown: a date without a
-        time of midnight, white space collapsed to single spaces, and a long
-        text cut short.
+def _shown_text(value):
+    ''' Returns the value of a cell as it is shown in a message: a date
+        without a time of midnight, white space collapsed to single spaces,
+        and a long text cut short.
     '''
-    if (isinstance(title, datetime.datetime) and
-            title.time() == datetime.time()):
-        title = title.date()
-    text = ' '.join(category_text(title).split())
-    if len(text) > MAX_TITLE_LENGTH:
-        text = text[:MAX_TITLE_LENGTH - 1].rstrip() + '\u2026'
+    if (isinstance(value, datetime.datetime) and
+            value.time() == datetime.time()):
+        value = value.date()
+    text = ' '.join(category_text(value).split())
+    if len(text) > MAX_SHOWN_LENGTH:
+        text = text[:MAX_SHOWN_LENGTH - 1].rstrip() + '\u2026'
     return text
 
 
@@ -444,6 +446,85 @@ def _list_row_numbers(numbers):
     if len(shown) == 1:
         return shown[0]
     return '{0} and {1}'.format(', '.join(shown[:-1]), shown[-1])
+
+
+def is_bad_value(value):
+    ''' Returns True if a data value cannot be used: it is not missing, and
+        it is not a finite number that is zero or more (see is_valid_coeff).
+    '''
+    return (not is_missing_value(value) and
+            is_valid_coeff(value) == NOT_VALID_COEFF)
+
+
+def describe_bad_cells(categories, rows, used_categories):
+    ''' Describes the values that cannot be used (see is_bad_value) in the
+        categories the model uses.
+
+        Args:
+            categories (list of str): category of each column of values.
+            rows (list of list): one list per DMU: its name, then its
+                values. A row can end early.
+            used_categories (collection of str): categories that the model
+                uses (inputs, outputs and the categorical category).
+
+        Returns:
+            str: the first MAX_BAD_CELLS_LISTED bad cells, row by row, the
+                number of others, and what to do, or None if there is no
+                bad cell.
+    '''
+    cells = [(row[0], category, value) for row in rows
+             for category, value in zip(categories, row[1:])
+             if category in used_categories and is_bad_value(value)]
+    if not cells:
+        return None
+    sentences = [_describe_bad_cell(*cell)
+                 for cell in cells[:MAX_BAD_CELLS_LISTED]]
+    others = len(cells) - len(sentences)
+    if others:
+        sentences.append('There {0} {1} more like this.'.format(
+            'is' if others == 1 else 'are', others))
+    bad_categories = {category for _, category, _ in cells}
+    sentences.append('Correct {0}, or stop using {1}.'.format(
+        'it' if len(cells) == 1 else 'them',
+        ', '.join(category for category in categories
+                  if category in bad_categories)))
+    return ' '.join(sentences)
+
+
+def _describe_bad_cell(dmu, category, value):
+    ''' Returns the sentence about one bad cell, see describe_bad_cells.
+    '''
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ('DMU <{0}> has <{1}> for category <{2}>, which is not a '
+                'number.'.format(category_text(dmu), _shown_text(value),
+                                 category))
+    # text is shown as it was typed
+    shown = _shown_text(value) if isinstance(value, str) else number
+    rule = ('Values must not be negative.' if math.isfinite(number)
+            else 'Values must be finite numbers.')
+    return 'DMU <{0}> has the value {1} for category <{2}>. {3}'.format(
+        category_text(dmu), shown, category, rule)
+
+
+def describe_chosen_heading(column_number, heading):
+    ''' Describes a chosen column that cannot be used because of its
+        heading.
+
+        Args:
+            column_number (int): column of the table, from 1, the column of
+                DMU names being 1.
+            heading (str): the heading, '' if the column has none.
+
+        Returns:
+            str: the message.
+    '''
+    letter = column_letter(column_number)
+    if not heading:
+        return 'Column {0} is chosen, but it has no heading.'.format(letter)
+    return ('Column {0} is chosen, but its heading <{1}> can\'t be '
+            'used.'.format(letter, _shown_text(heading)))
 
 
 def leave_out_missing_values(categories, coefficients, used_categories):

@@ -10,9 +10,10 @@ import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
 from pyDEA.core.gui_modules.table_gui import (
-    UNNAMED_CELL_COLOUR, UNNAMED_CELL_STYLE)
+    MARKED_CELL_COLOUR, MARKED_CELL_STYLE)
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.utils import run_routine
 from pyDEA.core.utils.run_routine import RunMethodGUI
 from pyDEA.core.gui_modules import (
     data_tab_frame_gui, options_frame_gui, params_frame_gui)
@@ -367,7 +368,7 @@ def _marked_rows(data_tab):
     marked = []
     for row, cells in enumerate(data_tab.table.cells):
         for col, cell in enumerate(cells):
-            if str(cell.cget('style')) == UNNAMED_CELL_STYLE:
+            if str(cell.cget('style')) == MARKED_CELL_STYLE:
                 assert col == 0
                 marked.append(row)
     return marked
@@ -389,7 +390,7 @@ def test_empty_name_of_a_row_with_values_is_marked(data_tab, tmp_path):
     assert _marked_rows(data_tab) == [2]
     # a red background: red text shows nothing in an empty cell
     assert str(Style(data_tab).lookup(
-        UNNAMED_CELL_STYLE, 'fieldbackground')) == UNNAMED_CELL_COLOUR
+        MARKED_CELL_STYLE, 'fieldbackground')) == MARKED_CELL_COLOUR
 
 
 def test_mark_goes_with_a_name_and_comes_back_without(data_tab, tmp_path):
@@ -1237,9 +1238,10 @@ def _number(value):
     return value if value == '' else float(value)
 
 
-def _check_table(data_tab, expected, start=0):
+def _check_table(data_tab, expected, start=0, kept=None):
     """ Compares the table with rows of text, the headings first: what is
         shown from data row start on, and the data a run and a save use.
+        kept is the name that each chosen column keeps, '' for the others.
     """
     table = data_tab.table
     headings, rows = expected[0], expected[1:]
@@ -1270,13 +1272,16 @@ def _check_table(data_tab, expected, start=0):
             for row in data_tab.data] == [
                 [row[0]] + [_number(value) for value in row[1:]]
                 for row in rows]
-    # a column is used if it has a heading and a value
-    used = [col for col in range(1, nb_cols) if headings[col] and
+    # a chosen column whose heading is emptied keeps its name
+    names = [heading or (kept[col] if kept else '')
+             for col, heading in enumerate(headings)]
+    # a column is used if it has a name and a value
+    used = [col for col in range(1, nb_cols) if names[col] and
             any(row[col] for row in rows)]
     categories = table.current_categories
     assert len(categories) <= nb_cols - 1
     categories = categories + [''] * (nb_cols - 1 - len(categories))
-    assert categories == [headings[col] if col in used else ''
+    assert categories == [names[col] if col in used else ''
                           for col in range(1, nb_cols)]
     for col in range(1, nb_cols):
         assert _box_states(data_tab, col) == (
@@ -1357,6 +1362,7 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
     one_page = nb_dmus < per_page
     assert one_page == (nb_dmus == 6)
     ticked = [None] * len(model[0])  # 0 input, 1 output, per column
+    kept = [''] * len(model[0])  # names of the ticked columns
     start = 0
     new_heading = 0
     for _ in range(60):
@@ -1376,13 +1382,14 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
                 table.cells[row_index + 1][nb_cols].text_value.set(value)
                 row.append(value)
             ticked.append(None)
+            kept.append('')
         elif action == 'value':
             shown = min(per_page, len(model) - 1 - start)
             row = random.randrange(shown)
             value = str(random.randint(1, 999))
             name = 'Category{0}'.format(col - 1)
             if not model[0][col]:
-                if name in model[0]:
+                if name in model[0] or name in kept[:col] + kept[col + 1:]:
                     continue  # the made-up heading would be repeated
                 model[0][col] = name
             table.cells[row + 1][col].text_value.set(value)
@@ -1402,14 +1409,17 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
             for row in model:
                 del row[col]
             del ticked[col]
+            del kept[col]
         elif action == 'page':
             page = random.randrange((len(model) - 2) // per_page + 1)
             navigation.current_page_str.set(page + 1)
             navigation.on_page_change()
             start = page * per_page
-        _check_table(data_tab, model, start)
-        chosen = [sorted(model[0][col] for col in range(1, len(model[0]))
-                         if ticked[col] == kind and model[0][col])
+        kept = [(heading or name) if box is not None else ''
+                for heading, name, box in zip(model[0], kept, ticked)]
+        _check_table(data_tab, model, start, kept)
+        chosen = [sorted(kept[col] for col in range(1, len(model[0]))
+                         if ticked[col] == kind)
                   for kind in (0, 1)]
         assert [[box.var.get() for box in table.get_check_boxes(col - 1)]
                 for col in range(1, len(model[0]))] == [
@@ -1419,3 +1429,276 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
                                       app.params_frame.output_categories_frame
                                       )):
             assert sorted(frame.category_objects) == chosen[kind]
+
+
+def _run_window(app, monkeypatch):
+    ''' Presses Run and returns the errors shown.
+    '''
+    errors = []
+    monkeypatch.setattr(run_routine, 'showerror',
+                        lambda title, message: errors.append(message))
+    monkeypatch.setattr(run_routine, 'showwarning',
+                        lambda title, message: pytest.fail(message))
+    app.run()
+    return errors
+
+
+def _open(app, tmp_path, text, name='data.csv'):
+    data_file = tmp_path / name
+    data_file.write_text(text)
+    app.data_frame.data_tab.show_loaded_data(str(data_file))
+    return app.data_frame.data_tab.table
+
+
+def _tick(table, column, output=False):
+    table.get_check_boxes(column - 1)[int(output)].invoke()
+
+
+def _ticked(table, column):
+    return [box.var.get() for box in table.get_check_boxes(column - 1)]
+
+
+def _states(table, column):
+    return [str(box.cget('state'))
+            for box in table.get_check_boxes(column - 1)]
+
+
+def _is_marked(table, column):
+    return str(table.cells[0][column].cget('style')) == MARKED_CELL_STYLE
+
+
+def _solved(app):
+    return '*' in app.data_frame.tab(1, option='text')
+
+
+def _choices(app):
+    ''' Everything that a run is told about the columns.
+    '''
+    params = app.params_frame.params
+    frames = (app.params_frame.input_categories_frame,
+              app.params_frame.output_categories_frame)
+    names = ['INPUT_CATEGORIES', 'OUTPUT_CATEGORIES',
+             'NON_DISCRETIONARY_CATEGORIES', 'WEAKLY_DISPOSAL_CATEGORIES',
+             'CATEGORICAL_CATEGORY', 'ABS_WEIGHT_RESTRICTIONS']
+    return ({name: params.get_set_of_parameters(name) for name in names},
+            [{category: [var.get() for var in options[:2]]
+              for category, options in frame.options.items()}
+             for frame in frames],
+            app.params_frame.weight_tab.abs_weights.text.get('1.0', 'end')
+            .split())
+
+
+GOOD = 'DMU,I1,I2,O1\nA,2,5,1\nB,4,2,1\nC,3,3,1\n'
+
+
+def _choose_all(app, table):
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    frame = app.params_frame.input_categories_frame
+    frame.category_objects['I1'][1].invoke()  # non-discretionary
+    frame.category_objects['I2'][2].invoke()  # weakly disposable
+    weights = app.params_frame.weight_tab
+    weights.abs_weights.text.insert('1.0', 'I2 <= 5')
+    weights.on_validate_weights()
+
+
+@pytest.mark.parametrize('bad, message', [
+    ('8,5', 'DMU <B> has <8,5> for category <I2>, which is not a number. '
+            'Correct it, or stop using I2.'),
+    ('-5', 'DMU <B> has the value -5 for category <I2>. Values must not be '
+           'negative. Correct it, or stop using I2.'),
+])
+def test_chosen_column_with_a_bad_cell_stays_chosen(app, tmp_path,
+                                                    monkeypatch, bad,
+                                                    message):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    before = _choices(app)
+    table.cells[2][2].text_value.set(bad)
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert not _is_marked(table, 1)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == [message]
+    assert not _solved(app)
+    table.cells[2][2].text_value.set('2')
+    assert not _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == []
+    assert _solved(app)
+
+
+def test_bad_column_can_be_unticked(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    # I1 will be the only input: it must be discretionary
+    app.params_frame.input_categories_frame.category_objects['I1'][1].invoke()
+    table.cells[2][2].text_value.set('x')
+    _tick(table, 2)
+    assert _ticked(table, 2) == [0, 0]
+    assert _states(table, 2) == ['disabled', 'disabled']
+    assert not _is_marked(table, 2)
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1'}
+    app.params_frame.weight_tab.abs_weights.delete_weights()
+    assert _run_window(app, monkeypatch) == []
+
+
+@pytest.mark.parametrize('heading, message', [
+    ('', 'Column C is chosen, but it has no heading.'),
+    ('I1', 'Column C is chosen, but its heading <I1> can\'t be used.'),
+    ('1.5', 'Column C is chosen, but its heading <1.5> can\'t be used.'),
+    ('a;b', 'Column C is chosen, but its heading <a;b> can\'t be used.'),
+])
+def test_chosen_column_keeps_its_choice_under_a_bad_heading(
+        app, tmp_path, monkeypatch, heading, message):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    before = _choices(app)
+    table.cells[0][2].text_value.set(heading)
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == [message]
+    table.cells[0][2].text_value.set('I2')
+    assert not _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_parameters_follow_a_heading_typed_again(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    # one key at a time, as a user would
+    for heading in ['I', '', 'N', 'Ne', 'New']:
+        table.cells[0][2].text_value.set(heading)
+    params, frames, weights = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'I1', 'New'}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {'New'}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {'I1'}
+    assert params['ABS_WEIGHT_RESTRICTIONS'] == {'New <= 5'}
+    assert frames[0] == {'I1': [1, 0], 'New': [0, 1]}
+    assert weights == ['New', '<=', '5']
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_categorical_column_stays_chosen(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,I1,O1,G\nA,2,1,1\nB,4,1,2\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    table.cells[1][3].text_value.set('x')
+    assert choice.get() == 'G'
+    assert _is_marked(table, 3)
+    assert _run_window(app, monkeypatch) == [
+        'DMU <A> has <x> for category <G>, which is not a number. Correct it, '
+        'or stop using G.']
+    table.cells[0][3].text_value.set('')
+    assert choice.get() == 'G'
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading.']
+    table.cells[0][3].text_value.set('Group')
+    assert choice.get() == 'Group'
+    choice.set('')
+    assert not _is_marked(table, 3)
+    assert _states(table, 3) == ['disabled', 'disabled']
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_second_of_two_same_headings_can_be_chosen_after_removing_the_first(
+        app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,A,H,H\nx,1,2,3\ny,2,2,4\n')
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _states(table, 3) == ['disabled', 'disabled']
+    table.remove_column(2)
+    assert _states(table, 2) == ['normal', 'normal']
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_removing_the_categorical_column_unchooses_it(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,G\nA,2,1\nB,4,2\n')
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    table.remove_column(2)
+    assert choice.get() == ''
+
+
+def test_clear_all_unchooses_everything(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    app.data_frame.data_tab.clear_all()
+    for column in (1, 2, 3):
+        assert _ticked(table, column) == [0, 0]
+        assert _states(table, column) == ['disabled', 'disabled']
+        assert not _is_marked(table, column)
+    assert app.current_categories == []
+
+
+def test_parameters_naming_a_bad_column_keep_it_chosen(app, tmp_path,
+                                                       monkeypatch):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,I2,O1\nA,2,x,1\nB,4,2,1\n')
+    _load_params_naming(app, tmp_path, str(data_file), 'I1;I2', 'O1')
+    table = app.data_frame.data_tab.table
+    assert warnings == [
+        'DMU <A> has <x> for category <I2>, which is not a number. Correct '
+        'it, or stop using I2.']
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1', 'I2'}
+    assert _run_window(app, monkeypatch) == warnings
+
+
+def test_parameters_naming_a_column_that_is_not_there(app, tmp_path):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    _load_params(app, tmp_path, 'data', GOOD, 'I1;I9', 'O1')
+    assert warnings == [
+        'The parameters name <I9>, which is not in the data.']
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1'}
+
+
+def test_unticking_frees_its_name_for_an_earlier_column(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('')
+    table.cells[0][1].text_value.set('I2')  # still the name of column C
+    assert _states(table, 1) == ['disabled', 'disabled']
+    _tick(table, 2)
+    assert _states(table, 1) == ['normal', 'normal']
+    assert app.current_categories == ['I2', '', 'O1']
+
+
+def test_parameters_naming_a_bad_categorical_column(app, tmp_path,
+                                                    monkeypatch):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,O1,G\nA,2,1,x\nB,4,1,2\n')
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{I1}}\n'
+        '<OUTPUT_CATEGORIES> {{O1}}\n<CATEGORICAL_CATEGORY> {{G}}\n'
+        '<DEA_FORM> {{env}}\n<ORIENTATION> {{input}}\n'
+        '<RETURN_TO_SCALE> {{CRS}}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {{0}}\n'.format(data_file))
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    table = app.data_frame.data_tab.table
+    assert app.params_frame.options_frame.combobox_text_var.get() == 'G'
+    assert _is_marked(table, 3)
+    assert warnings == [
+        'DMU <A> has <x> for category <G>, which is not a number. Correct '
+        'it, or stop using G.']
+    assert _run_window(app, monkeypatch) == warnings
