@@ -327,3 +327,52 @@ def test_column_numbers_and_the_dmu_column(tmp_path):
     assert table.column_numbers == [3, 5]
     assert table.rows == [['A', 1, 2]]
     assert table.sheet_name == 'Sheet'
+
+
+def _file(tmp_path, kind, rows):
+    ''' Writes rows of text and numbers, '' for an empty cell, to a csv or
+        xlsx file.
+    '''
+    if kind == 'csv':
+        return _csv(tmp_path, ''.join(
+            ','.join(str(value) for value in row) + '\n' for row in rows))
+    return _xlsx(tmp_path, [[None if value == '' else value for value in row]
+                            for row in rows])
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_note_left_of_the_table_is_not_in_the_names_column(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['', 'DMU', 'I', 'O'], ['', 'A', 2, 1], ['', 'B', 4, 3], [],
+        ['Source: Stats NZ', '  ', '  ']]))
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [3, 4]
+    assert table.rows[:2] == [['A', 2, 1], ['B', 4, 3]]
+    # the note is kept, as a DMU with no values
+    note = table.rows[2]
+    assert note[0] == 'Source: Stats NZ'
+    assert all(value == '' for value in note[1:])
+    assert table.row_numbers == [2, 3, 5]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_value_without_a_name_beside_a_note_is_kept(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['', 'DMU', 'I', 'O'], ['', 'A', 2, 1], ['', '', 4, ''],
+        ['Source: Stats NZ']]))
+    assert table.rows[1][:2] == ['', 4]
+    assert table.row_numbers == [2, 3, 4]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+@pytest.mark.parametrize('rows, expected', [
+    # no heading over the names
+    ([['', 'I', 'O'], ['A', 2, 1]], [['A', 2, 1]]),
+    # no row has more than one cell: the leftmost column has the names
+    ([['', 'DMU'], ['A'], ['B']], [['A'], ['B']]),
+])
+def test_names_column_without_a_heading_or_without_values(tmp_path, kind,
+                                                          rows, expected):
+    table = read_data_table(_file(tmp_path, kind, rows))
+    assert [row[:len(expected[0])] for row in table.rows] == expected

@@ -72,9 +72,11 @@ def read_data_table(file_name, sheet_name=''):
     ''' Reads a given file as a table of DMUs and categories.
 
         The first non-empty row has the categories. The DMU names are in the
-        leftmost column that has anything in it, in that row or a later one.
-        A cell with only spaces is empty. A later row is a DMU if it has a
-        name or a value for some category.
+        column found by find_dmu_col. A cell with only spaces is empty. A
+        later row is a DMU if it has a name or a value for some category.
+        Something left of the names, such as a note below the table, is taken
+        as the name of a DMU without values, so that a run says it was left
+        out.
 
         Args:
             file_name (str): path to file with input data.
@@ -100,8 +102,7 @@ def read_data_table(file_name, sheet_name=''):
         reader = CSVReader()
     reader.open_file(file_name, sheet_name)
     all_rows = reader.get_rows()
-    dmu_col = min((find_first_non_empty_col(reader, row) for row in all_rows
-                   if has_non_empty_cells(reader, row)), default=None)
+    dmu_col = find_dmu_col(reader, all_rows)
     categories = []
     col_indexes = []
     rows = []
@@ -118,8 +119,11 @@ def read_data_table(file_name, sheet_name=''):
                 dmu_name = categories.pop(0)
                 col_indexes.pop(0)
         else:
+            # left of the DMU column there can only be a cell that is alone
+            # in its row (see find_dmu_col): it is taken as the name
+            name_col = min(dmu_col, find_first_non_empty_col(reader, row))
             dmu, values, _ = extract_coefficients(reader, row, col_indexes,
-                                                  dmu_col)
+                                                  name_col)
             if not is_blank_row([dmu] + values):
                 rows.append([dmu] + values)
                 row_numbers.append(row_number)
@@ -645,6 +649,27 @@ def extract_coefficients(reader, row, col_indexes, dmu_col=None):
             coefficients.append(content)
 
     return dmu, coefficients, col_to_return
+
+
+def find_dmu_col(reader, rows):
+    ''' Finds the column of DMU names: the leftmost column with anything in
+        it, not counting a cell that is alone in its row, such as a note
+        beside the table. If no row has more than one cell with something in
+        it, every cell counts.
+
+        Args:
+            reader (CSVReader or XLSXReader): object that implements
+                interface for reading input data.
+            rows (list of list of values): all rows, the headings included.
+
+        Returns:
+            int: index of the column, None if every row is empty.
+    '''
+    filled_cols = [[col for col, cell in enumerate(row)
+                    if is_filled(reader, cell)] for row in rows]
+    first_cols = ([cols[0] for cols in filled_cols if len(cols) > 1] or
+                  [cols[0] for cols in filled_cols if cols])
+    return min(first_cols, default=None)
 
 
 def find_first_non_empty_col(reader, row):

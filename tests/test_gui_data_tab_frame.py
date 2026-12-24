@@ -3,6 +3,7 @@ from tkinter.ttk import Frame, Style
 import os
 import shutil
 from types import SimpleNamespace
+import openpyxl
 import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
@@ -468,3 +469,60 @@ def test_typing_a_text_value_names_an_unnamed_row(data_tab, tmp_path, value):
     assert name.startswith('DMU')
     assert data_tab.data[1][:2] == [name, value]
     assert data_tab.panel.cget('text').endswith('*')
+
+
+class SolvingRunMethodGUIMock(RunMethodGUIMock):
+    ''' Solves the models, keeping the warnings and solutions.
+    '''
+    def __init__(self, data_tab):
+        super().__init__(data_tab)
+        self.warnings = []
+        self.solutions = []
+
+    def show_warning(self, message):
+        self.warnings.append(message)
+
+    def validate_weights_if_needed(self):
+        pass
+
+    def init_before_run(self, nb_models, coefficients):
+        pass
+
+    def decorate_model(self, model_obj):
+        return model_obj
+
+    def post_process_solutions(self, solutions, *args):
+        self.solutions = solutions
+
+
+@pytest.mark.parametrize('extension', ['csv', 'xlsx'])
+def test_note_left_of_the_table_in_the_window(data_tab, tmp_path, extension):
+    rows = [[None, 'DMU', 'I', 'O'], [None, 'A', 2, 3], [None, 'B', 1, 4],
+            [None, 'C', 3, 5], ['Source: Stats NZ']]
+    data_file = tmp_path / ('data.' + extension)
+    if extension == 'csv':
+        data_file.write_text(''.join(
+            ','.join('' if value is None else str(value) for value in row) +
+            '\n' for row in rows))
+    else:
+        workbook = openpyxl.Workbook()
+        for row in rows:
+            workbook.active.append(row)
+        workbook.save(data_file)
+    data_tab.show_loaded_data(str(data_file))
+    assert data_tab.table.cells[0][0].get() == 'DMU'
+    assert data_tab.table.cells[4][0].get() == 'Source: Stats NZ'
+    assert _marked_rows(data_tab) == []
+
+    params = Parameters()
+    for name, value in (('INPUT_CATEGORIES', 'I'), ('OUTPUT_CATEGORIES', 'O'),
+                        ('DEA_FORM', 'env'), ('RETURN_TO_SCALE', 'CRS'),
+                        ('ORIENTATION', 'input')):
+        params.update_parameter(name, value)
+    run = SolvingRunMethodGUIMock(data_tab)
+    run.run(params)
+    assert run.errors == []
+    assert run.warnings == [
+        '1 DMU(s) left out because of missing values: '
+        'Source: Stats NZ (no value for I, O)']
+    assert len(run.solutions[0].efficiency_scores) == 3

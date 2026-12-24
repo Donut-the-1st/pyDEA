@@ -31,7 +31,10 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    spaces*
 
 -  The first column contains DMU names (starting from the second row). It is
-   the leftmost column that has anything in it, in the first row or below.
+   the leftmost column that has anything in it, in the first row or below,
+   not counting a cell that is the only one in its row. So a note below the
+   table, left of the names, does not move them: it is taken as the name of a
+   DMU without values, and a run warns that it was left out.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored.

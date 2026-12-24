@@ -252,3 +252,22 @@ def test_footer_without_values_is_left_out_with_a_warning(tmp_path, capsys):
             'Source: Stats NZ (no value for I1, O1)') in output
     assert 'Successfully solved given DEA models.' in output
     assert written
+
+
+def test_note_left_of_the_table_is_left_out_with_a_warning(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, ',DMU,I1,O1\n,A,2,3\n,B,1,4\n,C,3,5\n\nSource: Stats NZ\n'))
+    assert ('Warning: 1 DMU(s) left out because of missing values: '
+            'Source: Stats NZ (no value for I1, O1)') in output
+    assert 'Successfully solved given DEA models.' in output
+    # csv results are one folder with a file per sheet
+    scores = (written[0] / 'EfficiencyScores.csv').read_text('utf-8-sig')
+    assert 'Source' not in scores
+    assert all('\n{0},'.format(name) in scores for name in 'ABC')
+
+
+def test_value_without_a_name_beside_a_note_stops_the_run(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, ',DMU,I1,O1\n,A,2,3\n,,4,\nSource: Stats NZ\n'))
+    assert output == 'Row 3 has no DMU name.\n'
+    assert written == []
