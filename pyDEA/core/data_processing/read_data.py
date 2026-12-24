@@ -535,8 +535,8 @@ def describe_chosen_heading(column_number, heading):
         heading.
 
         Args:
-            column_number (int): column of the table, from 1, the column of
-                DMU names being 1.
+            column_number (int): column of the data file, from 1 (A), or the
+                number the table gave a column added by the user.
             heading (str): the heading, '' if the column has none.
 
         Returns:
