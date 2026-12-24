@@ -300,3 +300,33 @@ def test_dmu_with_values_only_without_a_heading_is_left_out(tmp_path, capsys):
     assert ('1 DMU(s) left out because of missing values: '
             'Total (no value for I1, O1)') in output
     assert 'Total' not in _scores(written)
+
+
+@pytest.mark.parametrize('notes', [
+    ',,,,Source:,Stats NZ\n',
+    # two such rows are not a repeated name either
+    ',,,,Source:,Stats NZ\n\n,,,,Checked:,2025\n',
+])
+def test_nameless_row_without_values_under_a_heading_does_not_stop(
+        tmp_path, capsys, notes):
+    (tmp_path / 'with').mkdir()
+    (tmp_path / 'without').mkdir()
+    table = 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'
+    output, written = _run(tmp_path / 'with', capsys,
+                           _csv(tmp_path / 'with', table + '\n' + notes))
+    assert output.startswith(
+        'Warning: Column E has values but no heading, so it was not used.\n'
+        'Warning: Column F has values but no heading, so it was not used.\n'
+        '*')
+    assert 'Successfully solved given DEA models.' in output
+    _, expected = _run(tmp_path / 'without', capsys,
+                       _csv(tmp_path / 'without', table))
+    assert _scores(written) == _scores(expected)
+
+
+def test_nameless_row_with_a_value_under_a_heading_still_stops(tmp_path,
+                                                              capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,2,3\n,,4,,Source:,Stats NZ\n'))
+    assert output.endswith('Row 3 has no DMU name.\n')
+    assert written == []

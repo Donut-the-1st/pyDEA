@@ -617,3 +617,70 @@ def test_one_warning_names_every_column_without_a_heading(data_tab, tmp_path):
 def test_no_warning_when_every_column_has_a_heading(data_tab, tmp_path):
     _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
     assert data_tab.warnings == []
+
+
+NOTES = ('DMU,I,O\nA,2,1\nB,4,3\n\n,,,,Source:,Stats NZ\n'
+         ',,,,Checked:,2025\n')
+
+
+def test_notes_under_no_heading_are_not_marked_and_do_not_stop(data_tab,
+                                                              tmp_path):
+    cells = _load(data_tab, tmp_path, NOTES)
+    assert cells[3][3].text_value.get() == 'Source:'
+    assert _marked_rows(data_tab) == []
+    assert RunMethodGUIMock(data_tab)._find_name_problems() is None
+    coefficients, has_same_dmus = data_tab.read_coefficients()
+    assert list(coefficients) == ['A', 'B']
+    assert has_same_dmus is False
+
+
+def test_typing_and_deleting_a_heading_over_a_nameless_row(data_tab,
+                                                           tmp_path):
+    cells = _load(data_tab, tmp_path, NOTES)
+    cells[0][3].text_value.set('Note')
+    assert _marked_rows(data_tab) == [3, 4]
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Rows 4 and 5 have no DMU name.']
+    cells[0][3].text_value.set('')
+    assert _marked_rows(data_tab) == []
+    assert RunMethodGUIMock(data_tab)._find_name_problems() is None
+
+
+def test_heading_change_marks_the_nameless_rows_of_every_page(data_tab,
+                                                              tmp_path):
+    rows = ''.join('D{0},1,1\n'.format(i) for i in range(100))
+    cells = _load(data_tab, tmp_path,
+                  'DMU,I,O\n' + rows + ',,,,Source:,Stats NZ\n')
+    per_page = data_tab.table.nb_rows - 1
+    start = 100 // per_page * per_page
+    table_row = 100 - start + 1
+    data_tab.table.display_data(start)
+    assert _marked_rows(data_tab) == []
+    cells[0][3].text_value.set('Note')
+    assert _marked_rows(data_tab) == [table_row]
+    data_tab.table.display_data(0)
+    assert _marked_rows(data_tab) == []
+    data_tab.table.display_data(start)
+    assert _marked_rows(data_tab) == [table_row]
+    cells[0][3].text_value.set('')
+    assert _marked_rows(data_tab) == []
+
+
+def test_nameless_row_without_a_heading_is_saved(data_tab, tmp_path):
+    _load(data_tab, tmp_path, NOTES)
+    data_tab.file_to_save = str(tmp_path / 'saved.csv')
+    data_tab.save_data_as()
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    assert data_tab.data[2][3:] == ['Source:', 'Stats NZ']
+    assert data_tab.data[3][3:] == ['Checked:', 2025]
+    assert _marked_rows(data_tab) == []
+
+
+def test_nameless_row_with_a_value_under_a_heading_is_marked(data_tab,
+                                                            tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\n,,4,,Source:,Stats NZ\n')
+    assert _marked_rows(data_tab) == [2]
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Row 3 has no DMU name.']

@@ -452,3 +452,10 @@ def test_read_data_leaves_out_columns_without_a_heading(tmp_path):
 
 def test_column_letter():
     assert [column_letter(number) for number in [1, 26, 27]] == ['A', 'Z', 'AA']
+
+
+def test_read_data_has_no_row_that_is_empty_without_its_columns(tmp_path):
+    categories, rows, _, _ = read_data(
+        _csv(tmp_path, 'DMU,I,O\nA,2,1\n,,,,Source:,Stats NZ\n'))
+    assert categories == ['I', 'O']
+    assert rows == [['A', 2, 1]]

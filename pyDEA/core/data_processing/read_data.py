@@ -71,10 +71,28 @@ def read_data(file_name, sheet_name=''):
     table = read_data_table(file_name, sheet_name)
     categories = [category for category in table.categories
                   if category != '']
-    rows = [row[:1] + [value for value, category
-                       in zip(row[1:], table.categories) if category != '']
-            for row in table.rows]
+    rows = [row for row in without_blank_headings(table.rows,
+                                                  table.categories)
+            if not is_blank_row(row)]
     return categories, rows, table.dmu_name, table.sheet_name
+
+
+def without_blank_headings(rows, headings):
+    ''' Returns rows of data with only the values of the columns that have a
+        heading: the values a run can use. A row that is then blank (see
+        is_blank_row) is not a DMU, so it needs no name.
+
+        Args:
+            rows (list of list): per row, the DMU name, then the values.
+            headings (list): heading of each column of values, '' if it has
+                none.
+
+        Returns:
+            list of list: one list per row of rows.
+    '''
+    return [row[:1] + [value for value, heading in zip(row[1:], headings)
+                       if heading != '']
+            for row in rows]
 
 
 def read_data_table(file_name, sheet_name=''):

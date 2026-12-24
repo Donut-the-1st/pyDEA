@@ -43,7 +43,9 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    ignored.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
-   name and no values is ignored.
+   name and no values is ignored. Here and below, only values in columns with a
+   heading count: a row with no name whose only values are in columns without
+   one, such as a note of two cells right of the table, is left out of a run.
 
 -  A column right of the DMU names that has values but no heading is loaded
    with an empty heading, and the window names it: it cannot be chosen until
@@ -56,7 +58,8 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    number 1 and the text "1" are the same name. The rows are those of the
    file on the command line, and of the table (the headings are row 1) in
    the window. The window also gives the empty name cell of a row with
-   values a light red background.
+   values a light red background. A row has values here only if they are in
+   columns with a heading.
 
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).
