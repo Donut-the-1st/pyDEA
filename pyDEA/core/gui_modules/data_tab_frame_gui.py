@@ -207,6 +207,8 @@ class DataTabFrame(Frame):
         file_name = self._call_file_save_as_dialog()
         if file_name:
             self.save_data_to_given_file(file_name)
+            # a later Save writes to the sheet that was just written
+            self.sheet_name = 'Data'
             self.panel.config(text=TEXT_FOR_PANEL + file_name)
 
     def _call_file_save_as_dialog(self):

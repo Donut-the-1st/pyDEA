@@ -18,6 +18,7 @@ from pyDEA.core.utils import run_routine
 from pyDEA.core.utils.run_routine import RunMethodGUI
 from pyDEA.core.gui_modules import (
     data_tab_frame_gui, options_frame_gui, params_frame_gui)
+from pyDEA.main import main
 from pyDEA.main_gui import MainFrame
 
 
@@ -2658,3 +2659,92 @@ def test_parameters_naming_a_missing_data_file_with_no_data_loaded(
     params = app.params_frame.params
     assert params.get_parameter_value('DEA_FORM') == 'multi'
     assert params.get_parameter_value('PEEL_THE_ONION') == 'yes'
+
+
+THREE = [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3], ['C', 5, 5]]
+
+
+def _command_line_scores(tmp_path, data_file):
+    params_file = tmp_path / 'command_line.txt'
+    params_file.write_text(
+        '<DATA_FILE> {%s}\n<INPUT_CATEGORIES> {I}\n'
+        '<OUTPUT_CATEGORIES> {O}\n<DEA_FORM> {env}\n'
+        '<ORIENTATION> {input}\n<RETURN_TO_SCALE> {VRS}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {0}\n' % data_file)
+    assert main(str(params_file), output_dir=str(tmp_path)) == 0
+    name = os.path.splitext(os.path.basename(str(data_file)))[0]
+    book = openpyxl.load_workbook(str(tmp_path / (name + '_result.xlsx')))
+    return {row[0]: round(row[1], 6)
+            for row in book['EfficiencyScores'].iter_rows(values_only=True)
+            if row[0] in ('A', 'B', 'C')}
+
+
+def _sheets(path):
+    """The cells of each sheet, without the empty columns of the table."""
+    book = openpyxl.load_workbook(str(path))
+    sheets = {}
+    for sheet in book.worksheets:
+        rows = [list(row) for row in sheet.iter_rows(values_only=True)]
+        while rows and all(row and row[-1] is None for row in rows):
+            for row in rows:
+                row.pop()
+        sheets[sheet.title] = rows
+    return sheets
+
+
+def _start_with(app, tmp_path, source):
+    if source == 'xlsx':
+        data_file = tmp_path / 'loaded.xlsx'
+        book = openpyxl.Workbook()
+        for row in THREE:
+            book.active.append(row)
+        book.save(str(data_file))
+    elif source == 'csv':
+        data_file = tmp_path / 'loaded.csv'
+        data_file.write_text(''.join(
+            ','.join(str(value) for value in row) + '\n' for row in THREE))
+    data_tab = app.data_frame.data_tab
+    if source == 'typed':
+        data_tab.table_modifier_frame.add_rows()
+        for row, values in enumerate(THREE):
+            for col, value in enumerate(values):
+                data_tab.table.cells[row][col].text_value.set(str(value))
+    else:
+        data_tab.show_loaded_data(str(data_file))
+    _tick(data_tab.table, 1)
+    _tick(data_tab.table, 2, output=True)
+    return data_tab
+
+
+@pytest.mark.parametrize('source', ['xlsx', 'typed', 'csv'])
+def test_save_after_save_as_writes_the_same_sheet(app, tmp_path, monkeypatch,
+                                                  source):
+    monkeypatch.chdir(tmp_path)
+    data_tab = _start_with(app, tmp_path, source)
+    saved = tmp_path / 'saved.xlsx'
+    data_tab._call_file_save_as_dialog = lambda: str(saved)
+    data_tab.save_data_as()
+    data_tab.table.cells[2][1].text_value.set('9')
+    data_tab.save_data()
+    assert _sheets(saved) == {'Data': [
+        ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 9, 3], ['C', 5, 5]]}
+    assert '*' not in data_tab.panel.cget('text')
+    assert _command_line_scores(tmp_path, saved) == _scores(app)
+
+
+@pytest.mark.parametrize('outcome', ['cancelled', 'failed'])
+def test_save_as_that_saves_nothing_keeps_the_sheet(app, tmp_path, outcome):
+    data_tab = _start_with(app, tmp_path, 'xlsx')
+    target = ('' if outcome == 'cancelled'
+              else str(tmp_path / 'no such folder' / 'saved.xlsx'))
+    data_tab._call_file_save_as_dialog = lambda: target
+    if outcome == 'cancelled':
+        data_tab.save_data_as()
+    else:
+        with pytest.raises(OSError):
+            data_tab.save_data_as()
+    assert data_tab.sheet_name == 'Sheet'
+    data_tab.table.cells[2][1].text_value.set('9')
+    data_tab.save_data()
+    assert _sheets(tmp_path / 'loaded.xlsx') == {'Sheet': [
+        ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 9, 3], ['C', 5, 5]]}
