@@ -30,7 +30,11 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    no special characters or numbers. Avoid spaces, especially leading
    spaces*
 
--  The first column contains DMU names (starting from the second row).
+-  The first column contains DMU names (starting from the second row). It is
+   the leftmost column that has anything in it, in the first row or below.
+
+-  A cell with only spaces is empty, and keeps its place. A row with no DMU
+   name and no values is ignored.
 
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).

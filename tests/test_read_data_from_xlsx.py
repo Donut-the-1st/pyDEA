@@ -1,6 +1,9 @@
+import openpyxl
+import pytest
 from openpyxl.cell import Cell
 
 from pyDEA.core.data_processing.read_data import read_data, XLSXReader
+from pyDEA.core.data_processing.read_data import read_data_table
 from pyDEA.core.data_processing.read_data import has_non_empty_cells
 from pyDEA.core.data_processing.read_data import extract_categories
 from pyDEA.core.data_processing.read_data import extract_coefficients
@@ -268,3 +271,59 @@ def test_csv_reader_with_header():
     assert has_same_dmus is False
     assert validate_data(categories, coefficients) is True
     _validate_csv(categories, coefficients)
+
+
+def _csv(tmp_path, text):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(text)
+    return str(data_file)
+
+
+def _xlsx(tmp_path, rows):
+    data_file = tmp_path / 'data.xlsx'
+    workbook = openpyxl.Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    workbook.save(data_file)
+    return str(data_file)
+
+
+def test_values_stay_in_their_columns_without_a_name(tmp_path):
+    table = read_data_table(_csv(tmp_path, 'DMU,I,O\nA,2,1\n,4,3\nC,5,5\n'))
+    assert table.rows == [['A', 2, 1], ['', 4, 3], ['C', 5, 5]]
+    assert table.row_numbers == [2, 3, 4]
+
+
+def test_first_row_without_a_name(tmp_path):
+    table = read_data_table(_csv(tmp_path, 'DMU,I,O\n,4,3\nC,5,5\n'))
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.rows == [['', 4, 3], ['C', 5, 5]]
+
+
+@pytest.mark.parametrize('write', [
+    lambda tmp_path: _csv(tmp_path, 'DMU,I,O\nA,  ,1\n  ,4,3\n'),
+    lambda tmp_path: _xlsx(tmp_path, [['DMU', 'I', 'O'], ['A', '  ', 1],
+                                      ['  ', 4, 3]]),
+])
+def test_cell_of_only_spaces_is_empty_and_keeps_its_place(tmp_path, write):
+    table = read_data_table(write(tmp_path))
+    assert table.rows == [['A', '', 1], ['', 4, 3]]
+
+
+def test_rows_without_a_name_and_values_are_ignored(tmp_path):
+    table = read_data_table(_csv(
+        tmp_path, '\nDMU,I,O\nA,2,1\n,,\n , ,\n,,,note\nC,5,5\n'))
+    assert table.rows == [['A', 2, 1], ['C', 5, 5]]
+    # numbered as a spreadsheet shows them, blank lines included
+    assert table.row_numbers == [3, 7]
+
+
+def test_column_numbers_and_the_dmu_column(tmp_path):
+    table = read_data_table(_xlsx(tmp_path, [
+        [None, None, 'I', None, 'O'], [None, 'A', 1, None, 2]]))
+    assert table.dmu_name == ''
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [3, 5]
+    assert table.rows == [['A', 1, 2]]
+    assert table.sheet_name == 'Sheet'

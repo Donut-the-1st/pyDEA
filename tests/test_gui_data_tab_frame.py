@@ -289,3 +289,13 @@ def test_show_loaded_data_without_extension(data_tab, tmp_path):
     assert (data_tab.params_frame.params.get_parameter_value('DATA_FILE') ==
             str(data_file))
     assert len(data_tab.data) > 0
+
+
+def test_row_without_a_name_is_loaded_with_an_empty_name(data_tab, tmp_path):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I,O\nA,2,1\n,4,3\nC,5,5\n')
+    data_tab.show_loaded_data(str(data_file))
+    # no automatic name is made up for it
+    assert data_tab.data[1] == ['', 4, 3]
+    assert data_tab.table.cells[2][0].text_value.get() == ''
+    assert data_tab.table.cells[2][1].text_value.get() == '4.0'

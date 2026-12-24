@@ -1091,7 +1091,7 @@ class DefaultCategoriesAndDMUModifier(object):
 
     def change_state_if_needed(self, entry, entry_state, row, col):
         ''' Writes automatic category and DMU names if they were not
-            specified before.
+            specified before. A DMU is named only when the user types.
 
             Args:
                 entry (SelfValidatingEntry): Entry widget the content
@@ -1107,7 +1107,9 @@ class DefaultCategoriesAndDMUModifier(object):
                 entry_state != CHANGE_CATEGORY_NAME):
             internal_row_index = row - 2
             dmu_name = self.cells[internal_row_index][0].text_value.get().strip()
-            if not dmu_name:
+            # not while loaded data is shown: a row without a name in the
+            # file keeps its empty name
+            if not dmu_name and entry.modify_data:
                 self.cells[internal_row_index][0].text_value.set(
                     'DMU{0}'.format(internal_row_index))
             category_name = self.cells[0][col - 1].text_value.get().strip()
