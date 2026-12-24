@@ -330,6 +330,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         self.str_var_for_input_output_boxes.trace_add('write', self.on_load_categories)
         self._rechecking = False
         super().__init__(parent, data, nb_rows, nb_cols)
+        self.set_column_numbers([])
         # the categorical column is chosen too
         self.combobox_text_var.trace_add('write', self.on_choice_change)
         params_frame.table = self
@@ -483,6 +484,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         '''
         super().add_column()
         self._create_input_output_box(self.nb_cols - 2)
+        self.column_numbers.append(self._next_column_number())
 
     def add_row(self):
         ''' Adds one row to the end of table.
@@ -500,6 +502,26 @@ class TableFrameWithInputOutputBox(TableFrame):
             self._add_observers_to_cell(self.cells[self.nb_rows - 1][col],
                                         names_modifier,
                                         input_btn, output_btn)
+
+    def set_column_numbers(self, numbers):
+        ''' Remembers in which column of the file each column of values is,
+            for messages. It keeps its number when other columns are added
+            or removed. The columns after those of the file get the numbers
+            after the last one.
+
+            Args:
+                numbers (list of int): column of the file, from 1, of each of
+                    the first columns of values.
+        '''
+        self.column_numbers = list(numbers)
+        while len(self.column_numbers) < self.nb_cols - 1:
+            self.column_numbers.append(self._next_column_number())
+
+    def _next_column_number(self):
+        ''' Returns the number after the last one of a column of values, the
+            first column of values being 2 if there is none.
+        '''
+        return max(self.column_numbers, default=1) + 1
 
     def get_check_boxes(self, column_index):
         ''' Gets Checkbuttons used for selecting input and output categories
@@ -537,6 +559,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         else:
             category_name = ''
         if super().remove_column(column_index):
+            self.column_numbers.pop(col)
             if category_name:
                 self.params_frame.input_categories_frame.remove_category(
                     category_name)
@@ -901,7 +924,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         ''' Describes the chosen columns that have no heading, or one that
             cannot be used, None if there are none.
         '''
-        problems = [describe_chosen_heading(col + 2, heading)
+        problems = [describe_chosen_heading(self.column_numbers[col], heading)
                     for col, heading, name in self._chosen_columns()
                     if heading != name]
         return ' '.join(problems) or None
@@ -970,6 +993,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         self.data.clear()
         super().clear_all_data()
         self.current_categories.clear()
+        self.set_column_numbers([])
         # reset modify data back to true
         for cell_row in self.cells:
             for cell in cell_row:

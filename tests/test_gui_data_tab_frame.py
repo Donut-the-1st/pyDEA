@@ -2403,3 +2403,70 @@ def test_the_categorical_column_keeps_its_own_and_no_other_restrictions(
     assert app.params_frame.params.get_set_of_parameters(
         'ABS_WEIGHT_RESTRICTIONS') == {'I3 <= 5'}
     assert options.combobox_text_var.get() == 'I3'
+
+
+def test_messages_name_the_column_by_its_letter_in_the_file(app, tmp_path,
+                                                           monkeypatch):
+    table = _open(app, tmp_path, ',DMU,I,,O\n,A,2,5,1\n,B,4,1,3\n')
+    table.cells[0][2].text_value.set('J')
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('')
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading.']
+
+
+def test_letters_stay_with_their_columns(app, tmp_path, monkeypatch):
+    # enough rows for a second page, the DMU names in column B
+    text = ''.join(',D{0},2,5,1,4\n'.format(i) for i in range(30))
+    table = _open(app, tmp_path, ',DMU,I,,J,O\n' + text)
+    app.data_frame.data_tab.navigation_frame.show_next_page()
+    app.data_frame.data_tab.navigation_frame.show_prev_page()
+    table.remove_column(1)  # C: the others keep D, E and F
+    table.cells[0][1].text_value.set('K')
+    _tick(table, 1)
+    _tick(table, 2)
+    table.cells[0][1].text_value.set('')
+    table.cells[0][2].text_value.set('a;b')
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading. '
+        'Column E is chosen, but its heading <a;b> can\'t be used.']
+
+
+def test_a_column_added_by_the_user_gets_the_next_letter(app, tmp_path,
+                                                         monkeypatch):
+    table = _open(app, tmp_path, ',DMU,I,J,K,L\n,A,2,5,1,4\n')
+    table.add_column()  # G, after L in column F
+    column = table.nb_cols - 1
+    table.cells[0][column].text_value.set('M')
+    table.cells[1][column].text_value.set('1')
+    _tick(table, column)
+    table.cells[0][column].text_value.set('')
+    table.remove_column(1)
+    table.add_column()
+    assert _run_window(app, monkeypatch) == [
+        'Column G is chosen, but it has no heading.']
+    table.cells[0][table.nb_cols - 1].text_value.set('N')
+    table.cells[1][table.nb_cols - 1].text_value.set('1')
+    _tick(table, table.nb_cols - 1)
+    table.cells[0][table.nb_cols - 1].text_value.set('')
+    assert _run_window(app, monkeypatch) == [
+        'Column G is chosen, but it has no heading. '
+        'Column H is chosen, but it has no heading.']
+
+
+def test_a_left_out_restriction_names_the_letter_in_the_file(app, tmp_path,
+                                                             monkeypatch):
+    table = _open(app, tmp_path,
+                  ',DMU,I1,,I2,O1\n,A,2,,5,1\n,B,4,,1,3\n')
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+    app.params_frame.params.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                                             'X <= 1')
+    shown = _rename_warnings(app, monkeypatch)
+    table.cells[0][1].text_value.set('X')
+    assert _messages(app, shown) == [LEFT_OUT.format('X <= 1', 'C', 'X')]
+    _tick(table, 2)  # the empty column of the file is not in the table
+    app.params_frame.params.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                                             'Y <= 1')
+    table.cells[0][2].text_value.set('Y')
+    assert _messages(app, shown)[1] == LEFT_OUT.format('Y <= 1', 'E', 'Y')

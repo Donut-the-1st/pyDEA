@@ -407,10 +407,10 @@ class ParamsFrame(Notebook):
         if left_out:
             if not self._left_out:
                 self.after_idle(self._warn_about_left_out)
-            # the table has the new names already; column A holds the DMU names
+            # the table has the new names already
             self._left_out.extend(
-                (restriction, name, column_letter(
-                    self.current_categories.index(name) + 2))
+                (restriction, name, column_letter(self.table.column_numbers[
+                    self.current_categories.index(name)]))
                 for restriction, name in left_out)
 
     def _warn_about_left_out(self):
