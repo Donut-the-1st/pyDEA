@@ -1503,6 +1503,14 @@ def _choose_all(app, table):
     weights.on_validate_weights()
 
 
+def _remove_rows(app, *rows):
+    """Ticks rows and clicks Remove row(s)."""
+    modifier = app.data_frame.data_tab.table_modifier_frame
+    for row in rows:
+        modifier.table.row_checkboxes[row][1].set(1)
+    modifier.remove_rows()
+
+
 @pytest.mark.parametrize('bad, message', [
     ('8,5', 'DMU <B> has <8,5> for category <I2>, which is not a number. '
             'Correct it, or stop using I2.'),
@@ -1752,7 +1760,8 @@ def test_a_chain_of_waiting_headings_is_all_taken(app, tmp_path, monkeypatch,
 @pytest.mark.parametrize('seed', range(10))
 def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
     random = Random(seed)
-    table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n')
+    table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n'
+                  'C,,2,,4\nD,1,,3,\n')
 
     def state():
         columns = range(1, table.nb_cols)
@@ -1766,10 +1775,12 @@ def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
     for _ in range(60):
         column = random.randrange(1, table.nb_cols)
         action = random.random()
-        if action < 0.1:
+        if action > 0.97:
+            _remove_rows(app, random.randrange(1, 3))
+        elif action < 0.1:
             _tick(table, column, output=random.random() < 0.5)
         elif action < 0.5:
-            table.cells[random.randrange(1, 3)][column].text_value.set(
+            table.cells[random.randrange(1, 5)][column].text_value.set(
                 random.choice(['1', 'x', '']))
         else:
             table.cells[0][column].text_value.set(
@@ -1808,3 +1819,18 @@ def test_a_value_that_frees_a_name_passes_it_on(app, tmp_path, monkeypatch,
     assert app.current_categories == ['', 'H1', 'O1']
     assert not _is_marked(table, 2)
     assert _run_window(app, monkeypatch) == []
+
+
+def test_removed_rows_that_free_a_name_pass_it_on(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,H1,H2\nA,2,5\nB,3,4\nC,,2\n')
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('H1')
+    assert _is_marked(table, 2)
+    calls = []
+    recheck = table.on_choice_change
+    monkeypatch.setattr(table, 'on_choice_change',
+                        lambda *args: calls.append(args) or recheck())
+    _remove_rows(app, 1, 2)
+    assert len(calls) == 1  # once for the click, not for each row
+    assert app.current_categories == ['', 'H1']
+    assert not _is_marked(table, 2)
