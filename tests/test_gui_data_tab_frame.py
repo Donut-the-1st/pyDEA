@@ -797,3 +797,16 @@ def test_lone_value_without_a_heading_is_shown_and_saved(data_tab, tmp_path):
     data_tab.save_data_as()
     assert (tmp_path / 'saved.csv').read_text('utf-8-sig').splitlines()[2] == (
         ',,7.0,')
+
+
+def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path,
+                  'Bank data,,,\n,DMU,I,O\n,A,2,1\n,B,4,3\n')
+    assert [[cells[row][col].text_value.get() for col in range(3)]
+            for row in range(3)] == [
+        ['', '', ''], ['DMU', 'I', 'O'], ['A', '2.0', '1.0']]
+    assert data_tab.table.current_categories == ['', '']
+    assert [_box_states(data_tab, col) for col in [1, 2]] == [
+        ['disabled', 'disabled']] * 2
+    assert data_tab.warnings == [
+        BLANK_C + '\n' + BLANK_C.replace('Column C', 'Column D')]

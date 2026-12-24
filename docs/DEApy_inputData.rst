@@ -26,9 +26,10 @@ The Excel (.xlsx) or CSV file containing the data for the DEA
 analysis must have the following format, see Figure :ref:`fig-input-data`:
 
 -  Input and Output category names are in the first row of the
-   spreadsheet. *It is safest to use only words consisting of letters,
-   no special characters or numbers. Avoid spaces, especially leading
-   spaces*
+   spreadsheet, right of the column of DMU names. A cell left of that column
+   in the first row is not a category. *It is safest to use only words
+   consisting of letters, no special characters or numbers. Avoid spaces,
+   especially leading spaces*
 
 -  The first column contains DMU names (starting from the second row). It is
    the leftmost column that has anything in it, in the first row or below,
@@ -40,7 +41,8 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    another cell in that row is filled, the note's column is read as the DMU
    names, and a run stops because the other rows have no name. A note to the
    right of the table, alone in its row and in a column without a heading or
-   other values, is ignored.
+   other values in rows with more than one filled cell, is ignored, also when
+   several such notes share a column.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored. Here and below, only values in columns with a

@@ -99,8 +99,9 @@ def read_data_table(file_name, sheet_name=''):
     ''' Reads a given file as a table of DMUs and categories.
 
         The first non-empty row has the categories. The DMU names are in the
-        column found by find_dmu_col. A cell with only spaces is empty. A
-        later row is a DMU if it has a name or a value in some column.
+        column found by find_dmu_col, and the categories are right of it. A
+        cell with only spaces is empty. A later row is a DMU if it has a name
+        or a value in some column.
 
         A column right of the names that has no heading, but has a value in a
         row with more than one filled cell, is kept, with '' as its category.
@@ -146,10 +147,12 @@ def read_data_table(file_name, sheet_name=''):
         if not header_found:
             header_found = True
             categories, col_indexes = extract_categories(reader, row)
-            if col_indexes[0] == dmu_col:
-                dmu_name = categories.pop(0)
-                col_indexes.pop(0)
             headings = dict(zip(col_indexes, categories))
+            dmu_name = headings.get(dmu_col, '')
+            # a heading left of the names, alone in its row as a title is,
+            # is not a category: values are only read right of the names
+            headings = {col: category for col, category in headings.items()
+                        if col > dmu_col}
             continue
         data_rows.append((row_number, row, filled_cols))
     # columns right of the names without a heading that have a value beside

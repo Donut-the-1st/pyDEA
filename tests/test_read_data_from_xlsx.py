@@ -1,3 +1,5 @@
+import random
+
 import openpyxl
 import pytest
 from openpyxl.cell import Cell
@@ -472,3 +474,77 @@ def test_every_row_has_a_value_for_every_column(tmp_path):
     assert table.rows == [['A', '', '', '', ''], ['B', 4, '', '', ''],
                           ['C', 1, 2, '', ''],
                           ['', '', '', 'Source:', 'Stats NZ']]
+
+
+TITLE_LEFT_OF_THE_NAMES = [['Bank data'], ['', 'DMU', 'I', 'O'],
+                           ['', 'A', 2, 1], ['', 'B', 4, 3]]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_heading_left_of_the_names_is_not_a_category(tmp_path, kind):
+    data_file = _file(tmp_path, kind, TITLE_LEFT_OF_THE_NAMES)
+    table = read_data_table(data_file)
+    assert table.categories == ['', '']
+    assert table.column_numbers == [3, 4]
+    assert table.rows == [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    assert table.dmu_name == ''
+    assert read_data(data_file)[:2] == ([], [['DMU'], ['A'], ['B']])
+
+
+def _random_grid(rng):
+    ''' Rows of cells, each empty or with a value that says where it is, so
+        that a value in the wrong column shows. The first rows are sparse
+        sometimes, as a title is.
+    '''
+    nb_cols = rng.randint(1, 5)
+    grid = []
+    for row in range(rng.randint(1, 6)):
+        filled = rng.choice([0.2, 0.6, 0.9])
+        grid.append([str(100 * row + col + 1) if rng.random() < filled
+                     else '' for col in range(nb_cols)])
+    if rng.random() < 0.3:  # a title: one cell
+        column = rng.randrange(nb_cols)
+        if rng.random() < 0.5:  # left of the whole table
+            column = 0
+            for row in grid:
+                row[0] = ''
+        grid.insert(0, [str(column + 1) if col == column else ''
+                        for col in range(nb_cols)])
+    return grid
+
+
+def _cell(grid, row_number, column_number):
+    row = grid[row_number - 1]
+    return row[column_number - 1] if column_number <= len(row) else ''
+
+
+@pytest.mark.parametrize('kind, nb_tables', [('csv', 1500), ('xlsx', 150)])
+def test_each_category_has_the_values_of_its_own_column(tmp_path, kind,
+                                                        nb_tables):
+    rng = random.Random(1)
+    for _ in range(nb_tables):
+        grid = _random_grid(rng)
+        if not any(any(row) for row in grid):
+            continue
+        written = grid
+        if kind == 'csv':  # rows that end early
+            written = [row if rng.random() < 0.5 else
+                       row[:max([i + 1 for i, cell in enumerate(row) if cell],
+                                default=0)] for row in grid]
+        table = read_data_table(_file(tmp_path, kind, written))
+        header = next(number for number, row in enumerate(grid, start=1)
+                      if any(row))
+        columns = table.column_numbers
+        assert columns == sorted(set(columns)), grid
+        assert len(table.categories) == len(columns), grid
+        for category, column in zip(table.categories, columns):
+            assert str(category) == _cell(grid, header, column), grid
+        for row, row_number in zip(table.rows, table.row_numbers):
+            assert len(row) == 1 + len(columns), grid
+            for value, column in zip(row[1:], columns):
+                cell = _cell(grid, row_number, column)
+                assert value == (float(cell) if cell else ''), grid
+            # the name is left of every category
+            if row[0] != '':
+                name_column = int(row[0]) % 100
+                assert all(name_column < column for column in columns), grid

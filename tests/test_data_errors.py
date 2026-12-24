@@ -361,3 +361,13 @@ def test_short_csv_rows_have_missing_values(tmp_path, capsys, mode, message):
     output = capsys.readouterr().out
     assert output.startswith(message + '*')
     assert 'Successfully solved given DEA models.' in output
+
+
+def test_title_left_of_the_names_is_not_read_as_a_category(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'Bank data,,,\n,DMU,I1,O1\n,A,2,1\n,B,4,3\n'))
+    assert output == (
+        'Warning: Column C has values but no heading, so it was not used.\n'
+        'Warning: Column D has values but no heading, so it was not used.\n'
+        'Some of the input data is not correct: The data has no categories\n')
+    assert written == []
