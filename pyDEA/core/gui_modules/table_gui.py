@@ -944,8 +944,8 @@ class ObserverCheckbutton(Checkbutton):
             elif state == VALID_COEFF or state == WARNING_COEFF:
                 has_one_valid_entry = True
 
-        if not has_one_valid_entry:
-            # every value is missing
+        if not has_one_valid_entry or not category_name:
+            # every value is missing, or the column has no heading
             self.disable(internal_col, category_name)
             return
         self.config(state=NORMAL)
@@ -1097,7 +1097,8 @@ class DefaultCategoriesAndDMUModifier(object):
 
     def change_state_if_needed(self, entry, entry_state, row, col):
         ''' Writes automatic category and DMU names if they were not
-            specified before. A DMU is named only when the user types.
+            specified before. Names are made up only when the user types:
+            loaded data keeps its empty names and headings.
 
             Args:
                 entry (SelfValidatingEntry): Entry widget the content
@@ -1109,13 +1110,12 @@ class DefaultCategoriesAndDMUModifier(object):
                 col (int): column index of entry widget. It is the real grid
                     value, we need to subtract 2 to get internal index.
         '''
-        if (entry_state != EMPTY_COEFF and entry_state != CELL_DESTROY and
+        if (entry.modify_data and entry_state != EMPTY_COEFF and
+                entry_state != CELL_DESTROY and
                 entry_state != CHANGE_CATEGORY_NAME):
             internal_row_index = row - 2
             dmu_name = self.cells[internal_row_index][0].text_value.get().strip()
-            # not while loaded data is shown: a row without a name in the
-            # file keeps its empty name
-            if not dmu_name and entry.modify_data:
+            if not dmu_name:
                 self.cells[internal_row_index][0].text_value.set(
                     'DMU{0}'.format(internal_row_index))
             category_name = self.cells[0][col - 1].text_value.get().strip()

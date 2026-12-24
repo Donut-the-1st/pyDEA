@@ -86,6 +86,10 @@ class DataTabFrameMock(DataTabFrame):
         self.file_to_save = 'tests/test_file_save_data_frame_tab.xlsx'
         self.file_to_load = ''
         self.my_sheet_name = sheet_name
+        self.warnings = []
+
+    def show_warning(self, message):
+        self.warnings.append(message)
 
     def call_dialog(self, names):
         return self.my_sheet_name
@@ -526,3 +530,90 @@ def test_note_left_of_the_table_in_the_window(data_tab, tmp_path, extension):
         '1 DMU(s) left out because of missing values: '
         'Source: Stats NZ (no value for I, O)']
     assert len(run.solutions[0].efficiency_scores) == 3
+
+
+BLANK_HEADING = 'DMU,I,,O\nA,2,5,1\nB,4,1,3\n'
+BLANK_C = 'Column C has values but no heading. Type a heading to use it.'
+
+
+def _box_states(data_tab, column):
+    """ States of the input and output boxes of a table column, from 1.
+    """
+    return [str(box.cget('state'))
+            for box in data_tab.table.get_check_boxes(column - 1)]
+
+
+def test_column_without_heading_is_shown_and_cannot_be_chosen(data_tab,
+                                                              tmp_path):
+    cells = _load(data_tab, tmp_path, BLANK_HEADING)
+    assert data_tab.warnings == [BLANK_C]
+    assert [cells[0][col].text_value.get() for col in range(4)] == [
+        'DMU', 'I', '', 'O']
+    assert [cells[1][col].text_value.get() for col in range(4)] == [
+        'A', '2.0', '5.0', '1.0']
+    assert data_tab.table.current_categories == ['I', '', 'O']
+    assert data_tab.data == [['A', 2, 5, 1], ['B', 4, 1, 3]]
+    assert _box_states(data_tab, 2) == ['disabled', 'disabled']
+    assert _box_states(data_tab, 1) == ['normal', 'normal']
+    assert _box_states(data_tab, 3) == ['normal', 'normal']
+    assert '*' not in data_tab.panel.cget('text')
+
+
+def test_typed_heading_is_used_and_deleted_heading_is_not(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, BLANK_HEADING)
+    cells[0][2].text_value.set('New')
+    assert _box_states(data_tab, 2) == ['normal', 'normal']
+    assert data_tab.table.current_categories == ['I', 'New', 'O']
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients['A'] == [2, 5, 1]
+    cells[0][2].text_value.set('')
+    assert _box_states(data_tab, 2) == ['disabled', 'disabled']
+    assert data_tab.table.current_categories == ['I', '', 'O']
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients['A'] == [2, 1]
+
+
+def test_last_column_without_heading(data_tab, tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,O,\nA,2,1,x\nB,4,3,7\n')
+    assert data_tab.table.current_categories == ['I', 'O', '']
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients['B'] == [4, 3]
+    data_tab.table.remove_column(3)
+    assert data_tab.data == [['A', 2, 1], ['B', 4, 3]]
+
+
+def test_column_without_heading_keeps_it_empty_between_pages(data_tab,
+                                                            tmp_path):
+    cells = _load(data_tab, tmp_path, 'DMU,I,,O\n' + ''.join(
+        'D{0},1,{0},1\n'.format(i) for i in range(100)))
+    per_page = data_tab.table.nb_rows - 1
+    for start in [per_page, 0]:
+        data_tab.table.display_data(start)
+        assert cells[0][2].text_value.get() == ''
+        assert cells[1][2].text_value.get() == '{0}.0'.format(start)
+        assert _box_states(data_tab, 2) == ['disabled', 'disabled']
+    # a heading deleted by the user stays deleted too
+    cells[0][1].text_value.set('')
+    data_tab.table.display_data(per_page)
+    assert cells[0][1].text_value.get() == ''
+
+
+def test_column_without_heading_is_saved(data_tab, tmp_path):
+    _load(data_tab, tmp_path, BLANK_HEADING)
+    data_tab.file_to_save = str(tmp_path / 'saved.xlsx')
+    data_tab.save_data_as()
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    assert data_tab.table.current_categories == ['I', '', 'O']
+    assert data_tab.data == [['A', 2, 5, 1], ['B', 4, 1, 3]]
+    assert data_tab.warnings == [BLANK_C, BLANK_C]
+
+
+def test_one_warning_names_every_column_without_a_heading(data_tab, tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,,O,\nA,2,5,1,6\n')
+    assert data_tab.warnings == [
+        BLANK_C + '\n' + BLANK_C.replace('Column C', 'Column E')]
+
+
+def test_no_warning_when_every_column_has_a_heading(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    assert data_tab.warnings == []

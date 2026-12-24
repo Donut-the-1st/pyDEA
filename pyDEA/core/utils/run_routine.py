@@ -8,9 +8,9 @@ from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
-    category_text, code_missing_values, describe_left_out_dmus,
-    describe_missing_values, describe_name_problems, find_data_error,
-    is_blank_row, leave_out_missing_values)
+    category_text, code_missing_values, describe_blank_headings,
+    describe_left_out_dmus, describe_missing_values, describe_name_problems,
+    find_data_error, is_blank_row, leave_out_missing_values)
 from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
                                        parse_missing_values)
 from pyDEA.core.data_processing.read_data import (
@@ -440,12 +440,17 @@ class RunMethodTerminal(RunMethodBase):
         self.data = table.rows
         self.row_numbers = table.row_numbers
         self._categories = table.categories
-        return table.categories
+        for message in describe_blank_headings(table, in_window=False):
+            get_logger().warning(message)
+            self.show_warning(message)
+        # a column without a heading is not used
+        return [category for category in table.categories if category != '']
 
     def get_coefficients(self):
         ''' See base class.
         '''
         return convert_to_dictionary(self.data,
+                                     lambda col: self._categories[col] != '',
                                      categories=self._categories,
                                      allow_missing=True)
 

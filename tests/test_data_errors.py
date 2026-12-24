@@ -271,3 +271,32 @@ def test_value_without_a_name_beside_a_note_stops_the_run(tmp_path, capsys):
         tmp_path, ',DMU,I1,O1\n,A,2,3\n,,4,\nSource: Stats NZ\n'))
     assert output == 'Row 3 has no DMU name.\n'
     assert written == []
+
+
+def _scores(written):
+    return (written[0] / 'EfficiencyScores.csv').read_text('utf-8-sig')
+
+
+def test_column_without_heading_is_warned_about_and_not_used(tmp_path,
+                                                            capsys):
+    (tmp_path / 'with').mkdir()
+    (tmp_path / 'without').mkdir()
+    output, written = _run(tmp_path / 'with', capsys, _csv(
+        tmp_path / 'with', 'DMU,I1,,O1\nA,2,x,3\nB,1,-7,4\nC,3,,5\n'))
+    assert output.startswith(
+        'Warning: Column C has values but no heading, so it was not used.\n')
+    assert output.count('Warning') == 1
+    assert 'Successfully solved given DEA models.' in output
+    expected_output, expected = _run(tmp_path / 'without', capsys, _csv(
+        tmp_path / 'without', 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'))
+    assert 'Warning' not in expected_output
+    assert _scores(written) == _scores(expected)
+
+
+def test_dmu_with_values_only_without_a_heading_is_left_out(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1,\nA,2,3,\nB,1,4,\nTotal,,,7\n'))
+    assert 'Column D has values but no heading, so it was not used.' in output
+    assert ('1 DMU(s) left out because of missing values: '
+            'Total (no value for I1, O1)') in output
+    assert 'Total' not in _scores(written)

@@ -5,14 +5,15 @@
 from tkinter import StringVar, E, N, W, S, Toplevel
 from tkinter.ttk import Frame, Button, LabelFrame
 from tkinter.filedialog import askopenfilename, asksaveasfilename
-from tkinter.messagebox import askyesno
+from tkinter.messagebox import askyesno, showwarning
 
 from pyDEA.core.gui_modules.table_gui import TableFrameWithInputOutputBox
 from pyDEA.core.gui_modules.navigation_frame_gui import NavigationForTableFrame
 from pyDEA.core.gui_modules.table_modifier_gui import TableModifierFrame
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL, FILE_TYPES, center_window
 from pyDEA.core.utils.dea_utils import calculate_nb_pages
-from pyDEA.core.data_processing.read_data import read_data
+from pyDEA.core.data_processing.read_data import (
+    describe_blank_headings, read_data_table)
 from pyDEA.core.gui_modules.load_xlsx_gui import AskSheetName
 from pyDEA.core.data_processing.save_data_to_file import save_data_to_xlsx
 from pyDEA.core.data_processing.file_format import (
@@ -331,10 +332,21 @@ class DataTabFrame(Frame):
             self.params_frame.params.update_parameter('DATA_FILE', file_name)
             self.sheet_name = sheet_name_copy
             self.panel.config(text=TEXT_FOR_PANEL + file_name)
-            categories, coefficients, dmu_name, self.sheet_name = read_data(
-                file_name, self.sheet_name)
-            self.show_data(categories, coefficients, dmu_name)
+            table = read_data_table(file_name, self.sheet_name)
+            self.sheet_name = table.sheet_name
+            self.show_data(table.categories, table.rows, table.dmu_name)
             self.remove_star_from_panel()
+            messages = describe_blank_headings(table, in_window=True)
+            if messages:
+                self.show_warning('\n'.join(messages))
+
+    def show_warning(self, message):
+        ''' Displays a warning. This method is overridden in unit tests.
+
+            Args:
+                message (str): warning message.
+        '''
+        showwarning('Warning', message)
 
     def call_dialog(self, names):
         ''' Calls dialogue that asks user to specify sheet name from where
@@ -379,6 +391,11 @@ class DataTabFrame(Frame):
         # print categories
         for count, category in enumerate(categories):
             self.table.cells[0][count + 1].insert(0, category)
+        # one entry per column, also for a last column without a heading:
+        # reading and removing columns go by this list
+        current_categories = self.table.current_categories
+        current_categories.extend(
+            [''] * (len(categories) - len(current_categories)))
 
         # print data
         self.data.clear()
