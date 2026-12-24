@@ -1,3 +1,4 @@
+import datetime
 import random
 
 import openpyxl
@@ -7,7 +8,8 @@ from openpyxl.cell import Cell
 from pyDEA.core.data_processing.read_data import read_data, XLSXReader
 from pyDEA.core.data_processing.read_data import read_data_table
 from pyDEA.core.data_processing.read_data import (
-    column_letter, describe_blank_headings, describe_title)
+    column_letter, describe_blank_headings, describe_left_out_rows,
+    describe_title)
 from pyDEA.core.data_processing.read_data import has_non_empty_cells
 from pyDEA.core.data_processing.read_data import extract_categories
 from pyDEA.core.data_processing.read_data import extract_coefficients
@@ -608,3 +610,37 @@ def test_title_may_be_in_any_column(tmp_path, kind, title_column):
     assert table.rows == [['A', 2, 1], ['B', 4, 3]]
     assert table.row_numbers == [3, 4]
     assert describe_blank_headings(table, in_window=True) == []
+
+
+@pytest.mark.parametrize('title, shown', [
+    ('"Bank\nbranches \t 2025"', 'Bank branches 2025'),
+    ('x' * 80, 'x' * 80),
+    ('x' * 81, 'x' * 79 + '\u2026'),
+])
+def test_title_is_shown_on_one_line_and_not_too_long(tmp_path, title, shown):
+    table = read_data_table(_csv(tmp_path, title + '\nDMU,I,O\nA,2,1\n'))
+    assert table.title_guess.title == shown
+
+
+@pytest.mark.parametrize('title, shown', [
+    (datetime.datetime(2025, 1, 31), '2025-01-31'),
+    (datetime.datetime(2025, 1, 31, 9, 30), '2025-01-31 09:30:00'),
+])
+def test_date_as_a_title(tmp_path, title, shown):
+    path = _xlsx(tmp_path, [[title], ['DMU', 'I', 'O'], ['A', 2, 1]])
+    assert read_data_table(path).title_guess.title == shown
+
+
+@pytest.mark.parametrize('text, message', [
+    ('Title\nDMU,I,O\n', 'Row 1, above the headings, was left out. Saved data '
+     'will not include it.'),
+    ('\nTitle\nDMU,I,O\nA,2,1\n', 'Row 2, above the headings, was left out. '
+     'Saved data will not include it.'),
+    ('Title\nSubtitle\nDMU,I,O\nA,2,1\n', 'Rows 1 to 2, above the headings, '
+     'were left out. Saved data will not include them.'),
+])
+def test_rows_left_out_above_the_headings(tmp_path, text, message):
+    # a title above the headings needs a row of three cells below it
+    text = text.replace('DMU,I,O\n', 'DMU,I,O\nB,1,1\n')
+    guess = read_data_table(_csv(tmp_path, text)).title_guess
+    assert describe_left_out_rows(guess) == message

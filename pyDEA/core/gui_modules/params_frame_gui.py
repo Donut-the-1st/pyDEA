@@ -210,7 +210,7 @@ class ParamsFrame(Notebook):
         file_name = self._get_filename_for_load()
         if file_name:
 
-            # restored if the user cancels the loading of the data
+            # restored if the data file is not loaded
             previous_params = dict(self.params.params)
             boxes = self.str_var_for_input_output_boxes
             previous_inputs = list(boxes.input_categories)
@@ -264,8 +264,8 @@ class ParamsFrame(Notebook):
                     previous values if loading of data from file fails.
 
             Returns:
-                bool: False if the user cancelled the loading of the data,
-                    True otherwise.
+                bool: False if the data file was not loaded and nothing
+                    must change, True otherwise.
         '''
         data_file = self.params.get_parameter_value('DATA_FILE')
         norm_data_path = os.path.normpath(data_file)

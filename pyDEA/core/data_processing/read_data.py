@@ -3,6 +3,7 @@
 '''
 
 import csv
+import datetime
 import io
 import math
 from collections import OrderedDict
@@ -17,6 +18,9 @@ from pyDEA.core.data_processing.input_data import InputData
 from pyDEA.core.data_processing.text_files import read_text
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 
+# a longer title is cut short where it is shown
+MAX_TITLE_LENGTH = 80
+
 
 @dataclass
 class TitleGuess(object):
@@ -24,7 +28,8 @@ class TitleGuess(object):
         find_title.
 
         Attributes:
-            title (str): the text of the title.
+            title (str): the title as it is shown, on one line and at most
+                MAX_TITLE_LENGTH characters.
             title_row (int): row of the file, from 1, of the title.
             heading_row (int): row of the file that would be the headings.
             headings (list of str): the cells of that row that have
@@ -240,10 +245,24 @@ def find_title(reader, rows):
     heading_row, heading_cells = next(
         (row_number, row) for row_number, row, nb_filled in filled_rows
         if nb_filled > 1)
-    title = category_text(extract_categories(reader, title_cells)[0][0])
+    title = _title_text(extract_categories(reader, title_cells)[0][0])
     headings = [category_text(heading) for heading in
                 extract_categories(reader, heading_cells)[0]]
     return TitleGuess(title, title_row, heading_row, headings)
+
+
+def _title_text(title):
+    ''' Returns the value of a title cell as it is shown: a date without a
+        time of midnight, white space collapsed to single spaces, and a long
+        text cut short.
+    '''
+    if (isinstance(title, datetime.datetime) and
+            title.time() == datetime.time()):
+        title = title.date()
+    text = ' '.join(category_text(title).split())
+    if len(text) > MAX_TITLE_LENGTH:
+        text = text[:MAX_TITLE_LENGTH - 1].rstrip() + '\u2026'
+    return text
 
 
 def describe_title(guess, in_window):
@@ -264,6 +283,24 @@ def describe_title(guess, in_window):
             'Row {2} has: {3}.'.format(guess.title_row, guess.title,
                                        guess.heading_row,
                                        ', '.join(guess.headings)))
+
+
+def describe_left_out_rows(guess):
+    ''' Says which rows were left out when the headings below a title were
+        used.
+
+        Args:
+            guess (TitleGuess): the title and the headings below it.
+
+        Returns:
+            str: the message.
+    '''
+    last_row = guess.heading_row - 1
+    if last_row == guess.title_row:
+        return ('Row {0}, above the headings, was left out. Saved data will '
+                'not include it.'.format(last_row))
+    return ('Rows {0} to {1}, above the headings, were left out. Saved data '
+            'will not include them.'.format(guess.title_row, last_row))
 
 
 def column_letter(number):

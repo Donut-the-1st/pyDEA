@@ -364,7 +364,7 @@ def test_short_csv_rows_have_missing_values(tmp_path, capsys, mode, message):
     assert 'Successfully solved given DEA models.' in output
 
 
-def test_title_left_of_the_names_is_not_read_as_a_category(tmp_path, capsys):
+def test_command_line_stops_for_a_title_left_of_the_names(tmp_path, capsys):
     output, written = _run(tmp_path, capsys, _csv(
         tmp_path, 'Bank data,,,\n,DMU,I1,O1\n,A,2,1\n,B,4,3\n'))
     assert output == (

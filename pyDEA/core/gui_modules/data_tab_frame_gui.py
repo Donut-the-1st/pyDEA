@@ -5,15 +5,17 @@
 from tkinter import StringVar, E, N, W, S, Toplevel
 from tkinter.ttk import Frame, Button, LabelFrame
 from tkinter.filedialog import askopenfilename, asksaveasfilename
-from tkinter.messagebox import askyesno, askyesnocancel, showwarning
+from tkinter.messagebox import (
+    askyesno, askyesnocancel, showerror, showwarning)
 
 from pyDEA.core.gui_modules.table_gui import TableFrameWithInputOutputBox
 from pyDEA.core.gui_modules.navigation_frame_gui import NavigationForTableFrame
 from pyDEA.core.gui_modules.table_modifier_gui import TableModifierFrame
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL, FILE_TYPES, center_window
-from pyDEA.core.utils.dea_utils import calculate_nb_pages
+from pyDEA.core.utils.dea_utils import calculate_nb_pages, get_logger
 from pyDEA.core.data_processing.read_data import (
-    describe_blank_headings, describe_title, read_data_table)
+    describe_blank_headings, describe_left_out_rows, describe_title,
+    read_data_table)
 from pyDEA.core.gui_modules.load_xlsx_gui import AskSheetName
 from pyDEA.core.data_processing.save_data_to_file import save_data_to_xlsx
 from pyDEA.core.data_processing.file_format import (
@@ -287,8 +289,8 @@ class DataTabFrame(Frame):
             If file with parameters doesn't contain data file
             (or user specified to load parameters
             without data), then all previously loaded data will remain.
-            If the user cancels the loading of the data file,
-            data_from_params_file is set to an empty string.
+            If the data file is not loaded, data_from_params_file is set to
+            an empty string.
 
             Args:
                 *args: are not used in this methods and are provided by
@@ -302,49 +304,29 @@ class DataTabFrame(Frame):
     def show_loaded_data(self, file_name):
         ''' Loads data file.
 
-            This method asks user from what sheet data must be loaded if
-            there are more then 1 sheet
-            in data file, and whether a title above the headings should be
-            left out. Changes name of data file in label frame and
-            calls method that displays
-            data in the table.
+            Changes name of data file in label frame and calls method that
+            displays data in the table. If nothing is loaded, everything is
+            left as it was.
 
             Args:
                 file_name (str): data file
 
             Returns:
-                bool: False if the user pressed Cancel when asked about a
-                    title, so that everything is as it was, True otherwise.
+                bool: True if the data was loaded, False if the user
+                    cancelled or the file cannot be read, which is shown to
+                    the user.
         '''
-        sheet_name = ''  # csv does not support sheets
-        if detect_file_format(file_name) == XLSX:
-            book = load_xlsx_workbook(file_name, data_only=True)
-            names = book.sheetnames
-            nb_names = len(names)
-            if nb_names == 0:
-                return True
-            elif nb_names > 1:
-                sheet_name = self.call_dialog(names)
-            else:
-                sheet_name = names[0]
-            if not sheet_name:
-                return True
-        # read and ask before anything is cleared, so that Cancel loses
-        # nothing
-        table = read_data_table(file_name, sheet_name)
-        messages = []
-        guess = table.title_guess
-        if guess is not None:
-            use_row_below = self.ask_about_title(
-                describe_title(guess, in_window=True))
-            if use_row_below is None:
-                return False
-            if use_row_below:
-                table = read_data_table(file_name, sheet_name,
-                                        heading_row=guess.heading_row)
-                messages.append(
-                    'The title in row {0} was left out. Saving the data to '
-                    'this file would remove it.'.format(guess.title_row))
+        # read before anything is cleared, so that a failure loses nothing
+        try:
+            chosen = self._read_chosen_data(file_name)
+        except Exception as error:
+            get_logger().exception('Cannot load data file %s', file_name)
+            self.show_error('Cannot load data file: {0}. Nothing was changed. '
+                            '({1})'.format(file_name, error))
+            return False
+        if chosen is None:
+            return False
+        table, messages = chosen
         self.clear_all()
         # set data file name in parameters
         # (this field is cleared in clear_all())
@@ -358,6 +340,49 @@ class DataTabFrame(Frame):
             self.show_warning('\n'.join(messages))
         return True
 
+    def _read_chosen_data(self, file_name):
+        ''' Reads a data file, asking the user from what sheet data must be
+            loaded if there are more than 1, and whether a title above the
+            headings should be left out.
+
+            Args:
+                file_name (str): data file
+
+            Returns:
+                tuple of DataTable, list of str: the data and what the user
+                    should be told about it, or None if there is nothing to
+                    load because the user cancelled.
+
+            Raises:
+                Exception: if the file cannot be read, of various types.
+        '''
+        sheet_name = ''  # csv does not support sheets
+        if detect_file_format(file_name) == XLSX:
+            book = load_xlsx_workbook(file_name, data_only=True)
+            names = book.sheetnames
+            nb_names = len(names)
+            if nb_names == 0:
+                return None
+            elif nb_names > 1:
+                sheet_name = self.call_dialog(names)
+            else:
+                sheet_name = names[0]
+            if not sheet_name:
+                return None
+        table = read_data_table(file_name, sheet_name)
+        messages = []
+        guess = table.title_guess
+        if guess is not None:
+            use_row_below = self.ask_about_title(
+                describe_title(guess, in_window=True))
+            if use_row_below is None:
+                return None
+            if use_row_below:
+                table = read_data_table(file_name, sheet_name,
+                                        heading_row=guess.heading_row)
+                messages.append(describe_left_out_rows(guess))
+        return table, messages
+
     def ask_about_title(self, question):
         ''' Asks if the headings below a title should be used. This method is
             overridden in unit tests.
@@ -369,6 +394,14 @@ class DataTabFrame(Frame):
                 bool: True for yes, False for no, None for cancel.
         '''
         return askyesnocancel('Title above the headings', question)
+
+    def show_error(self, message):
+        ''' Displays an error. This method is overridden in unit tests.
+
+            Args:
+                message (str): error message.
+        '''
+        showerror('Error', message)
 
     def show_warning(self, message):
         ''' Displays a warning. This method is overridden in unit tests.

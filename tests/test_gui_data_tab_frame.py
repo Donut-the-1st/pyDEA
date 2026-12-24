@@ -93,6 +93,10 @@ class DataTabFrameMock(DataTabFrame):
         self.warnings = []
         self.title_answer = None
         self.title_questions = []
+        self.errors = []
+
+    def show_error(self, message):
+        self.errors.append(message)
 
     def show_warning(self, message):
         self.warnings.append(message)
@@ -825,8 +829,8 @@ def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
 TITLE_FILE = 'Bank branches 2025,,\n\nDMU,I,O\nA,2,1\nB,4,3\n'
 TITLE_QUESTION = ('Row 1 looks like a title: Bank branches 2025. Use row 3 '
                   'as the headings? Row 3 has: DMU, I, O.')
-TITLE_LEFT_OUT = ('The title in row 1 was left out. Saving the data to this '
-                  'file would remove it.')
+TITLE_LEFT_OUT = ('Rows 1 to 2, above the headings, were left out. Saved data '
+                  'will not include them.')
 
 
 def _cell_texts(data_tab, row, nb_cols=3):
@@ -859,8 +863,9 @@ def test_yes_also_names_the_columns_without_a_heading(data_tab, tmp_path):
     data_tab.title_answer = True
     _load(data_tab, tmp_path, 'Title\nDMU,I,,O\nA,2,5,1\n')
     assert data_tab.warnings == [
-        TITLE_LEFT_OUT + '\nColumn C has values '
-        'but no heading. Type a heading to use it.']
+        'Row 1, above the headings, was left out. Saved data will not '
+        'include it.\nColumn C has values but no heading. Type a heading to '
+        'use it.']
 
 
 def test_no_loads_the_first_row_as_the_headings(data_tab, tmp_path):
@@ -940,6 +945,8 @@ def app(request, monkeypatch):
     data_tab.title_answer = None
     data_tab.ask_about_title = lambda question: data_tab.title_answer
     data_tab.show_warning = lambda message: None
+    data_tab.errors = []
+    data_tab.show_error = data_tab.errors.append
     # a warning that no test expects must fail, not block the tests
     for module in (params_frame_gui, options_frame_gui):
         monkeypatch.setattr(module, 'showwarning',
@@ -950,7 +957,12 @@ def app(request, monkeypatch):
 def _load_params(app, tmp_path, name, data_text, inputs, outputs):
     data_file = tmp_path / (name + '.csv')
     data_file.write_text(data_text)
-    params_file = tmp_path / (name + '.txt')
+    _load_params_naming(app, tmp_path, str(data_file), inputs, outputs)
+    return str(data_file)
+
+
+def _load_params_naming(app, tmp_path, data_file, inputs, outputs):
+    params_file = tmp_path / 'params.txt'
     params_file.write_text(
         '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{{1}}}\n'
         '<OUTPUT_CATEGORIES> {{{2}}}\n<DEA_FORM> {{env}}\n'
@@ -959,7 +971,6 @@ def _load_params(app, tmp_path, name, data_text, inputs, outputs):
             data_file, inputs, outputs))
     app.params_frame._get_filename_for_load = lambda: str(params_file)
     app.params_frame.load_file()
-    return str(data_file)
 
 
 def _window_state(app):
@@ -1060,3 +1071,101 @@ def test_saving_keeps_what_is_typed_where_cells_were_merged(data_tab,
     assert _sheet_values(data_file, 'Banks') == [
         ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
     _check_other_sheet_is_left_alone(data_file)
+
+
+# a field longer than Python's csv module takes
+LONG_FIELD = 'DMU,I,O\nA,' + '1' * 200000 + ',1\n'
+
+
+def _unreadable_file(tmp_path, kind):
+    if kind == 'csv that fails to parse':
+        data_file = tmp_path / 'bad.csv'
+        data_file.write_text(LONG_FIELD)
+    elif kind == 'not an xlsx':
+        data_file = tmp_path / 'bad.xlsx'
+        data_file.write_text('DMU,I,O\n')
+    elif kind == 'no permission':
+        data_file = tmp_path / 'locked.csv'
+        data_file.write_text('DMU,I,O\n')
+    else:
+        data_file = tmp_path / 'missing.csv'
+    return str(data_file)
+
+
+def _deny(monkeypatch, kind):
+    if kind == 'no permission':
+        def read(file_name, *args, **kwargs):
+            raise PermissionError(13, 'Permission denied', file_name)
+        monkeypatch.setattr(data_tab_frame_gui, 'read_data_table', read)
+
+
+UNREADABLE = ['csv that fails to parse', 'not an xlsx', 'no permission',
+              'missing']
+
+
+@pytest.mark.parametrize('kind', UNREADABLE)
+def test_failed_load_keeps_the_loaded_data(data_tab, tmp_path, monkeypatch,
+                                           kind):
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\n', 'good.csv')
+    data_tab.table.cells[1][1].text_value.set('3')
+    shown = data_tab.panel.cget('text')
+    assert shown.endswith('*')
+    data_tab.params_frame.clear_all_called = False
+    saved_params = dict(data_tab.params_frame.params.params)
+    data_file = _unreadable_file(tmp_path, kind)
+    _deny(monkeypatch, kind)
+    data_tab.file_to_load = data_file
+    data_tab.load_file()
+    assert len(data_tab.errors) == 1
+    assert data_tab.errors[0].startswith(
+        'Cannot load data file: ' + data_file + '. Nothing was changed. (')
+    assert data_tab.panel.cget('text') == shown
+    assert data_tab.data == [['A', '3', 1]]
+    assert data_tab.params_frame.params.params == saved_params
+    assert data_tab.params_frame.clear_all_called is False
+    assert data_tab.data_from_params_file.get() == ''
+
+
+@pytest.mark.parametrize('kind', UNREADABLE[:-1])
+def test_parameters_naming_a_bad_data_file_change_nothing(app, tmp_path,
+                                                          monkeypatch, kind):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    data_tab = app.data_frame.data_tab
+    data_file = _unreadable_file(tmp_path, kind)
+    _deny(monkeypatch, kind)
+    _load_params_naming(app, tmp_path, data_file, 'O', 'I')
+    assert _window_state(app) == before
+    assert len(data_tab.errors) == 1
+    assert data_tab.data_from_params_file.get() == ''
+
+
+def test_parameters_naming_a_missing_data_file_leave_the_data(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    warned = []
+    app.params_frame._show_warning = warned.append
+    data_file = str(tmp_path / 'missing.csv')
+    _load_params_naming(app, tmp_path, data_file, 'O', 'I')
+    state = _window_state(app)
+    # the data, and the columns chosen for it, are not the new file's
+    assert state[:2] == before[:2]
+    assert state[-3:] == before[-3:]
+    for name in ['DATA_FILE', 'INPUT_CATEGORIES', 'OUTPUT_CATEGORIES']:
+        assert state[2][name] == before[2][name]
+    assert warned == [data_file]
+
+
+def test_cancel_in_the_sheet_dialogue_after_loading_parameters(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    workbook = openpyxl.Workbook()
+    workbook.create_sheet('Second')
+    data_file = tmp_path / 'two.xlsx'
+    workbook.save(data_file)
+    data_tab = app.data_frame.data_tab
+    data_tab.call_dialog = lambda names: ''
+    _load_params_naming(app, tmp_path, str(data_file), 'O', 'I')
+    assert _window_state(app) == before
+    assert data_tab.errors == []
+    assert data_tab.data_from_params_file.get() == ''
