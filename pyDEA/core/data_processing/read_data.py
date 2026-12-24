@@ -486,8 +486,8 @@ def describe_bad_cells(categories, rows, used_categories):
     bad_categories = {category for _, category, _ in cells}
     sentences.append('Correct {0}, or stop using {1}.'.format(
         'it' if len(cells) == 1 else 'them',
-        ', '.join(category for category in categories
-                  if category in bad_categories)))
+        ', '.join(dict.fromkeys(category for category in categories
+                                if category in bad_categories))))
     return ' '.join(sentences)
 
 

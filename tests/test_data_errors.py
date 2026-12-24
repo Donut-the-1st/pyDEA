@@ -466,3 +466,10 @@ def test_command_line_stops_before_missing_values(tmp_path, capsys):
     assert output == ('DMU <A> has <x> for category <O1>, which is not a '
                       'number. Correct it, or stop using O1.\n')
     assert written == []
+
+
+def test_a_category_is_named_once_in_the_ending():
+    assert describe_bad_cells(['I1', 'I1'], [['D', 'x', 'y']], {'I1'}) == (
+        'DMU <D> has <x> for category <I1>, which is not a number. '
+        'DMU <D> has <y> for category <I1>, which is not a number. '
+        'Correct them, or stop using I1.')

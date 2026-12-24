@@ -10,7 +10,7 @@ from tkinter import IntVar, DISABLED, StringVar, NORMAL
 from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton, Style
 
 from pyDEA.core.gui_modules.scrollable_frame_gui import MouseWheel
-from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF, VALID_COEFF
+from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 from pyDEA.core.utils.dea_utils import WARNING_COEFF, EMPTY_COEFF, CELL_DESTROY
 from pyDEA.core.utils.dea_utils import CHANGE_CATEGORY_NAME, INPUT_OBSERVER
 from pyDEA.core.utils.dea_utils import OUTPUT_OBSERVER, on_canvas_resize
@@ -322,6 +322,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         self.combobox_text_var = combobox_text_var
         self.panel_text_observer = PanelTextObserver(if_text_modified_str)
         self.frames = []
+        self.check_boxes = []  # (input, output) Checkbuttons of each column
         self.row_checkboxes = []
         self.col_checkboxes = []
         self.current_categories = current_categories
@@ -393,6 +394,7 @@ class TableFrameWithInputOutputBox(TableFrame):
             self.data, self.combobox_text_var, input_btn,
             text='Output', state=DISABLED)
         output_btn.grid(row=2, column=0, sticky=N+W)
+        self.check_boxes.append((input_btn, output_btn))
         input_btn.after_click = self.on_choice_change
         output_btn.after_click = self.on_choice_change
         self._add_observers(input_btn, output_btn, column_index + 1)
@@ -512,21 +514,9 @@ class TableFrameWithInputOutputBox(TableFrame):
                     tuple of observers
                     or None, None if no observers were found.
         '''
-        if column_index < 0 or column_index >= len(self.frames):
+        if column_index < 0 or column_index >= len(self.check_boxes):
             return None, None
-        input_btn = None
-        output_btn = None
-        for child in self.frames[column_index].winfo_children():
-            try:
-                observer_type = child.observer_type
-            except AttributeError:
-                pass
-            else:
-                if observer_type == INPUT_OBSERVER:
-                    input_btn = child
-                elif observer_type == OUTPUT_OBSERVER:
-                    output_btn = child
-        return input_btn, output_btn
+        return self.check_boxes[column_index]
 
     def remove_column(self, column_index):
         ''' Removes column with a specified index from the table.
@@ -577,6 +567,7 @@ class TableFrameWithInputOutputBox(TableFrame):
                 self.frames[i].grid_remove()
                 self.frames[i].grid(column=i + 1)
             self.frames.pop(col)
+            self.check_boxes.pop(col)
             self.col_checkboxes.pop(col)
             # only now: the columns, their names and boxes line up again
             if category_name and category_name == self.combobox_text_var.get():
@@ -731,7 +722,8 @@ class TableFrameWithInputOutputBox(TableFrame):
     def change_state_if_needed(self, entry, entry_state, row, col):
         ''' Observer of the cells, called after the Checkbuttons of the
             column: looks at the other columns after a heading changed, and
-            marks the chosen columns that cannot be used.
+            marks or unmarks the column. Only this column is marked: the
+            others that change report here themselves.
 
             Args:
                 see ObserverCheckbutton.change_state_if_needed.
@@ -739,15 +731,16 @@ class TableFrameWithInputOutputBox(TableFrame):
         if col < 2:
             return
         if entry_state == CHANGE_CATEGORY_NAME:
-            self.on_choice_change()
-        else:
-            self._mark_column(col - 2)
+            self._recheck_columns()
+        self._mark_column(col - 2)
 
     def on_choice_change(self, *args):
-        ''' Updates the columns after a heading or a choice of column
-            changed. Args are provided by the StringVar trace of the
+        ''' Updates the columns after a choice of column changed, or a column
+            was removed. Args are provided by the StringVar trace of the
             categorical category and are ignored.
         '''
+        if self._rechecking:  # the outer call marks the columns
+            return
         self._recheck_columns()
         self.mark_chosen_columns()
 
@@ -761,15 +754,22 @@ class TableFrameWithInputOutputBox(TableFrame):
         self._rechecking = True
         try:
             headings = _headings(self.cells[0])
-            # names are let go first, so that any column can then take them
-            for col in range(len(headings)):
+            # names are let go first, so that any column can then take them;
+            # a column that can be used is left alone, as going through its
+            # Checkbuttons takes long with many columns
+            for col, heading in enumerate(headings):
                 input_btn, _ = self.get_check_boxes(col)
-                if (input_btn.column_name(col) and
-                        not input_btn.is_chosen(col)):
+                name = input_btn.column_name(col)
+                if (name and not input_btn.is_chosen(col) and
+                        (name != heading or not self._can_be_used(col))):
                     self.cells[0][col + 1].notify_observers(EMPTY_COEFF, 2,
                                                             col + 2)
             for col, heading in enumerate(headings):
                 input_btn, _ = self.get_check_boxes(col)
+                # without data a column that is not ticked cannot keep a
+                # name; trying would take quadratic time while loading
+                if not self.data and not input_btn.is_ticked():
+                    continue
                 if (heading and heading != input_btn.column_name(col) and
                         validate_category_name(heading, col,
                                                self.current_categories)):
@@ -778,6 +778,21 @@ class TableFrameWithInputOutputBox(TableFrame):
                     cell.notify_observers(CHANGE_CATEGORY_NAME, 2, col + 2)
         finally:
             self._rechecking = False
+
+    def _can_be_used(self, col):
+        ''' Returns True if a column of values has at least one value and
+            none that cannot be used.
+        '''
+        return (not self._has_bad_value(col) and
+                any(col + 1 < len(row) and not is_missing_value(row[col + 1])
+                    for row in self.data))
+
+    def _has_bad_value(self, col):
+        ''' Returns True if a column of values has a value that cannot be
+            used, see is_bad_value.
+        '''
+        return any(col + 1 < len(row) and is_bad_value(row[col + 1])
+                   for row in self.data)
 
     def claim_columns(self, names):
         ''' Gives the columns with the given headings these names, also a
@@ -843,14 +858,9 @@ class TableFrameWithInputOutputBox(TableFrame):
         if input_btn is None:
             return
         cell = self.cells[0][col + 1]
-        if input_btn.is_chosen(col) and (
-                cell.text_value.get().strip() != input_btn.column_name(col) or
-                any(col + 1 < len(row) and is_bad_value(row[col + 1])
-                    for row in self.data)):
-            _create_marked_cell_style(cell)
-            cell.configure(style=MARKED_CELL_STYLE)
-        else:
-            cell.configure(style='')
+        _set_marked(cell, input_btn.is_chosen(col) and (
+            cell.text_value.get().strip() != input_btn.column_name(col) or
+            self._has_bad_value(col)))
 
     def headed_rows(self):
         ''' Returns the rows of data with only the values of the columns that
@@ -1130,19 +1140,12 @@ class ObserverCheckbutton(Checkbutton):
                 # a DMU with a missing value is left out when the category
                 # is used (see leave_out_missing_values)
                 continue
-            try:
-                # col - 1  - first column contains DMU names
-                data_elem = float(self.data[row_index][col - 1])
-            except (TypeError, ValueError):  # TypeError: a date or time
-                state = NOT_VALID_COEFF
-            else:
-                state = is_valid_coeff(data_elem)
-            if state == NOT_VALID_COEFF:
+            # col - 1  - first column contains DMU names
+            if is_bad_value(self.data[row_index][col - 1]):
                 has_one_valid_entry = False
                 self.disable(internal_col)
                 return
-            elif state == VALID_COEFF or state == WARNING_COEFF:
-                has_one_valid_entry = True
+            has_one_valid_entry = True
 
         if not has_one_valid_entry or not category_name:
             # every value is missing, or the column has no heading
@@ -1369,13 +1372,30 @@ def mark_unnamed_row(cells, heading_cells):
             heading_cells (list of SelfValidatingEntry): first row of the
                 table.
     '''
-    row = [cell.text_value.get() for cell in cells]
-    headed = without_blank_headings([row], _headings(heading_cells))[0]
-    if is_missing_value(row[0]) and not is_blank_row(headed):
-        _create_marked_cell_style(cells[0])
-        cells[0].configure(style=MARKED_CELL_STYLE)
-    else:
-        cells[0].configure(style='')
+    marked = False
+    # the rest of the row is read only for an empty name: reading every
+    # cell of a wide table after every change is slow
+    if is_missing_value(cells[0].text_value.get()):
+        row = [cell.text_value.get() for cell in cells]
+        if not is_blank_row(row):  # an empty row needs no headings
+            headed = without_blank_headings([row], _headings(heading_cells))
+            marked = not is_blank_row(headed[0])
+    _set_marked(cells[0], marked)
+
+
+def _set_marked(cell, marked):
+    ''' Gives a cell the background of a marked cell, or removes it. The
+        cell is left alone if it is so already, which is much faster.
+
+        Args:
+            cell (SelfValidatingEntry): the cell.
+            marked (bool): True to mark it.
+    '''
+    style = MARKED_CELL_STYLE if marked else ''
+    if str(cell.cget('style')) != style:
+        if marked:
+            _create_marked_cell_style(cell)
+        cell.configure(style=style)
 
 
 def _create_marked_cell_style(widget):

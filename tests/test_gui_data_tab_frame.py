@@ -1702,3 +1702,32 @@ def test_parameters_naming_a_bad_categorical_column(app, tmp_path,
         'DMU <A> has <x> for category <G>, which is not a number. Correct '
         'it, or stop using G.']
     assert _run_window(app, monkeypatch) == warnings
+
+
+def _marks_to_load(app, tmp_path, monkeypatch, nb_columns):
+    ''' Loads data with the given number of columns and returns how often a
+        column was marked or unmarked.
+    '''
+    table = app.data_frame.data_tab.table
+    calls = []
+    mark = type(table)._mark_column
+
+    def counted(table, col):
+        calls.append(col)
+        mark(table, col)
+
+    monkeypatch.setattr(type(table), '_mark_column', counted)
+    headings = ['H{0}'.format(col) for col in range(nb_columns)]
+    _open(app, tmp_path, 'DMU,{0}\nA,{1}\n'.format(
+        ','.join(headings), ','.join(['1'] * nb_columns)),
+        'wide{0}.csv'.format(nb_columns))
+    assert app.current_categories == headings
+    return len(calls)
+
+
+def test_marking_does_not_grow_with_the_square_of_the_columns(app, tmp_path,
+                                                             monkeypatch):
+    narrow = _marks_to_load(app, tmp_path, monkeypatch, 20)
+    wide = _marks_to_load(app, tmp_path, monkeypatch, 40)
+    # twice the columns, so about twice the marks, not four times
+    assert wide < 2.5 * narrow
