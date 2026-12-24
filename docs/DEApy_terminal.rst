@@ -33,6 +33,10 @@ directory use an empty string as the third argument, for example:
 
 Note: if the file path contains spaces use quotes.
 
+The exit code is 0 if the run shows no error, also when it shows warnings,
+and 1 if it shows one. A *peel the onion* run that stops early still writes
+its results, and returns 1.
+
 Sample parameter file
 ---------------------
 
