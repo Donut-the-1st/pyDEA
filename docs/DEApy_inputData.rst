@@ -22,10 +22,11 @@ or the marker.
 If a data file cannot be loaded in the window (it cannot be read, or you
 press *Cancel*), nothing changes: the data, the chosen columns and the
 parameters stay as they were. This is also so when the file is named in a
-parameters file that you load: none of its parameters are applied. If such a
-file does not exist, a warning says that the parameters are loaded without
-data: the data and the chosen columns stay, and the other parameters are
-applied.
+parameters file that you load: none of its parameters are applied. It is the
+same if such a file does not exist and data is loaded; to use the parameters
+with that data, tick *Load without data* and load them again. If no data is
+loaded, a warning says that the parameters are loaded without data, and they
+are applied.
 
 Data Format
 -----------

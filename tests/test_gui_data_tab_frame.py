@@ -2602,3 +2602,58 @@ def test_a_value_typed_in_a_new_column_of_an_added_row(app, tmp_path, page):
     assert table.cells[last][3].get() == '777'
     assert [row[:3] for row in data[:100]] == [
         ['D{0}'.format(i), 10 + i % 7, 5 + i % 3] for i in range(100)]
+
+
+def _missing_data_file_messages(app, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(params_frame_gui, 'showwarning',
+                        lambda title, message: shown.append(message))
+    data_file = str(tmp_path / 'missing.csv')
+    params_file = tmp_path / 'other.txt'
+    params_file.write_text(
+        '<DATA_FILE> {%s}\n<INPUT_CATEGORIES> {O}\n'
+        '<OUTPUT_CATEGORIES> {I}\n<DEA_FORM> {multi}\n'
+        '<RETURN_TO_SCALE> {CRS}\n<ORIENTATION> {output}\n'
+        '<PEEL_THE_ONION> {yes}\n<MULTIPLIER_MODEL_TOLERANCE> {0}\n'
+        '<ABS_WEIGHT_RESTRICTIONS> {I <= 0.5}\n' % data_file)
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    return data_file, shown
+
+
+@pytest.mark.parametrize('typed', [False, True])
+def test_parameters_naming_a_missing_data_file_change_nothing(
+        app, tmp_path, monkeypatch, typed):
+    if typed:
+        data_tab = app.data_frame.data_tab
+        data_tab.table_modifier_frame.add_rows()
+        table = data_tab.table
+        for row, values in enumerate([['DMU', 'I', 'O'], ['A', '2', '1']]):
+            for col, value in enumerate(values):
+                table.cells[row if row == 0 else 2][col].text_value.set(value)
+        _tick(table, 1)
+        _tick(table, 2, output=True)
+    else:
+        _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    table = app.data_frame.data_tab.table
+    scores = _scores(app)
+    before = _window_state(app)
+    ticks = [_ticked(table, column) for column in (1, 2)]
+    data_file, shown = _missing_data_file_messages(app, tmp_path, monkeypatch)
+    assert shown == [
+        'Cannot load data file: ' + data_file + '. Nothing was changed. To '
+        'use these parameters with the data that is loaded, tick Load '
+        'without data.']
+    assert _window_state(app) == before
+    assert [_ticked(table, column) for column in (1, 2)] == ticks
+    assert _scores(app) == scores
+
+
+def test_parameters_naming_a_missing_data_file_with_no_data_loaded(
+        app, tmp_path, monkeypatch):
+    data_file, shown = _missing_data_file_messages(app, tmp_path, monkeypatch)
+    assert shown == ['Cannot load data file: ' + data_file +
+                     '. Parameters will be loaded without data.']
+    params = app.params_frame.params
+    assert params.get_parameter_value('DEA_FORM') == 'multi'
+    assert params.get_parameter_value('PEEL_THE_ONION') == 'yes'
