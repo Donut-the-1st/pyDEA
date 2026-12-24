@@ -106,7 +106,7 @@ def test_csv_preserves_input_precision_and_quoted_names(tmp_path):
     data = [['B, Ltd', 0.1234567, 3], ['A "North"\nOffice', 4, 1.0000000000000002]]
     save_data_to_xlsx(str(path), categories, data)
 
-    with path.open(newline='') as stream:
+    with path.open(encoding='utf-8-sig', newline='') as stream:
         assert list(csv.reader(stream)) == [
             categories, *[[str(value) for value in row] for row in data]]
     assert read_data(str(path)) == (categories[1:], data, 'DMU', '')

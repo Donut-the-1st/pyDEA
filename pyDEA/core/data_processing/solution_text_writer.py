@@ -5,6 +5,7 @@
 import os
 
 from pyDEA.core.data_processing.read_data import category_text
+from pyDEA.core.data_processing.text_files import open_csv
 from pyDEA.core.utils.dea_utils import create_unique_file, format_data
 
 
@@ -206,7 +207,7 @@ class TxtWriter(object):
         # claimed with exclusive access: another run may write to the same
         # folder at the same time (see create_unique_file)
         file_name = create_unique_file(file_name)
-        file_ref = open(file_name, 'w')
+        file_ref = open_csv(file_name)
         self.tabs.append(file_ref)
         tab_writer = TxtOneFileWriter(file_ref)
         writer = SolutionTextWriter(',', tab_writer.write_text)
@@ -262,7 +263,7 @@ class OneCsvWriter(object):
                 SolutionTextWriter: SolutionTextWriter object that is
                     responsible for filling this file with data.
         '''
-        file_ref = open(self.file_name, 'w')
+        file_ref = open_csv(self.file_name)
         tab_writer = TxtOneFileWriter(file_ref)
         writer = SolutionTextWriter(',', tab_writer.write_text)
         self.tab_writer = tab_writer
