@@ -18,6 +18,7 @@ from pyDEA.core.gui_modules.categories_checkbox_gui import CategoriesCheckBox
 from pyDEA.core.gui_modules.scrollable_frame_gui import VerticalScrolledFrame
 from pyDEA.core.data_processing.parameters import parse_parameters_from_file, Parameters
 from pyDEA.core.data_processing.parameters import CATEGORICAL_AND_DATA_FIELDS, write_parameters_to_file
+from pyDEA.core.data_processing.read_data import column_letter
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
 from pyDEA.core.gui_modules.weight_frame_gui import WeightFrame
 from pyDEA.core.gui_modules.options_frame_gui import OptionsFrame
@@ -59,6 +60,8 @@ class ParamsFrame(Notebook):
                 is 0, then parameters will be loaded from file with data.
             options_frame (OptionsFrame): widget used for displaying and
                 modifying some of the parameters.
+            table (TableFrameWithInputOutputBox): table with the data, set
+                by the table, None without one.
 
         Args:
             parent (Tk object): parent of this widget.
@@ -90,6 +93,12 @@ class ParamsFrame(Notebook):
         self.weight_tab = None
         self.load_without_data = IntVar()
         self.options_frame = None
+        self.table = None
+        # names of the parameters that the loaded data does not have,
+        # None if no data file was loaded with the parameters
+        self._missing_names = None
+        # restrictions left out that the user has not been told about
+        self._left_out = []
         self.create_widgets(weights_status_str)
 
     def create_widgets(self, weights_status_str):
@@ -225,6 +234,7 @@ class ParamsFrame(Notebook):
                 params_to_restore[param_name] = self.params.get_parameter_value(
                     param_name)
             self.params.copy_all_params(parse_parameters_from_file(file_name))
+            self._missing_names = None
 
             if self.load_without_data.get() == 0:
                 if not self.load_data_file_and_related_params(
@@ -239,6 +249,30 @@ class ParamsFrame(Notebook):
                 for param_name, value in params_to_restore.items():
                     self.params.update_parameter(param_name, value)
             self.options_frame.set_params_values()
+            # last: the categorical column is chosen only now
+            self._warn_about_columns()
+
+    def _warn_about_columns(self):
+        ''' After data was loaded with parameters, warns about the names
+            that the data does not have and the chosen columns that have a
+            value that cannot be used.
+        '''
+        if self.table is None or self._missing_names is None:
+            return
+        messages = ['The parameters name <{0}>, which is not in the data.'.
+                    format(name) for name in self._missing_names]
+        messages.extend(self.table.describe_repeated_headings())
+        bad_cells = self.table.describe_bad_chosen_cells()
+        if bad_cells:
+            messages.append(bad_cells)
+        if messages:
+            self.show_load_warning('\n'.join(messages))
+
+    def show_load_warning(self, message):
+        ''' Shows a warning about loaded parameters. This method is
+            overridden in unit tests.
+        '''
+        showwarning('Warning', message)
 
     def _get_filename_for_load(self):
         ''' Calls askopenfilename dialogue. This method is overridden
@@ -286,12 +320,19 @@ class ParamsFrame(Notebook):
             for param_name, value in params_to_restore.items():
                 self.params.update_parameter(param_name, value)
 
-            self.add_categories(
+            if self.table is not None:
+                # also the columns that cannot be used: they stay chosen
+                self.table.claim_columns(
+                    self.params.get_set_of_parameters('INPUT_CATEGORIES') |
+                    self.params.get_set_of_parameters('OUTPUT_CATEGORIES') |
+                    self.params.get_set_of_parameters('CATEGORICAL_CATEGORY'))
+            missing = self.add_categories(
                 'INPUT_CATEGORIES', self.input_categories_frame,
                 self.str_var_for_input_output_boxes.input_categories)
-            self.add_categories(
+            missing += self.add_categories(
                 'OUTPUT_CATEGORIES', self.output_categories_frame,
                 self.str_var_for_input_output_boxes.output_categories)
+            self._missing_names = missing
             self.str_var_for_input_output_boxes.set('notify')
             self.weight_tab.add_weights()
         else:
@@ -317,13 +358,83 @@ class ParamsFrame(Notebook):
                 new_name (str): new name of the category.
         '''
         if old_name != new_name:
+            categorical = (
+                self.options_frame.combobox_text_var.get() == old_name)
+            listed = (
+                old_name in self.input_categories_frame.category_objects or
+                old_name in self.output_categories_frame.category_objects)
+            # no restriction follows a column that is not chosen
+            if listed or categorical:
+                self._leave_out_restrictions({old_name: new_name})
             self.input_categories_frame.change_category_name(old_name, new_name)
             self.output_categories_frame.change_category_name(old_name,
                                                               new_name)
+            if categorical and not listed:  # the lists do it for the others
+                self.params.change_category_name(old_name, new_name)
             self.weight_tab.add_weights()
-            if self.options_frame.combobox_text_var.get() == old_name:
+            if categorical:
                 self.options_frame.change_categorical_box()
                 self.options_frame.set_categorical_box(new_name)
+
+    def change_category_names(self, new_names):
+        ''' Changes several category names at once in parameters and all
+            widgets, so that categories can also swap their names: one after
+            the other, two categories would have the same name for a while,
+            and be merged.
+
+            Args:
+                new_names (dict of str to str): new name of each category
+                    that changes, by its previous name.
+        '''
+        # read first: the parameter follows the combobox, and changes too
+        categorical = self.options_frame.combobox_text_var.get()
+        self._leave_out_restrictions(new_names)
+        self.params.change_category_names(new_names)
+        self.input_categories_frame.change_category_names(new_names)
+        self.output_categories_frame.change_category_names(new_names)
+        self.weight_tab.add_weights()
+        if categorical in new_names:
+            self.options_frame.change_categorical_box()
+            self.options_frame.set_categorical_box(new_names[categorical])
+
+    def _leave_out_restrictions(self, new_names):
+        ''' Before chosen columns are renamed, removes the restrictions that
+            already name one of the new names and do not come with one of the
+            renamed columns: they were for another column. The user is told
+            once the window is idle, when the renaming is finished.
+        '''
+        left_out = self.params.leave_out_restrictions(
+            set(new_names.values()) - set(new_names))
+        if left_out:
+            if not self._left_out:
+                self.after_idle(self._warn_about_left_out)
+            # the table has the new names already
+            self._left_out.extend(
+                (restriction, name, column_letter(self.table.column_numbers[
+                    self.current_categories.index(name)]))
+                for restriction, name in left_out)
+
+    def _warn_about_left_out(self):
+        ''' Names all restrictions left out since the last warning.
+        '''
+        by_column = {}
+        for restriction, name, letter in self._left_out:
+            by_column.setdefault((letter, name), []).append(
+                '<{0}>'.format(restriction))
+        self._left_out = []
+        messages = []
+        for (letter, name), restrictions in by_column.items():
+            if len(restrictions) == 1:
+                message = ('The weight restriction {0} was left out, because '
+                           'column {1} is now called {2}. Write it again if it '
+                           'is meant for this column.')
+            else:
+                message = ('The weight restrictions {0} were left out, because '
+                           'column {1} is now called {2}. Write them again if '
+                           'they are meant for this column.')
+            messages.append(
+                message.format(', '.join(restrictions), letter, name))
+        showwarning('Warning', '\n'.join(messages))
 
     def add_categories(self, name, frame, categories_container):
         ''' Adds input or output categories to a specified widget
@@ -336,9 +447,14 @@ class ParamsFrame(Notebook):
                     be added.
                 categories_container (list of str): list of categories where
                     categories from parameters will be added.
+
+            Returns:
+                list of str: the categories that are not in the data, which
+                    are removed from the parameters.
         '''
         categories = self.params.get_set_of_parameters(name)
-        for category in categories:
+        missing = []
+        for category in sorted(categories):
             # we add only categories that are
             # present in data file
             if category in self.current_categories:
@@ -346,6 +462,8 @@ class ParamsFrame(Notebook):
                 categories_container.append(category)
             else:
                 self.params.remove_category_from_params(name, category)
+                missing.append(category)
+        return missing
 
     def clear_all(self):
         ''' Clears all parameters and corresponding widgets.

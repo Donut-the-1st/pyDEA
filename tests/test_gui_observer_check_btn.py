@@ -178,10 +178,11 @@ def test_manual_text_entry(all_boxes):
     box.category_frame.remove_category_called = False
     box.opposite_category_frame.remove_category_called = False
     cells[0][1].text_value.set('')
-    assert str(box.cget('state')) == DISABLED
-    assert str(follow_box.cget('state')) == DISABLED
-    assert box.current_categories[0] == ''
-    assert box.opposite_category_frame.remove_category_called is True
+    # a chosen column stays chosen, under its last heading
+    assert str(box.cget('state')) == NORMAL
+    assert str(follow_box.cget('state')) == NORMAL
+    assert box.current_categories[0] == 'New category name'
+    assert box.opposite_category_frame.remove_category_called is False
 
 
 def test_manual_entry_with_checked_boxes(all_boxes):
@@ -194,9 +195,9 @@ def test_manual_entry_with_checked_boxes(all_boxes):
     box.category_frame.reset()
     box.opposite_category_frame.reset()
     cells[1][1].text_value.set('invalid value')
-    assert str(box.cget('state')) == DISABLED
-    assert str(follow_box.cget('state')) == DISABLED
-    assert box.category_frame.remove_category_called is True
+    assert str(box.cget('state')) == NORMAL
+    assert str(follow_box.cget('state')) == NORMAL
+    assert box.category_frame.remove_category_called is False
 
 
 def test_manual_entry_when_no_data_in_first_row(all_boxes):
@@ -221,9 +222,10 @@ def test_manual_entry_valid_coeff_second_column(all_boxes):
     assert str(box.cget('state')) == DISABLED
     assert str(follow_box.cget('state')) == DISABLED
     cells[2][2].text_value.set(-17)
-    assert str(box2.cget('state')) == DISABLED
-    assert str(follow_box2.cget('state')) == DISABLED
-    assert box2.category_frame.remove_category_called is True
+    # a chosen column stays chosen: a run says what is wrong
+    assert str(box2.cget('state')) == NORMAL
+    assert str(follow_box2.cget('state')) == NORMAL
+    assert box2.category_frame.remove_category_called is False
     cells[2][2].text_value.set(0)
     assert str(box2.cget('state')) == NORMAL
     assert str(follow_box2.cget('state')) == NORMAL
@@ -238,9 +240,9 @@ def test_manual_entry_valid_coeff_second_column(all_boxes):
     assert box2.category_frame.remove_category_called is False
     cells[1][2].text_value.set('')
     # every value is missing
-    assert str(box2.cget('state')) == DISABLED
-    assert str(follow_box2.cget('state')) == DISABLED
-    assert box2.category_frame.remove_category_called is True
+    assert str(box2.cget('state')) == NORMAL
+    assert str(follow_box2.cget('state')) == NORMAL
+    assert box2.category_frame.remove_category_called is False
     cells[1][2].text_value.set(4)
     follow_box2.select()
     follow_box2._process()
@@ -267,7 +269,8 @@ def test_unselect_combobox(all_boxes):
     cells[0][1].text_value.set('new category')
     box.combobox_text_var.set('new category')
     cells[2][1].text_value.set('')
-    assert box.combobox_text_var.get() == ''
+    # the categorical column is chosen, so it stays chosen
+    assert box.combobox_text_var.get() == 'new category'
 
 
 def test_unselect_combobox_check_second(all_boxes):

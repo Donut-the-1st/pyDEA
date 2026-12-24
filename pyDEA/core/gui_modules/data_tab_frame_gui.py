@@ -334,6 +334,7 @@ class DataTabFrame(Frame):
         self.sheet_name = table.sheet_name
         self.panel.config(text=TEXT_FOR_PANEL + file_name)
         self.show_data(table.categories, table.rows, table.dmu_name)
+        self.table.set_column_numbers(table.column_numbers)
         self.remove_star_from_panel()
         messages.extend(describe_blank_headings(table, in_window=True))
         if messages:
