@@ -9,7 +9,8 @@ import pytest
 
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
-    convert_to_dictionary, find_data_error, leave_out_missing_values)
+    convert_to_dictionary, describe_name_problems, find_data_error,
+    leave_out_missing_values)
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 
 
@@ -185,5 +186,69 @@ def test_number_in_xlsx_header_is_a_category_name(tmp_path, capsys):
     workbook.save(data_file)
     output, written = _run(tmp_path, capsys, data_file, inputs='5',
                            outputs='7')
+    assert 'Successfully solved given DEA models.' in output
+    assert written
+
+
+def test_describe_name_problems():
+    assert describe_name_problems(['A', 'B', 'C', 'A'], [2, 3, 4, 5]) == (
+        'DMU <A> appears more than once, in rows 2 and 5.')
+    assert describe_name_problems(['A', '', ''], [2, 3, 9]) == (
+        'Rows 3 and 9 have no DMU name.')
+    assert describe_name_problems([1, '1'], [2, 3]) == (
+        'DMU <1> appears more than once, in rows 2 and 3.')
+    assert describe_name_problems(['A', 'B'], [2, 3]) is None
+
+
+@pytest.mark.parametrize('names, message', [
+    ([''], 'Row 2 has no DMU name.'),
+    (['', '', ''], 'Rows 2, 3 and 4 have no DMU name.'),
+    ([''] * 7, 'Rows 2, 3, 4 and 4 more have no DMU name.'),
+    (['A'] * 5, 'DMU <A> appears more than once, in rows 2, 3, 4 and 2 '
+                'more.'),
+    ([2019.0, '2019'],
+     'DMU <2019> appears more than once, in rows 2 and 3.'),
+    (list('AABBCC'),
+     'DMU <A> appears more than once, in rows 2 and 3; DMU <B> appears more '
+     'than once, in rows 4 and 5; DMU <C> appears more than once, in rows 6 '
+     'and 7.'),
+    (list('ABCDEFG') * 2,
+     'DMU <A> appears more than once, in rows 2 and 9; DMU <B> appears more '
+     'than once, in rows 3 and 10; DMU <C> appears more than once, in rows 4 '
+     'and 11; and 4 more.'),
+    (['A', '', 'A'], 'Row 3 has no DMU name. DMU <A> appears more than once, '
+                     'in rows 2 and 4.'),
+])
+def test_describe_many_name_problems(names, message):
+    rows = range(2, len(names) + 2)
+    assert describe_name_problems(names, rows) == message
+
+
+@pytest.mark.parametrize('text, message', [
+    ('DMU,I1,O1\nA,2,3\n,1,4\nC,3,5\n', 'Row 3 has no DMU name.'),
+    # the rows are the file's, blank lines included
+    ('\nDMU,I1,O1\nA,2,3\n\nB,1,4\nA,3,5\n',
+     'DMU <A> appears more than once, in rows 3 and 6.'),
+    # names are checked before values
+    ('DMU,I1,O1\nA,2,3\n,abc,4\n', 'Row 3 has no DMU name.'),
+    ('DMU,I1,O1\nA,2,3\nA,,4\n',
+     'DMU <A> appears more than once, in rows 2 and 3.'),
+])
+def test_command_line_stops_for_a_name_problem(tmp_path, capsys, text,
+                                               message):
+    params = _params(_csv(tmp_path, text))
+    run = RunMethodTerminal(params, '', 'csv', str(tmp_path))
+    run.run(params)
+    assert capsys.readouterr().out == message + '\n'
+    assert run.has_errors
+    # no results are written
+    assert list(tmp_path.glob('*.csv')) == [tmp_path / 'data.csv']
+
+
+def test_footer_without_values_is_left_out_with_a_warning(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,2,3\nB,1,4\n\nSource: Stats NZ,,\n'))
+    assert ('Warning: 1 DMU(s) left out because of missing values: '
+            'Source: Stats NZ (no value for I1, O1)') in output
     assert 'Successfully solved given DEA models.' in output
     assert written

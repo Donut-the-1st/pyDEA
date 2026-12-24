@@ -2,11 +2,13 @@ from tkinter import StringVar, Tk
 from tkinter.ttk import Frame
 import os
 import shutil
+from types import SimpleNamespace
 import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.utils.run_routine import RunMethodGUI
 
 
 class CategoryFrameMock(object):
@@ -299,3 +301,39 @@ def test_row_without_a_name_is_loaded_with_an_empty_name(data_tab, tmp_path):
     assert data_tab.data[1] == ['', 4, 3]
     assert data_tab.table.cells[2][0].text_value.get() == ''
     assert data_tab.table.cells[2][1].text_value.get() == '4.0'
+
+
+class RunMethodGUIMock(RunMethodGUI):
+
+    def __init__(self, data_tab):
+        super().__init__(SimpleNamespace(
+            data_frame=SimpleNamespace(data_tab=data_tab),
+            construct_categories=lambda: ['I', 'O']))
+        self.errors = []
+
+    def show_error(self, message):
+        self.errors.append(message)
+
+
+def test_run_names_the_table_row_without_a_name(data_tab, tmp_path):
+    data_file = tmp_path / 'data.csv'
+    # table rows are numbered without the blank line of the file
+    data_file.write_text('DMU,I,O\nA,2,1\n\n,4,3\nC,5,5\n')
+    data_tab.show_loaded_data(str(data_file))
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Row 3 has no DMU name.']
+
+
+def test_empty_rows_of_the_table_are_not_dmus(data_tab):
+    data_tab.table.current_categories[:] = ['I', 'O']
+    data_tab.data.extend([['A', '2', '1'], ['', '', ''], [], ['B', '4', '3']])
+    coefficients, has_same_dmus = data_tab.read_coefficients()
+    assert list(coefficients) == ['A', 'B']
+    assert has_same_dmus is False
+    data_tab.data.extend([['', '', ''], ['A', '5', '5']])
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    # the empty rows keep their place in the numbering
+    assert run.errors == [
+        'DMU <A> appears more than once, in rows 2 and 7.']

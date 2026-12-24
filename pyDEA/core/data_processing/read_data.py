@@ -120,7 +120,7 @@ def read_data_table(file_name, sheet_name=''):
         else:
             dmu, values, _ = extract_coefficients(reader, row, col_indexes,
                                                   dmu_col)
-            if dmu != '' or any(value != '' for value in values):
+            if not is_blank_row([dmu] + values):
                 rows.append([dmu] + values)
                 row_numbers.append(row_number)
     reader.close_file()
@@ -181,6 +181,62 @@ def is_missing_value(value):
     ''' Returns True if a data value is missing: None or empty text.
     '''
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def is_blank_row(row):
+    ''' Returns True if a row of data has no DMU name and no values: it is
+        not a DMU.
+
+        Args:
+            row (list): DMU name, then values.
+    '''
+    return all(is_missing_value(value) for value in row)
+
+
+def describe_name_problems(names, row_numbers):
+    ''' Describes the DMUs without a name and the names used more than once.
+        Names are compared as text, see category_text.
+
+        Args:
+            names (list of str, int or double): name of each DMU.
+            row_numbers (list of int): row of each DMU, as the user sees it.
+
+        Returns:
+            str: description of the problems, or None if every DMU has its
+                own name.
+    '''
+    unnamed = []
+    rows_by_name = OrderedDict()
+    for name, row_number in zip(names, row_numbers):
+        if is_missing_value(name):
+            unnamed.append(row_number)
+        else:
+            rows_by_name.setdefault(category_text(name), []).append(row_number)
+    problems = []
+    if unnamed:
+        template = ('Row {0} has no DMU name.' if len(unnamed) == 1 else
+                    'Rows {0} have no DMU name.')
+        problems.append(template.format(_list_row_numbers(unnamed)))
+    repeated = ['DMU <{0}> appears more than once, in rows {1}'.format(
+        name, _list_row_numbers(rows))
+        for name, rows in rows_by_name.items() if len(rows) > 1]
+    if repeated:
+        if len(repeated) > 3:
+            repeated[3:] = ['and {0} more'.format(len(repeated) - 3)]
+        problems.append('; '.join(repeated) + '.')
+    return ' '.join(problems) or None
+
+
+def _list_row_numbers(numbers):
+    ''' Lists row numbers in words, at most three of them: "5, 9 and 12",
+        or "5, 9, 12 and 4 more".
+    '''
+    shown = [str(number) for number in numbers[:3]]
+    if len(numbers) > 3:
+        shown.append('{0} more'.format(len(numbers) - 3))
+    if len(shown) == 1:
+        return shown[0]
+    return '{0} and {1}'.format(', '.join(shown[:-1]), shown[-1])
 
 
 def leave_out_missing_values(categories, coefficients, used_categories):

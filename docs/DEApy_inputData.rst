@@ -36,6 +36,12 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored.
 
+-  Every DMU needs a name of its own. A run stops and gives the rows of the
+   DMUs that have no name or share one. Names are compared as text, so the
+   number 1 and the text "1" are the same name. The rows are those of the
+   file on the command line, and of the table (the headings are row 1) in
+   the window.
+
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).
 

@@ -17,6 +17,7 @@ from pyDEA.core.utils.dea_utils import OUTPUT_OBSERVER, on_canvas_resize
 from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_pages
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
 from pyDEA.core.data_processing.read_data import (convert_to_dictionary,
+                                                  is_blank_row,
                                                   is_missing_value)
 
 CELL_WIDTH = 10
@@ -235,7 +236,8 @@ class TableFrame(Frame):
         # a missing value is allowed: the run leaves out a DMU that has one
         # for a category the model uses (see leave_out_missing_values)
         return convert_to_dictionary(
-            self.data, self.check_value,
+            [row for row in self.data if not is_blank_row(row)],
+            self.check_value,
             getattr(self, 'current_categories', None), allow_missing=True)
 
     def check_value(self, count):
