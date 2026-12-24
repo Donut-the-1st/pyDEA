@@ -12,6 +12,7 @@ from pyDEA.core.data_processing.read_data import (
     convert_to_dictionary, describe_name_problems, find_data_error,
     leave_out_missing_values)
 from pyDEA.core.utils.run_routine import RunMethodTerminal
+from pyDEA.main import main
 
 
 def _params(data_file, inputs='I1', outputs='O1'):
@@ -367,7 +368,27 @@ def test_title_left_of_the_names_is_not_read_as_a_category(tmp_path, capsys):
     output, written = _run(tmp_path, capsys, _csv(
         tmp_path, 'Bank data,,,\n,DMU,I1,O1\n,A,2,1\n,B,4,3\n'))
     assert output == (
-        'Warning: Column C has values but no heading, so it was not used.\n'
-        'Warning: Column D has values but no heading, so it was not used.\n'
-        'Some of the input data is not correct: The data has no categories\n')
+        'Row 1 looks like a title, not headings. Delete it, so that the '
+        'headings are in the first row.\n')
     assert written == []
+
+
+@pytest.mark.parametrize('text', [
+    'Bank branches 2025\nDMU,I1,O1\nA,2,3\nB,1,4\n',
+    # nothing is said about the headings, names or values below the title
+    'Bank branches 2025\nDMU,I1,,O1\nA,2,5,3\nA,abc,6,4\n,1,1,1\n'])
+def test_command_line_stops_for_a_title(tmp_path, capsys, text):
+    params = tmp_path / 'params.txt'
+    params.write_text(''.join(
+        '<{0}> {{{1}}}\n'.format(name, value) for name, value
+        in _params(_csv(tmp_path, text)).params.items() if value))
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    assert main(str(params), 'csv', str(out_dir)) == 1
+    message = ('Row 1 looks like a title, not headings. Delete it, so that '
+               'the headings are in the first row.\n')
+    output = capsys.readouterr().out
+    assert output.endswith(message)
+    # after the list of parameters there is only the message
+    assert output[:-len(message)].splitlines()[-1].startswith('<')
+    assert list(out_dir.iterdir()) == []

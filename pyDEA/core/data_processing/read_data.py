@@ -19,6 +19,24 @@ from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 
 
 @dataclass
+class TitleGuess(object):
+    ''' A first row that looks like a title, not like headings, see
+        find_title.
+
+        Attributes:
+            title (str): the text of the title.
+            title_row (int): row of the file, from 1, of the title.
+            heading_row (int): row of the file that would be the headings.
+            headings (list of str): the cells of that row that have
+                something in them.
+    '''
+    title: str
+    title_row: int
+    heading_row: int
+    headings: list
+
+
+@dataclass
 class DataTable(object):
     ''' The data of a file as a table.
 
@@ -36,6 +54,8 @@ class DataTable(object):
                 entry of rows.
             column_numbers (list of int): column of the file, from 1, of
                 each category.
+            title_guess (TitleGuess): set if the first row looks like a
+                title above the headings, else None.
     '''
     categories: list
     rows: list
@@ -43,6 +63,7 @@ class DataTable(object):
     sheet_name: str
     row_numbers: list
     column_numbers: list
+    title_guess: TitleGuess = None
 
 
 def read_data(file_name, sheet_name=''):
@@ -95,7 +116,7 @@ def without_blank_headings(rows, headings):
             for row in rows]
 
 
-def read_data_table(file_name, sheet_name=''):
+def read_data_table(file_name, sheet_name='', heading_row=None):
     ''' Reads a given file as a table of DMUs and categories.
 
         The first non-empty row has the categories. The DMU names are in the
@@ -116,6 +137,10 @@ def read_data_table(file_name, sheet_name=''):
             sheet_name (str, optional): name of the excel sheet
                 where data is stored. Defaults to empty string.
                 If it is not given, data is read from the first sheet.
+            heading_row (int, optional): row of the file, from 1, that has
+                the headings; the rows above it are ignored. Defaults to
+                None: the first non-empty row has them, and title_guess
+                says if it looks like a title.
 
         Returns:
             DataTable: the data, with its place in the file.
@@ -135,12 +160,19 @@ def read_data_table(file_name, sheet_name=''):
         reader = CSVReader()
     reader.open_file(file_name, sheet_name)
     all_rows = reader.get_rows()
+    if heading_row is None:
+        title_guess = find_title(reader, all_rows)
+        first_row = 1
+    else:
+        title_guess = None
+        first_row = heading_row
+        all_rows = all_rows[first_row - 1:]
     dmu_col = find_dmu_col(reader, all_rows)
     headings = {}  # column index to category
     data_rows = []  # (row number, row, indexes of its filled cells)
     dmu_name = ''
     header_found = False
-    for row_number, row in enumerate(all_rows, start=1):
+    for row_number, row in enumerate(all_rows, start=first_row):
         filled_cols = find_filled_cols(reader, row)
         if not filled_cols:
             continue
@@ -181,7 +213,57 @@ def read_data_table(file_name, sheet_name=''):
     reader.close_file()
     return DataTable([headings[col] for col in col_indexes], rows, dmu_name,
                      reader.get_sheet_name(), row_numbers,
-                     [col + 1 for col in col_indexes])
+                     [col + 1 for col in col_indexes], title_guess)
+
+
+def find_title(reader, rows):
+    ''' Looks for a title above the headings: the first non-empty row has
+        one filled cell, and a later row has at least three. The first row
+        below it with at least two filled cells is taken as the headings.
+
+        Args:
+            reader (CSVReader or XLSXReader): object that implements
+                interface for reading input data.
+            rows (list of list of values): all rows of the file.
+
+        Returns:
+            TitleGuess: the title and the headings below it, or None if the
+                first row does not look like a title.
+    '''
+    filled_rows = [(row_number, row, len(find_filled_cols(reader, row)))
+                   for row_number, row in enumerate(rows, start=1)]
+    filled_rows = [entry for entry in filled_rows if entry[2]]
+    if (not filled_rows or filled_rows[0][2] != 1 or
+            all(nb_filled < 3 for _, _, nb_filled in filled_rows)):
+        return None
+    title_row, title_cells, _ = filled_rows[0]
+    heading_row, heading_cells = next(
+        (row_number, row) for row_number, row, nb_filled in filled_rows
+        if nb_filled > 1)
+    title = category_text(extract_categories(reader, title_cells)[0][0])
+    headings = [category_text(heading) for heading in
+                extract_categories(reader, heading_cells)[0]]
+    return TitleGuess(title, title_row, heading_row, headings)
+
+
+def describe_title(guess, in_window):
+    ''' Describes a first row that looks like a title.
+
+        Args:
+            guess (TitleGuess): the title and the headings below it.
+            in_window (bool): True to ask if the row below should be used,
+                False on the command line, where the file must be changed.
+
+        Returns:
+            str: the question or the message.
+    '''
+    if not in_window:
+        return ('Row {0} looks like a title, not headings. Delete it, so that '
+                'the headings are in the first row.'.format(guess.title_row))
+    return ('Row {0} looks like a title: {1}. Use row {2} as the headings? '
+            'Row {2} has: {3}.'.format(guess.title_row, guess.title,
+                                       guess.heading_row,
+                                       ', '.join(guess.headings)))
 
 
 def column_letter(number):

@@ -5,7 +5,7 @@
 from tkinter import StringVar, E, N, W, S, Toplevel
 from tkinter.ttk import Frame, Button, LabelFrame
 from tkinter.filedialog import askopenfilename, asksaveasfilename
-from tkinter.messagebox import askyesno, showwarning
+from tkinter.messagebox import askyesno, askyesnocancel, showwarning
 
 from pyDEA.core.gui_modules.table_gui import TableFrameWithInputOutputBox
 from pyDEA.core.gui_modules.navigation_frame_gui import NavigationForTableFrame
@@ -13,7 +13,7 @@ from pyDEA.core.gui_modules.table_modifier_gui import TableModifierFrame
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL, FILE_TYPES, center_window
 from pyDEA.core.utils.dea_utils import calculate_nb_pages
 from pyDEA.core.data_processing.read_data import (
-    describe_blank_headings, read_data_table)
+    describe_blank_headings, describe_title, read_data_table)
 from pyDEA.core.gui_modules.load_xlsx_gui import AskSheetName
 from pyDEA.core.data_processing.save_data_to_file import save_data_to_xlsx
 from pyDEA.core.data_processing.file_format import (
@@ -287,58 +287,88 @@ class DataTabFrame(Frame):
             If file with parameters doesn't contain data file
             (or user specified to load parameters
             without data), then all previously loaded data will remain.
+            If the user cancels the loading of the data file,
+            data_from_params_file is set to an empty string.
 
             Args:
                 *args: are not used in this methods and are provided by
                     trace method of StringVar
         '''
         params_file = self.data_from_params_file.get()
-        if params_file:
-            self.show_loaded_data(params_file)
+        if params_file and not self.show_loaded_data(params_file):
+            # tells the parameters frame that nothing was loaded
+            self.data_from_params_file.set('')
 
     def show_loaded_data(self, file_name):
         ''' Loads data file.
 
             This method asks user from what sheet data must be loaded if
             there are more then 1 sheet
-            in data file. Changes name of data file in label frame and
+            in data file, and whether a title above the headings should be
+            left out. Changes name of data file in label frame and
             calls method that displays
             data in the table.
 
             Args:
                 file_name (str): data file
+
+            Returns:
+                bool: False if the user pressed Cancel when asked about a
+                    title, so that everything is as it was, True otherwise.
         '''
-        should_proceed = False
+        sheet_name = ''  # csv does not support sheets
         if detect_file_format(file_name) == XLSX:
             book = load_xlsx_workbook(file_name, data_only=True)
             names = book.sheetnames
             nb_names = len(names)
             if nb_names == 0:
-                return
+                return True
             elif nb_names > 1:
-                self.sheet_name = self.call_dialog(names)
+                sheet_name = self.call_dialog(names)
             else:
-                self.sheet_name = names[0]
-            if self.sheet_name:
-                should_proceed = True
-        else:
-            self.sheet_name = ''  # csv does not support sheets
-            should_proceed = True
-        if should_proceed:
-            sheet_name_copy = self.sheet_name
-            self.clear_all()
-            # set data file name in parameters
-            # (this field is cleared in clear_all())
-            self.params_frame.params.update_parameter('DATA_FILE', file_name)
-            self.sheet_name = sheet_name_copy
-            self.panel.config(text=TEXT_FOR_PANEL + file_name)
-            table = read_data_table(file_name, self.sheet_name)
-            self.sheet_name = table.sheet_name
-            self.show_data(table.categories, table.rows, table.dmu_name)
-            self.remove_star_from_panel()
-            messages = describe_blank_headings(table, in_window=True)
-            if messages:
-                self.show_warning('\n'.join(messages))
+                sheet_name = names[0]
+            if not sheet_name:
+                return True
+        # read and ask before anything is cleared, so that Cancel loses
+        # nothing
+        table = read_data_table(file_name, sheet_name)
+        messages = []
+        guess = table.title_guess
+        if guess is not None:
+            use_row_below = self.ask_about_title(
+                describe_title(guess, in_window=True))
+            if use_row_below is None:
+                return False
+            if use_row_below:
+                table = read_data_table(file_name, sheet_name,
+                                        heading_row=guess.heading_row)
+                messages.append(
+                    'The title in row {0} was left out. Saving the data to '
+                    'this file would remove it.'.format(guess.title_row))
+        self.clear_all()
+        # set data file name in parameters
+        # (this field is cleared in clear_all())
+        self.params_frame.params.update_parameter('DATA_FILE', file_name)
+        self.sheet_name = table.sheet_name
+        self.panel.config(text=TEXT_FOR_PANEL + file_name)
+        self.show_data(table.categories, table.rows, table.dmu_name)
+        self.remove_star_from_panel()
+        messages.extend(describe_blank_headings(table, in_window=True))
+        if messages:
+            self.show_warning('\n'.join(messages))
+        return True
+
+    def ask_about_title(self, question):
+        ''' Asks if the headings below a title should be used. This method is
+            overridden in unit tests.
+
+            Args:
+                question (str): what was found.
+
+            Returns:
+                bool: True for yes, False for no, None for cancel.
+        '''
+        return askyesnocancel('Title above the headings', question)
 
     def show_warning(self, message):
         ''' Displays a warning. This method is overridden in unit tests.

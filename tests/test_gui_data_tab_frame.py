@@ -13,6 +13,9 @@ from pyDEA.core.gui_modules.table_gui import (
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.utils.run_routine import RunMethodGUI
+from pyDEA.core.gui_modules import (
+    data_tab_frame_gui, options_frame_gui, params_frame_gui)
+from pyDEA.main_gui import MainFrame
 
 
 class CategoryFrameMock(object):
@@ -88,9 +91,15 @@ class DataTabFrameMock(DataTabFrame):
         self.file_to_load = ''
         self.my_sheet_name = sheet_name
         self.warnings = []
+        self.title_answer = None
+        self.title_questions = []
 
     def show_warning(self, message):
         self.warnings.append(message)
+
+    def ask_about_title(self, question):
+        self.title_questions.append(question)
+        return self.title_answer
 
     def call_dialog(self, names):
         return self.my_sheet_name
@@ -800,6 +809,7 @@ def test_lone_value_without_a_heading_is_shown_and_saved(data_tab, tmp_path):
 
 
 def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
+    data_tab.title_answer = False  # the first row has the headings
     cells = _load(data_tab, tmp_path,
                   'Bank data,,,\n,DMU,I,O\n,A,2,1\n,B,4,3\n')
     assert [[cells[row][col].text_value.get() for col in range(3)]
@@ -810,3 +820,175 @@ def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
         ['disabled', 'disabled']] * 2
     assert data_tab.warnings == [
         BLANK_C + '\n' + BLANK_C.replace('Column C', 'Column D')]
+
+
+TITLE_FILE = 'Bank branches 2025,,\n\nDMU,I,O\nA,2,1\nB,4,3\n'
+TITLE_QUESTION = ('Row 1 looks like a title: Bank branches 2025. Use row 3 '
+                  'as the headings? Row 3 has: DMU, I, O.')
+TITLE_LEFT_OUT = ('The title in row 1 was left out. Saving the data to this '
+                  'file would remove it.')
+
+
+def _cell_texts(data_tab, row, nb_cols=3):
+    return [data_tab.table.cells[row][col].text_value.get()
+            for col in range(nb_cols)]
+
+
+def test_yes_loads_the_offered_headings(data_tab, tmp_path):
+    data_tab.title_answer = True
+    _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert _cell_texts(data_tab, 0) == ['DMU', 'I', 'O']
+    assert data_tab.data == [['A', 2, 1], ['B', 4, 3]]
+    assert data_tab.warnings == [TITLE_LEFT_OUT]
+    assert '*' not in data_tab.panel.cget('text')
+    run = SolvingRunMethodGUIMock(data_tab)
+    params = Parameters()
+    for name, value in [('INPUT_CATEGORIES', 'I'),
+                        ('OUTPUT_CATEGORIES', 'O'), ('DEA_FORM', 'env'),
+                        ('RETURN_TO_SCALE', 'CRS'), ('ORIENTATION', 'input')]:
+        params.update_parameter(name, value)
+    run.run(params)
+    # the table is run as shown, without asking again
+    assert run.errors == []
+    assert len(run.solutions) == 1
+    assert len(data_tab.title_questions) == 1
+
+
+def test_yes_also_names_the_columns_without_a_heading(data_tab, tmp_path):
+    data_tab.title_answer = True
+    _load(data_tab, tmp_path, 'Title\nDMU,I,,O\nA,2,5,1\n')
+    assert data_tab.warnings == [
+        TITLE_LEFT_OUT + '\nColumn C has values '
+        'but no heading. Type a heading to use it.']
+
+
+def test_no_loads_the_first_row_as_the_headings(data_tab, tmp_path):
+    data_tab.title_answer = False
+    cells = _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert _cell_texts(data_tab, 0) == ['Bank branches 2025', '', '']
+    assert data_tab.data == [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    assert data_tab.warnings == [
+        'Column B has values but no heading. Type a heading to use it.\n'
+        'Column C has values but no heading. Type a heading to use it.']
+    # the old row of headings is emptied and headings are typed instead
+    for col in range(3):
+        cells[1][col].delete(0, 'end')
+    cells[0][1].text_value.set('I')
+    cells[0][2].text_value.set('O')
+    assert data_tab.table.current_categories == ['I', 'O']
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients == {'A': [2, 1], 'B': [4, 3]}
+
+
+def test_cancel_keeps_the_loaded_data(data_tab, tmp_path):
+    data_tab.show_loaded_data('tests/categorical_test.xlsx')
+    params = data_tab.params_frame.params
+    params.update_parameter('INPUT_CATEGORIES', 'I1')
+    data_tab.params_frame.clear_all_called = False
+    shown = data_tab.panel.cget('text')
+    headings = _cell_texts(data_tab, 0)
+    data = [list(row) for row in data_tab.data]
+    saved_params = dict(params.params)
+    assert data_tab.sheet_name == 'Sheet1'
+    data_tab.title_answer = None
+    _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert data_tab.panel.cget('text') == shown
+    assert _cell_texts(data_tab, 0) == headings
+    assert data_tab.data == data
+    assert params.params == saved_params
+    assert data_tab.sheet_name == 'Sheet1'
+    assert data_tab.params_frame.clear_all_called is False
+    assert data_tab.warnings == []
+
+
+def test_title_is_asked_about_after_the_sheet_is_chosen(data_tab, tmp_path):
+    workbook = openpyxl.Workbook()
+    workbook.active.title = 'Notes'
+    sheet = workbook.create_sheet('Sheet1')
+    for row in [['Bank data'], ['DMU', 'I', 'O'], ['A', 2, 1]]:
+        sheet.append(row)
+    data_file = tmp_path / 'data.xlsx'
+    workbook.save(data_file)
+    data_tab.title_answer = True
+    data_tab.show_loaded_data(str(data_file))
+    assert data_tab.title_questions == [
+        'Row 1 looks like a title: Bank data. Use row 2 as the headings? '
+        'Row 2 has: DMU, I, O.']
+    assert data_tab.sheet_name == 'Sheet1'
+    assert data_tab.data == [['A', 2, 1]]
+
+
+def test_title_question_has_yes_no_and_cancel(data_tab, monkeypatch):
+    asked = []
+    monkeypatch.setattr(data_tab_frame_gui, 'askyesnocancel',
+                        lambda title, message: asked.append(message))
+    assert DataTabFrame.ask_about_title(data_tab, 'Use row 2?') is None
+    assert asked == ['Use row 2?']
+
+
+@pytest.fixture
+def app(request, monkeypatch):
+    ''' The whole window, with the dialogues replaced.
+    '''
+    root = Tk()
+    request.addfinalizer(root.destroy)
+    main_frame = MainFrame(root)
+    data_tab = main_frame.data_frame.data_tab
+    data_tab.title_answer = None
+    data_tab.ask_about_title = lambda question: data_tab.title_answer
+    data_tab.show_warning = lambda message: None
+    # a warning that no test expects must fail, not block the tests
+    for module in (params_frame_gui, options_frame_gui):
+        monkeypatch.setattr(module, 'showwarning',
+                            lambda title, message: pytest.fail(message))
+    return main_frame
+
+
+def _load_params(app, tmp_path, name, data_text, inputs, outputs):
+    data_file = tmp_path / (name + '.csv')
+    data_file.write_text(data_text)
+    params_file = tmp_path / (name + '.txt')
+    params_file.write_text(
+        '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{{1}}}\n'
+        '<OUTPUT_CATEGORIES> {{{2}}}\n<DEA_FORM> {{env}}\n'
+        '<ORIENTATION> {{input}}\n<RETURN_TO_SCALE> {{CRS}}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {{0}}\n'.format(
+            data_file, inputs, outputs))
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    return str(data_file)
+
+
+def _window_state(app):
+    params_frame = app.params_frame
+    boxes = params_frame.str_var_for_input_output_boxes
+    return (app.data_frame.data_tab.panel.cget('text'),
+            list(app.data_frame.data_tab.data),
+            dict(params_frame.params.params),
+            params_frame.params_from_file_lbl.cget('text'),
+            list(boxes.input_categories), list(boxes.output_categories),
+            list(app.current_categories),
+            sorted(params_frame.input_categories_frame.category_objects),
+            sorted(params_frame.output_categories_frame.category_objects))
+
+
+def test_cancel_after_loading_parameters_keeps_everything(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    assert before[-2:] == (['I'], ['O'])
+    _load_params(app, tmp_path, 'second', 'Title\nDMU,J,P\nA,2,1\n', 'J',
+                 'P')
+    assert _window_state(app) == before
+
+
+def test_yes_after_loading_parameters_chooses_the_columns(app, tmp_path):
+    app.data_frame.data_tab.title_answer = True
+    data_file = _load_params(app, tmp_path, 'titled',
+                             'Title\nDMU,J,P\nA,2,1\n', 'J', 'P')
+    state = _window_state(app)
+    assert state[0] == TEXT_FOR_PANEL + data_file
+    assert state[1] == [['A', 2, 1]]
+    assert state[-2:] == (['J'], ['P'])

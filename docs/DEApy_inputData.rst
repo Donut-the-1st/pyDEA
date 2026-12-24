@@ -44,6 +44,21 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    other values in rows with more than one filled cell, is ignored, also when
    several such notes share a column.
 
+-  A title above the headings is suspected if the first row that is not
+   empty has one filled cell, and a later row has at least three. The first
+   row below with at least two filled cells is offered as the headings. The
+   window asks if that row should be used: *Yes* leaves out the rows above
+   it, *No* takes the first row as the headings, and *Cancel* loads nothing
+   and keeps what was loaded before. The command line stops and asks you to
+   delete the title. A title that fills two or more cells is not recognised.
+
+-  After *Yes*, the table does not have the title. Saving the data writes the
+   table in place of the contents of its sheet (of the whole file for CSV),
+   so saving to the same file removes the title, as it does notes that were
+   not loaded. Use *Save as...* to keep the original file. A parameters file
+   still names the original data file, so the command line stops at its
+   title.
+
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored. Here and below, only values in columns with a
    heading count: a row with no name whose only values are in columns without
