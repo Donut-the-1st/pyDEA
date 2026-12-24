@@ -533,35 +533,34 @@ class TableFrameWithInputOutputBox(TableFrame):
             Returns:
                 bool: True if column was removed, False otherwise.
         '''
-        # we must record category name before removing column,
-        # because it will disappear
-        if column_index < len(self.cells[0]):
-            category_name = self.cells[0][column_index].get().strip()
+        col = column_index - 1
+        # not the heading: a repeated one is not a category, and must not take
+        # the column that has the name out of the inputs and outputs
+        if 0 <= col < len(self.current_categories):
+            category_name = self.current_categories[col]
         else:
             category_name = ''
         if super().remove_column(column_index):
-            col = column_index - 1
             if category_name:
                 self.params_frame.input_categories_frame.remove_category(
                     category_name)
                 self.params_frame.output_categories_frame.remove_category(
                     category_name)
 
+            # one entry per column: the entries to the right move left with
+            # their columns
             if col < len(self.current_categories):
-                self.current_categories[col] = ''
-                # remove from data only if category is present
-                if self.data:
-                    column_with_data_removed = False
-                    for row_index in range(len(self.data)):
-                        if column_index < len(self.data[row_index]):
-
-                            self.data[row_index].pop(column_index)
-                            column_with_data_removed = True
-                    if column_with_data_removed:
-                        for row in range(1, self.nb_rows):
-                            for j in range(column_index, self.nb_cols):
-                                self.cells[row][j].data_column -= 1
-                        self.panel_text_observer.change_state_if_needed()
+                self.current_categories.pop(col)
+            column_with_data_removed = False
+            for values in self.data:
+                if column_index < len(values):
+                    values.pop(column_index)
+                    column_with_data_removed = True
+            if column_with_data_removed:
+                for row in range(1, self.nb_rows):
+                    for j in range(column_index, self.nb_cols):
+                        self.cells[row][j].data_column -= 1
+                self.panel_text_observer.change_state_if_needed()
 
             # the removed column may have held a row's only values
             for row_cells in self.cells[1:]:
