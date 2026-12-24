@@ -30,7 +30,26 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    no special characters or numbers. Avoid spaces, especially leading
    spaces*
 
--  The first column contains DMU names (starting from the second row).
+-  The first column contains DMU names (starting from the second row). It is
+   the leftmost column that has anything in it, in the first row or below,
+   not counting a cell that is the only one in its row. So a note below the
+   table, left of the names, does not move them: it is taken as the name of a
+   DMU without values, and a run warns that it was left out.
+
+-  A note to the left of the table must be alone in its row (one cell). If
+   another cell in that row is filled, the note's column is read as the DMU
+   names, and a run stops because the other rows have no name. A note to the
+   right of the table, in a column without a heading, is ignored.
+
+-  A cell with only spaces is empty, and keeps its place. A row with no DMU
+   name and no values is ignored.
+
+-  Every DMU needs a name of its own. A run stops and gives the rows of the
+   DMUs that have no name or share one. Names are compared as text, so the
+   number 1 and the text "1" are the same name. The rows are those of the
+   file on the command line, and of the table (the headings are row 1) in
+   the window. The window also gives the empty name cell of a row with
+   values a light red background.
 
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).

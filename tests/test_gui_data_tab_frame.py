@@ -1,12 +1,17 @@
 from tkinter import StringVar, Tk
-from tkinter.ttk import Frame
+from tkinter.ttk import Frame, Style
 import os
 import shutil
+from types import SimpleNamespace
+import openpyxl
 import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
+from pyDEA.core.gui_modules.table_gui import (
+    UNNAMED_CELL_COLOUR, UNNAMED_CELL_STYLE)
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.utils.run_routine import RunMethodGUI
 
 
 class CategoryFrameMock(object):
@@ -289,3 +294,235 @@ def test_show_loaded_data_without_extension(data_tab, tmp_path):
     assert (data_tab.params_frame.params.get_parameter_value('DATA_FILE') ==
             str(data_file))
     assert len(data_tab.data) > 0
+
+
+def test_row_without_a_name_is_loaded_with_an_empty_name(data_tab, tmp_path):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I,O\nA,2,1\n,4,3\nC,5,5\n')
+    data_tab.show_loaded_data(str(data_file))
+    # no automatic name is made up for it
+    assert data_tab.data[1] == ['', 4, 3]
+    assert data_tab.table.cells[2][0].text_value.get() == ''
+    assert data_tab.table.cells[2][1].text_value.get() == '4.0'
+
+
+class RunMethodGUIMock(RunMethodGUI):
+
+    def __init__(self, data_tab):
+        super().__init__(SimpleNamespace(
+            data_frame=SimpleNamespace(data_tab=data_tab),
+            construct_categories=lambda: ['I', 'O']))
+        self.errors = []
+
+    def show_error(self, message):
+        self.errors.append(message)
+
+
+def test_run_names_the_table_row_without_a_name(data_tab, tmp_path):
+    data_file = tmp_path / 'data.csv'
+    # table rows are numbered without the blank line of the file
+    data_file.write_text('DMU,I,O\nA,2,1\n\n,4,3\nC,5,5\n')
+    data_tab.show_loaded_data(str(data_file))
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Row 3 has no DMU name.']
+
+
+def test_empty_rows_of_the_table_are_not_dmus(data_tab):
+    data_tab.table.current_categories[:] = ['I', 'O']
+    data_tab.data.extend([['A', '2', '1'], ['', '', ''], [], ['B', '4', '3']])
+    coefficients, has_same_dmus = data_tab.read_coefficients()
+    assert list(coefficients) == ['A', 'B']
+    assert has_same_dmus is False
+    data_tab.data.extend([['', '', ''], ['A', '5', '5']])
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    # the empty rows keep their place in the numbering
+    assert run.errors == [
+        'DMU <A> appears more than once, in rows 2 and 7.']
+
+
+def _marked_rows(data_tab):
+    ''' Table rows (the headings are row 0) with a marked name cell.
+    '''
+    marked = []
+    for row, cells in enumerate(data_tab.table.cells):
+        for col, cell in enumerate(cells):
+            if str(cell.cget('style')) == UNNAMED_CELL_STYLE:
+                assert col == 0
+                marked.append(row)
+    return marked
+
+
+def _load(data_tab, tmp_path, text, name='data.csv'):
+    data_file = tmp_path / name
+    data_file.write_text(text)
+    data_tab.show_loaded_data(str(data_file))
+    return data_tab.table.cells
+
+
+UNNAMED_SECOND_ROW = 'DMU,I,O\nA,2,1\n,4,3\nC,5,5\n'
+
+
+def test_empty_name_of_a_row_with_values_is_marked(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    # not the empty rows below the data
+    assert _marked_rows(data_tab) == [2]
+    # a red background: red text shows nothing in an empty cell
+    assert str(Style(data_tab).lookup(
+        UNNAMED_CELL_STYLE, 'fieldbackground')) == UNNAMED_CELL_COLOUR
+
+
+def test_mark_goes_with_a_name_and_comes_back_without(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][0].text_value.set('B')
+    assert _marked_rows(data_tab) == []
+    cells[2][0].text_value.set('')
+    assert _marked_rows(data_tab) == [2]
+    cells[1][0].text_value.set('  ')
+    assert _marked_rows(data_tab) == [1, 2]
+
+
+def test_mark_goes_with_an_automatic_name(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].text_value.set('6')
+    assert cells[2][0].text_value.get() != ''
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_the_values_are_cleared(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].delete(0, 'end')
+    assert _marked_rows(data_tab) == [2]
+    cells[2][2].delete(0, 'end')
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_the_data_is_cleared(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    data_tab.clear_all()
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_goes_when_another_file_is_loaded(data_tab, tmp_path):
+    _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\nB,4,3\n', 'named.csv')
+    assert _marked_rows(data_tab) == []
+
+
+def test_mark_follows_its_row_between_pages(data_tab, tmp_path):
+    text = 'DMU,I,O\nA,2,1\n,4,3\n' + ''.join(
+        'D{0},1,1\n'.format(i) for i in range(100))
+    _load(data_tab, tmp_path, text)
+    rows_per_page = data_tab.table.nb_rows - 1
+    assert rows_per_page < len(data_tab.data)
+    assert _marked_rows(data_tab) == [2]
+    data_tab.table.display_data(rows_per_page)
+    assert _marked_rows(data_tab) == []
+    data_tab.table.display_data(0)
+    assert _marked_rows(data_tab) == [2]
+
+
+def test_mark_goes_when_the_only_columns_with_values_are_removed(data_tab,
+                                                                tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\n,4,\n')
+    assert _marked_rows(data_tab) == [2]
+    data_tab.table.remove_column(1)
+    assert _marked_rows(data_tab) == []
+
+
+def test_name_deleted_from_a_typed_row_is_marked(data_tab):
+    cells = data_tab.table.cells
+    cells[1][1].text_value.set('5')
+    assert _marked_rows(data_tab) == []
+    cells[1][0].delete(0, 'end')
+    assert _marked_rows(data_tab) == [1]
+
+
+@pytest.mark.parametrize('value', ['abc', '"8,5"'])
+@pytest.mark.parametrize('index', [1, 60])  # on page 1 and on a later page
+def test_unnamed_row_with_a_text_value_is_not_named_on_load(
+        data_tab, tmp_path, value, index):
+    rows = ['D{0},1,1'.format(i) for i in range(100)]
+    rows[index] = ',{0},1'.format(value)
+    cells = _load(data_tab, tmp_path, 'DMU,I,O\n' + '\n'.join(rows) + '\n')
+    per_page = data_tab.table.nb_rows - 1
+    start = index // per_page * per_page
+    assert (start > 0) == (index == 60)
+    data_tab.table.display_data(start)
+    table_row = index - start + 1
+    assert cells[table_row][1].text_value.get() == value.strip('"')
+    assert cells[table_row][0].text_value.get() == ''
+    assert data_tab.data[index][0] == ''
+    assert _marked_rows(data_tab) == [table_row]
+    assert '*' not in data_tab.panel.cget('text')
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Row {0} has no DMU name.'.format(index + 2)]
+
+
+@pytest.mark.parametrize('value', ['abc', '8,5'])
+def test_typing_a_text_value_names_an_unnamed_row(data_tab, tmp_path, value):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].text_value.set(value)
+    name = cells[2][0].text_value.get()
+    assert name.startswith('DMU')
+    assert data_tab.data[1][:2] == [name, value]
+    assert data_tab.panel.cget('text').endswith('*')
+
+
+class SolvingRunMethodGUIMock(RunMethodGUIMock):
+    ''' Solves the models, keeping the warnings and solutions.
+    '''
+    def __init__(self, data_tab):
+        super().__init__(data_tab)
+        self.warnings = []
+        self.solutions = []
+
+    def show_warning(self, message):
+        self.warnings.append(message)
+
+    def validate_weights_if_needed(self):
+        pass
+
+    def init_before_run(self, nb_models, coefficients):
+        pass
+
+    def decorate_model(self, model_obj):
+        return model_obj
+
+    def post_process_solutions(self, solutions, *args):
+        self.solutions = solutions
+
+
+@pytest.mark.parametrize('extension', ['csv', 'xlsx'])
+def test_note_left_of_the_table_in_the_window(data_tab, tmp_path, extension):
+    rows = [[None, 'DMU', 'I', 'O'], [None, 'A', 2, 3], [None, 'B', 1, 4],
+            [None, 'C', 3, 5], ['Source: Stats NZ']]
+    data_file = tmp_path / ('data.' + extension)
+    if extension == 'csv':
+        data_file.write_text(''.join(
+            ','.join('' if value is None else str(value) for value in row) +
+            '\n' for row in rows))
+    else:
+        workbook = openpyxl.Workbook()
+        for row in rows:
+            workbook.active.append(row)
+        workbook.save(data_file)
+    data_tab.show_loaded_data(str(data_file))
+    assert data_tab.table.cells[0][0].get() == 'DMU'
+    assert data_tab.table.cells[4][0].get() == 'Source: Stats NZ'
+    assert _marked_rows(data_tab) == []
+
+    params = Parameters()
+    for name, value in (('INPUT_CATEGORIES', 'I'), ('OUTPUT_CATEGORIES', 'O'),
+                        ('DEA_FORM', 'env'), ('RETURN_TO_SCALE', 'CRS'),
+                        ('ORIENTATION', 'input')):
+        params.update_parameter(name, value)
+    run = SolvingRunMethodGUIMock(data_tab)
+    run.run(params)
+    assert run.errors == []
+    assert run.warnings == [
+        '1 DMU(s) left out because of missing values: '
+        'Source: Stats NZ (no value for I, O)']
+    assert len(run.solutions[0].efficiency_scores) == 3

@@ -1,6 +1,9 @@
+import openpyxl
+import pytest
 from openpyxl.cell import Cell
 
 from pyDEA.core.data_processing.read_data import read_data, XLSXReader
+from pyDEA.core.data_processing.read_data import read_data_table
 from pyDEA.core.data_processing.read_data import has_non_empty_cells
 from pyDEA.core.data_processing.read_data import extract_categories
 from pyDEA.core.data_processing.read_data import extract_coefficients
@@ -268,3 +271,108 @@ def test_csv_reader_with_header():
     assert has_same_dmus is False
     assert validate_data(categories, coefficients) is True
     _validate_csv(categories, coefficients)
+
+
+def _csv(tmp_path, text):
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(text)
+    return str(data_file)
+
+
+def _xlsx(tmp_path, rows):
+    data_file = tmp_path / 'data.xlsx'
+    workbook = openpyxl.Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    workbook.save(data_file)
+    return str(data_file)
+
+
+def test_values_stay_in_their_columns_without_a_name(tmp_path):
+    table = read_data_table(_csv(tmp_path, 'DMU,I,O\nA,2,1\n,4,3\nC,5,5\n'))
+    assert table.rows == [['A', 2, 1], ['', 4, 3], ['C', 5, 5]]
+    assert table.row_numbers == [2, 3, 4]
+
+
+def test_first_row_without_a_name(tmp_path):
+    table = read_data_table(_csv(tmp_path, 'DMU,I,O\n,4,3\nC,5,5\n'))
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.rows == [['', 4, 3], ['C', 5, 5]]
+
+
+@pytest.mark.parametrize('write', [
+    lambda tmp_path: _csv(tmp_path, 'DMU,I,O\nA,  ,1\n  ,4,3\n'),
+    lambda tmp_path: _xlsx(tmp_path, [['DMU', 'I', 'O'], ['A', '  ', 1],
+                                      ['  ', 4, 3]]),
+])
+def test_cell_of_only_spaces_is_empty_and_keeps_its_place(tmp_path, write):
+    table = read_data_table(write(tmp_path))
+    assert table.rows == [['A', '', 1], ['', 4, 3]]
+
+
+def test_rows_without_a_name_and_values_are_ignored(tmp_path):
+    table = read_data_table(_csv(
+        tmp_path, '\nDMU,I,O\nA,2,1\n,,\n , ,\n,,,note\nC,5,5\n'))
+    assert table.rows == [['A', 2, 1], ['C', 5, 5]]
+    # numbered as a spreadsheet shows them, blank lines included
+    assert table.row_numbers == [3, 7]
+
+
+def test_column_numbers_and_the_dmu_column(tmp_path):
+    table = read_data_table(_xlsx(tmp_path, [
+        [None, None, 'I', None, 'O'], [None, 'A', 1, None, 2]]))
+    assert table.dmu_name == ''
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [3, 5]
+    assert table.rows == [['A', 1, 2]]
+    assert table.sheet_name == 'Sheet'
+
+
+def _file(tmp_path, kind, rows):
+    ''' Writes rows of text and numbers, '' for an empty cell, to a csv or
+        xlsx file.
+    '''
+    if kind == 'csv':
+        return _csv(tmp_path, ''.join(
+            ','.join(str(value) for value in row) + '\n' for row in rows))
+    return _xlsx(tmp_path, [[None if value == '' else value for value in row]
+                            for row in rows])
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_note_left_of_the_table_is_not_in_the_names_column(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['', 'DMU', 'I', 'O'], ['', 'A', 2, 1], ['', 'B', 4, 3], [],
+        ['Source: Stats NZ', '  ', '  ']]))
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [3, 4]
+    assert table.rows[:2] == [['A', 2, 1], ['B', 4, 3]]
+    # the note is kept, as a DMU with no values
+    note = table.rows[2]
+    assert note[0] == 'Source: Stats NZ'
+    assert all(value == '' for value in note[1:])
+    assert table.row_numbers == [2, 3, 5]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_value_without_a_name_beside_a_note_is_kept(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['', 'DMU', 'I', 'O'], ['', 'A', 2, 1], ['', '', 4, ''],
+        ['Source: Stats NZ']]))
+    assert table.rows[1][:2] == ['', 4]
+    assert table.row_numbers == [2, 3, 4]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+@pytest.mark.parametrize('rows, expected', [
+    # no heading over the names
+    ([['', 'I', 'O'], ['A', 2, 1]], [['A', 2, 1]]),
+    # no row has more than one cell: the leftmost column has the names
+    ([['', 'DMU'], ['A'], ['B']], [['A'], ['B']]),
+])
+def test_names_column_without_a_heading_or_without_values(tmp_path, kind,
+                                                          rows, expected):
+    table = read_data_table(_file(tmp_path, kind, rows))
+    assert [row[:len(expected[0])] for row in table.rows] == expected

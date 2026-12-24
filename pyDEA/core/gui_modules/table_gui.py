@@ -7,7 +7,7 @@
 '''
 from tkinter import S, N, E, W, END, VERTICAL, HORIZONTAL, ALL
 from tkinter import IntVar, DISABLED, StringVar, NORMAL
-from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton
+from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton, Style
 
 from pyDEA.core.gui_modules.scrollable_frame_gui import MouseWheel
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF, VALID_COEFF
@@ -17,6 +17,7 @@ from pyDEA.core.utils.dea_utils import OUTPUT_OBSERVER, on_canvas_resize
 from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_pages
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
 from pyDEA.core.data_processing.read_data import (convert_to_dictionary,
+                                                  is_blank_row,
                                                   is_missing_value)
 
 CELL_WIDTH = 10
@@ -235,7 +236,8 @@ class TableFrame(Frame):
         # a missing value is allowed: the run leaves out a DMU that has one
         # for a category the model uses (see leave_out_missing_values)
         return convert_to_dictionary(
-            self.data, self.check_value,
+            [row for row in self.data if not is_blank_row(row)],
+            self.check_value,
             getattr(self, 'current_categories', None), allow_missing=True)
 
     def check_value(self, count):
@@ -553,6 +555,10 @@ class TableFrameWithInputOutputBox(TableFrame):
                             for j in range(column_index, self.nb_cols):
                                 self.cells[row][j].data_column -= 1
                         self.panel_text_observer.change_state_if_needed()
+
+            # the removed column may have held a row's only values
+            for row_cells in self.cells[1:]:
+                mark_unnamed_row(row_cells)
 
             self.frames[col].destroy()
             for i in range(col + 1, len(self.frames)):
@@ -1091,7 +1097,7 @@ class DefaultCategoriesAndDMUModifier(object):
 
     def change_state_if_needed(self, entry, entry_state, row, col):
         ''' Writes automatic category and DMU names if they were not
-            specified before.
+            specified before. A DMU is named only when the user types.
 
             Args:
                 entry (SelfValidatingEntry): Entry widget the content
@@ -1107,7 +1113,9 @@ class DefaultCategoriesAndDMUModifier(object):
                 entry_state != CHANGE_CATEGORY_NAME):
             internal_row_index = row - 2
             dmu_name = self.cells[internal_row_index][0].text_value.get().strip()
-            if not dmu_name:
+            # not while loaded data is shown: a row without a name in the
+            # file keeps its empty name
+            if not dmu_name and entry.modify_data:
                 self.cells[internal_row_index][0].text_value.set(
                     'DMU{0}'.format(internal_row_index))
             category_name = self.cells[0][col - 1].text_value.get().strip()
@@ -1123,6 +1131,44 @@ class DefaultCategoriesAndDMUModifier(object):
                 # category name MUST be written first, because next line calls
                 # ObserverCheckbutton
                 self.cells[0][col - 1].text_value.set(name)
+
+
+# background of the empty DMU name of a row with values: invalid cells have
+# red text, which shows nothing in an empty cell
+UNNAMED_CELL_COLOUR = '#ffcccc'
+UNNAMED_CELL_STYLE = 'Unnamed.TEntry'
+
+
+def mark_unnamed_row(cells):
+    ''' Marks the DMU name cell of a data row of the table if it is empty
+        and the row has a value, and removes the mark otherwise.
+
+        Args:
+            cells (list of SelfValidatingEntry): cells of the row, the DMU
+                name first.
+    '''
+    values = [cell.text_value.get() for cell in cells]
+    if is_missing_value(values[0]) and not is_blank_row(values):
+        _create_unnamed_cell_style(cells[0])
+        cells[0].configure(style=UNNAMED_CELL_STYLE)
+    else:
+        cells[0].configure(style='')
+
+
+def _create_unnamed_cell_style(widget):
+    ''' Creates the style of a marked cell, once per Tk interpreter. The
+        field of the default theme is borrowed, because the fields of the
+        Windows themes cannot be coloured.
+    '''
+    style = Style(widget)
+    if 'Unnamed.field' in style.element_names():
+        return
+    style.element_create('Unnamed.field', 'from', 'default', 'Entry.field')
+    style.layout(UNNAMED_CELL_STYLE, [('Unnamed.field', {
+        'sticky': 'nswe', 'border': '1', 'children': [('Entry.padding', {
+            'sticky': 'nswe', 'children': [('Entry.textarea', {
+                'sticky': 'nswe'})]})]})])
+    style.configure(UNNAMED_CELL_STYLE, fieldbackground=UNNAMED_CELL_COLOUR)
 
 
 class SelfValidatingEntry(Entry):
@@ -1178,7 +1224,8 @@ class SelfValidatingEntry(Entry):
 
     def on_text_changed(self, *args):
         ''' This method is called each time the content of Entry is modified.
-            It highlights invalid data, changes data if needed and notifies
+            It highlights invalid data and an empty DMU name, changes data if
+            needed and notifies
             other objects when data was changed.
             Args are provided by StringVar trace method, but are not used.
         '''
@@ -1188,6 +1235,9 @@ class SelfValidatingEntry(Entry):
         row = int(info['row'])
 
         self.notify_panel_observer()
+        if row > 2:
+            # any cell of a data row can change whether its name is marked
+            mark_unnamed_row(self.all_cells[row - 2])
         if row == 2:  # possibly name of category is modified
             self.notify_observers(CHANGE_CATEGORY_NAME, row, col)
         elif col == 1 and row > 2:  # column with DMU names, strings are allowed
@@ -1197,12 +1247,14 @@ class SelfValidatingEntry(Entry):
             try:
                 value = float(self.text_value.get().strip())
             except ValueError:
-                self.modify_data = True
                 self.config(foreground='red')
                 if len(self.text_value.get().strip()) == 0:
                     self.notify_observers(EMPTY_COEFF, row, col)
                 else:
                     self.notify_observers(NOT_VALID_COEFF, row, col)
+                # only now: the observers must see whether loaded data is
+                # being shown, so that no name is made up for it
+                self.modify_data = True
                 return
             text_status = is_valid_coeff(value)
             if text_status == NOT_VALID_COEFF:

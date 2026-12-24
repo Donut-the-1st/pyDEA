@@ -9,10 +9,12 @@ from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
     category_text, code_missing_values, describe_left_out_dmus,
-    describe_missing_values, find_data_error, leave_out_missing_values)
+    describe_missing_values, describe_name_problems, find_data_error,
+    is_blank_row, leave_out_missing_values)
 from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
                                        parse_missing_values)
-from pyDEA.core.data_processing.read_data import construct_input_data_instance, read_data
+from pyDEA.core.data_processing.read_data import (
+    construct_input_data_instance, read_data_table)
 from pyDEA.core.data_processing.read_data import convert_to_dictionary
 from pyDEA.core.utils.dea_utils import create_params_str, auto_name_if_needed
 from pyDEA.core.utils.dea_utils import get_logger, ZERO_TOLERANCE
@@ -50,11 +52,17 @@ class RunMethodBase(object):
             # the header of an xlsx file
             categories = [category_text(category)
                           for category in self.get_categories()]
-            coefficients, has_same_dmus = self.get_coefficients()
+            # before the values: a dictionary by name would merge the DMUs
+            name_problems = self._find_name_problems()
+            if name_problems is None:
+                coefficients, has_same_dmus = self.get_coefficients()
         except Exception as excinfo:
             # for example a text cell in the data file
             logger.exception('Cannot read the data')
             self.show_error(describe_run_error(excinfo))
+            return
+        if name_problems is not None:
+            self.show_error(name_problems)
             return
         result = self._handle_missing_values(params, categories,
                                              coefficients)
@@ -197,6 +205,18 @@ class RunMethodBase(object):
                 self.show_error('Some of the input data is not correct: '
                                 '{0}'.format(data_error))
 
+    def _find_name_problems(self):
+        ''' Describes the DMUs without a name and the repeated names (see
+            describe_name_problems), None if there are none.
+        '''
+        rows = self.get_data_rows()
+        # without row numbers the DMUs are numbered in the order of the data
+        row_numbers = self.get_row_numbers() or range(1, len(rows) + 1)
+        dmus = [(row[0], number) for row, number in zip(rows, row_numbers)
+                if not is_blank_row(row)]
+        return describe_name_problems([name for name, _ in dmus],
+                                      [number for _, number in dmus])
+
     def _handle_missing_values(self, params, categories, coefficients):
         ''' Applies parameter MISSING_VALUES to the data: DMUs with a
             missing value in a used category are left out (see
@@ -288,6 +308,25 @@ class RunMethodBase(object):
         '''
         raise NotImplementedError()
 
+    def get_data_rows(self):
+        ''' Returns the data as rows, to check the DMU names. Can be
+            redefined by child classes; by default there are no rows and
+            only get_coefficients reports repeated names.
+
+            Returns:
+                list of list: one list per DMU: its name, then its values.
+        '''
+        return []
+
+    def get_row_numbers(self):
+        ''' Returns the row number of each row of get_data_rows, as the user
+            sees it. Can be redefined by child classes.
+
+            Returns:
+                list of int: row numbers, or None if the data has none.
+        '''
+        return None
+
     def show_error(self, message):
         ''' Displays error message.
 
@@ -371,6 +410,8 @@ class RunMethodTerminal(RunMethodBase):
             output_format (str): file extension for solution files.
             data (list of str): list where the first element is DMU name, all
                 other elements are coefficients.
+            row_numbers (list of int): row of the file of each DMU, None
+                before the data is read.
             has_errors (bool): True once an error has been shown.
 
         Args:
@@ -387,16 +428,19 @@ class RunMethodTerminal(RunMethodBase):
         self.output_dir = output_dir
         self.output_format = output_format
         self.data = []
+        self.row_numbers = None
         self.has_errors = False
 
     def get_categories(self):
         ''' See base class.
         '''
-        categories, self.data, dmu_name, sheet_name = read_data(
+        table = read_data_table(
             self.params.get_parameter_value('DATA_FILE'),
             self.sheet_name_usr)
-        self._categories = categories
-        return categories
+        self.data = table.rows
+        self.row_numbers = table.row_numbers
+        self._categories = table.categories
+        return table.categories
 
     def get_coefficients(self):
         ''' See base class.
@@ -404,6 +448,16 @@ class RunMethodTerminal(RunMethodBase):
         return convert_to_dictionary(self.data,
                                      categories=self._categories,
                                      allow_missing=True)
+
+    def get_data_rows(self):
+        ''' See base class.
+        '''
+        return self.data
+
+    def get_row_numbers(self):
+        ''' See base class. These are the rows of the file.
+        '''
+        return self.row_numbers
 
     def show_error(self, message):
         ''' See base class.
@@ -513,6 +567,18 @@ class RunMethodGUI(RunMethodBase):
         ''' See base class.
         '''
         return self.frame.data_frame.data_tab.read_coefficients()
+
+    def get_data_rows(self):
+        ''' See base class.
+        '''
+        return self.frame.data_frame.data_tab.data
+
+    def get_row_numbers(self):
+        ''' See base class. These are the rows of the table, the headings
+            being row 1: rows can have been added or removed since the data
+            was loaded.
+        '''
+        return list(range(2, len(self.get_data_rows()) + 2))
 
     def show_error(self, message):
         ''' See base class.
