@@ -436,3 +436,35 @@ def test_name_deleted_from_a_typed_row_is_marked(data_tab):
     assert _marked_rows(data_tab) == []
     cells[1][0].delete(0, 'end')
     assert _marked_rows(data_tab) == [1]
+
+
+@pytest.mark.parametrize('value', ['abc', '"8,5"'])
+@pytest.mark.parametrize('index', [1, 60])  # on page 1 and on a later page
+def test_unnamed_row_with_a_text_value_is_not_named_on_load(
+        data_tab, tmp_path, value, index):
+    rows = ['D{0},1,1'.format(i) for i in range(100)]
+    rows[index] = ',{0},1'.format(value)
+    cells = _load(data_tab, tmp_path, 'DMU,I,O\n' + '\n'.join(rows) + '\n')
+    per_page = data_tab.table.nb_rows - 1
+    start = index // per_page * per_page
+    assert (start > 0) == (index == 60)
+    data_tab.table.display_data(start)
+    table_row = index - start + 1
+    assert cells[table_row][1].text_value.get() == value.strip('"')
+    assert cells[table_row][0].text_value.get() == ''
+    assert data_tab.data[index][0] == ''
+    assert _marked_rows(data_tab) == [table_row]
+    assert '*' not in data_tab.panel.cget('text')
+    run = RunMethodGUIMock(data_tab)
+    run.run(Parameters())
+    assert run.errors == ['Row {0} has no DMU name.'.format(index + 2)]
+
+
+@pytest.mark.parametrize('value', ['abc', '8,5'])
+def test_typing_a_text_value_names_an_unnamed_row(data_tab, tmp_path, value):
+    cells = _load(data_tab, tmp_path, UNNAMED_SECOND_ROW)
+    cells[2][1].text_value.set(value)
+    name = cells[2][0].text_value.get()
+    assert name.startswith('DMU')
+    assert data_tab.data[1][:2] == [name, value]
+    assert data_tab.panel.cget('text').endswith('*')

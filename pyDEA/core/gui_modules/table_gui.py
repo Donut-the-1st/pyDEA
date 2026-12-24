@@ -1247,12 +1247,14 @@ class SelfValidatingEntry(Entry):
             try:
                 value = float(self.text_value.get().strip())
             except ValueError:
-                self.modify_data = True
                 self.config(foreground='red')
                 if len(self.text_value.get().strip()) == 0:
                     self.notify_observers(EMPTY_COEFF, row, col)
                 else:
                     self.notify_observers(NOT_VALID_COEFF, row, col)
+                # only now: the observers must see whether loaded data is
+                # being shown, so that no name is made up for it
+                self.modify_data = True
                 return
             text_status = is_valid_coeff(value)
             if text_status == NOT_VALID_COEFF:
