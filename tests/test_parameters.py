@@ -228,3 +228,35 @@ def test_model_type_round_trip_and_old_files():
     assert parameters.parse_parameters_from_file(filename).params[
         'MODEL_TYPE'] == ''
     os.remove(filename)
+
+
+def test_restrictions_that_cannot_be_split_are_left_as_they_are():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', '0.1 <= i1 <= 5; i1 <= 9')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', 'i1 = 3; i2 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS',
+                       'a/b/i1 >= 2; i1 >= 3; i2/i1 <= 7')
+    p.change_category_names({'i1': 'i2', 'i2': 'i1'})
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i1', 'i2'}),
+            ('ABS_WEIGHT_RESTRICTIONS', {'0.1 <= i1 <= 5', 'i2 <= 9'}),
+            ('VIRTUAL_WEIGHT_RESTRICTIONS', {'i1 = 3', 'i1 >= 1'}),
+            ('PRICE_RATIO_RESTRICTIONS',
+             {'a/b/i1 >= 2', 'i1 >= 3', 'i1/i2 <= 7'})):
+        assert p.get_set_of_parameters(name) == values
+
+
+def test_a_rename_that_fails_changes_no_parameter(monkeypatch):
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 2')
+    before = dict(p.params)
+
+    def fail(value):
+        raise RuntimeError
+    monkeypatch.setattr(parameters.dea_utils, 'get_price_ratio_categories',
+                        fail)
+    with pytest.raises(RuntimeError):
+        p.change_category_names({'i1': 'x'})
+    assert p.params == before

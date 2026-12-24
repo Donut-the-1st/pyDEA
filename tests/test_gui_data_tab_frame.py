@@ -2030,3 +2030,185 @@ def test_removed_rows_that_free_a_name_pass_it_on(app, tmp_path, monkeypatch):
     assert len(calls) == 1  # once for the click, not for each row
     assert app.current_categories == ['', 'H1']
     assert not _is_marked(table, 2)
+
+
+SWAP_DATA = [[2, 5, 1, 9], [4, 2, 3, 4], [3, 3, 2, 7], [6, 1, 4, 2]]
+WEIGHT_PARAMS = ('ABS_WEIGHT_RESTRICTIONS', 'VIRTUAL_WEIGHT_RESTRICTIONS',
+                 'PRICE_RATIO_RESTRICTIONS')
+
+
+def _open_swap_data(app, tmp_path, headings):
+    app.data_frame.data_tab.clear_all()
+    return _open(app, tmp_path, 'DMU,' + ','.join(headings) + '\n' + ''.join(
+        'D{0},{1}\n'.format(i, ','.join(map(str, row)))
+        for i, row in enumerate(SWAP_DATA)))
+
+
+def _chosen(app, tmp_path, headings, absolute=(), ratios=()):
+    """Three inputs and an output, with restrictions typed and validated."""
+    table = _open_swap_data(app, tmp_path, headings)
+    for column in (1, 2, 3):
+        _tick(table, column)
+    _tick(table, 4, output=True)
+    weights = app.params_frame.weight_tab
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        for line in lines:
+            text.text.insert('end', line + '\n')
+    weights.on_validate_weights()
+    assert not weights.weights_status_str.get()
+    return table
+
+
+def _renamed_window(app):
+    """Validates the weights, as Run does, and returns everything that
+        follows the names of the columns, and the scores.
+    """
+    frame = app.params_frame
+    weights = frame.weight_tab
+    weights.on_validate_weights()
+    table = app.data_frame.data_tab.table
+    params = frame.params
+    for name, value in (('DEA_FORM', 'multi'), ('RETURN_TO_SCALE', 'CRS'),
+                        ('ORIENTATION', 'input'),
+                        ('MULTIPLIER_MODEL_TOLERANCE', '0')):
+        params.update_parameter(name, value)
+    run = SolvingRunMethodGUIMock(app.data_frame.data_tab)
+    run.frame.construct_categories = app.construct_categories
+    run.run(params)
+    assert run.errors == []
+    solution = run.solutions[0]
+    scores = {solution._input_data.get_dmu_user_name(dmu): round(score, 6)
+              for dmu, score in solution.efficiency_scores.items()}
+    columns = range(1, table.nb_cols)
+    return (
+        [sorted(params.get_set_of_parameters(name)) for name in (
+            'INPUT_CATEGORIES', 'OUTPUT_CATEGORIES',
+            'NON_DISCRETIONARY_CATEGORIES', 'CATEGORICAL_CATEGORY')
+         + WEIGHT_PARAMS],
+        [sorted(text.text.get('1.0', 'end').split('\n')) for text in (
+            weights.abs_weights, weights.price_ratio_weights)],
+        list(app.current_categories),
+        [sorted((name, objects[0].cget('text'))
+                for name, objects in categories.category_objects.items())
+         for categories in (frame.input_categories_frame,
+                            frame.output_categories_frame)],
+        [_ticked(table, column) for column in columns],
+        [_is_marked(table, column) for column in columns],
+        scores)
+
+
+def _retype(table, headings):
+    for column, heading in headings:
+        table.cells[0][column].text_value.set(heading)
+
+
+@pytest.mark.parametrize('retyped', [
+    [(2, 'I3'), (3, 'I2')],  # a swap
+    [(2, 'X'), (3, 'I2'), (2, 'I3')],  # one name after the other
+])
+def test_an_unreadable_ratio_does_not_stop_a_rename(app, tmp_path, retyped):
+    _chosen(app, tmp_path, ['Cost/unit', 'I3', 'I2', 'O1'], ['I3 <= 0.01'])
+    expected = _renamed_window(app)
+    table = _chosen(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], ['I2 <= 0.01'],
+                    ['I1/I3 >= 2'])
+    _retype(table, [(1, 'Cost/unit')] + retyped)
+    assert app.params_frame.params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    assert _renamed_window(app) == expected
+
+
+def test_an_unreadable_restriction_from_a_file_does_not_stop_a_swap(
+        app, tmp_path):
+    _chosen(app, tmp_path, ['I2', 'I1', 'I3', 'O1'], ['I1 <= 0.01'])
+    expected = _renamed_window(app)
+    table = _open_swap_data(app, tmp_path, ['I1', 'I2', 'I3', 'O1'])
+    data_file = str(tmp_path / 'data.csv')
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {%s}\n<INPUT_CATEGORIES> {I1;I2;I3}\n'
+        '<OUTPUT_CATEGORIES> {O1}\n<DEA_FORM> {multi}\n'
+        '<ORIENTATION> {input}\n<RETURN_TO_SCALE> {CRS}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {0}\n'
+        '<ABS_WEIGHT_RESTRICTIONS> {0.1 <= I3 <= 5; I2 <= 0.01}\n'
+        % data_file)
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    _retype(table, [(1, 'I2'), (2, 'I1')])
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'0.1 <= I3 <= 5', 'I1 <= 0.01'}
+    assert _renamed_window(app) == expected
+
+
+def test_a_swap_that_makes_a_ratio_unreadable_can_be_undone(app, tmp_path):
+    def choose(*ratios):
+        table = _chosen(app, tmp_path, ['I1', 'Cost/unit', 'I3', 'O1'],
+                        ['I3 <= 0.01'], ratios)
+        frame = app.params_frame.input_categories_frame
+        frame.category_objects['I1'][1].invoke()  # non-discretionary
+        return table
+
+    # a ratio that cannot be read is dropped when the weights are validated
+    choose()
+    expected = _renamed_window(app)
+    table = choose('I1/I3 >= 2')
+    params = app.params_frame.params
+    _retype(table, [(1, 'Cost/unit'), (2, 'I1')])
+    assert app.current_categories == ['Cost/unit', 'I1', 'I3', 'O1']
+    assert params.get_set_of_parameters(
+        'NON_DISCRETIONARY_CATEGORIES') == {'Cost/unit'}
+    _retype(table, [(1, 'I1'), (2, 'Cost/unit')])
+    assert params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    assert _renamed_window(app) == expected
+
+
+@pytest.mark.parametrize('seed', range(10))
+def test_random_renames_with_restrictions_that_can_and_cannot_be_read(
+        app, tmp_path, seed):
+    random = Random(seed)
+    headings = ['I1', 'I2', 'I3']
+    table = _chosen(app, tmp_path, headings + ['O1'])
+    # by parameter: restrictions on columns, and those no rename can read
+    on_columns = {'ABS_WEIGHT_RESTRICTIONS': ['{0} <= 9', '0.5 <= {1}'],
+                  'VIRTUAL_WEIGHT_RESTRICTIONS': ['{2} >= 0.1'],
+                  'PRICE_RATIO_RESTRICTIONS': ['{0}/{1} >= 2',
+                                               '{2}/{0} <= 7']}
+    unreadable = {'ABS_WEIGHT_RESTRICTIONS': {'0.1 <= I3 <= 5', 'I1 = 3'},
+                  'VIRTUAL_WEIGHT_RESTRICTIONS': {'I2'},
+                  'PRICE_RATIO_RESTRICTIONS': {'a/b/I1 >= 2', 'I2 >= 3'}}
+    restrictions = {
+        name: [(template, template.format(*headings))
+               for template in templates]
+        for name, templates in on_columns.items()}
+    params = app.params_frame.params
+    for name in WEIGHT_PARAMS:
+        params.update_parameter(name, '; '.join(
+            [value for _, value in restrictions[name]]
+            + sorted(unreadable[name])))
+
+    for _ in range(12):
+        columns = random.sample([0, 1, 2], random.choice([1, 2, 3]))
+        if len(columns) == 1:
+            new = [random.choice(
+                [name for name in ['I1', 'I2', 'I3', 'N', 'a/b']
+                 if name not in headings])]
+        else:
+            new = [headings[column] for column in columns[1:] + columns[:1]]
+        for column, name in zip(columns, new):
+            headings[column] = name
+        _retype(table, [(column + 1, headings[column]) for column in columns])
+        assert app.current_categories == headings + ['O1']
+        assert params.get_set_of_parameters('INPUT_CATEGORIES') == set(
+            headings)
+        for name, values in restrictions.items():
+            for i, (template, value) in enumerate(values):
+                # a ratio with a / too many is left as it is from then on
+                if template is None:
+                    continue
+                value = template.format(*headings)
+                if name == 'PRICE_RATIO_RESTRICTIONS' and value.count('/') != 1:
+                    template = None
+                values[i] = (template, value)
+            assert params.get_set_of_parameters(name) == unreadable[name] | {
+                value for _, value in values}

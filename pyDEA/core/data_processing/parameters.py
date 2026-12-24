@@ -165,6 +165,32 @@ def validate_string(string, expression):
     return False
 
 
+def _renamed_value(param_name, val, new_names):
+    ''' Returns one of the values of a parameter with the category names in it
+        changed. See Parameters.change_category_names.
+    '''
+    value_to_compare = val
+    index = 0
+    # both helpers assert that the restriction has the parts they expect
+    try:
+        if param_name in ('ABS_WEIGHT_RESTRICTIONS',
+                          'VIRTUAL_WEIGHT_RESTRICTIONS',
+                          'PRICE_RATIO_RESTRICTIONS'):
+            value_to_compare, index = dea_utils.find_category_name_in_restrictions(val)
+        name_to_add = new_names.get(value_to_compare)
+        if param_name == 'PRICE_RATIO_RESTRICTIONS':
+            category1, category2 = dea_utils.get_price_ratio_categories(value_to_compare)
+            if category1 in new_names or category2 in new_names:
+                name_to_add = '/'.join(
+                    new_names.get(category, category)
+                    for category in (category1, category2))
+    except AssertionError:
+        return val
+    if name_to_add is None:
+        return val
+    return val[:index] + name_to_add + val[index + len(value_to_compare):]
+
+
 class Parameters:
     ''' This class stores and manipulates all parameters needed to run
         DEA models. After object creation all parameter values are set
@@ -314,40 +340,27 @@ class Parameters:
 
     def change_category_names(self, new_names):
         ''' Changes several category names at once, so that categories can
-            also swap their names.
+            also swap their names. A weight restriction that cannot be split
+            into its parts is left as it is. No parameter changes unless all
+            new values can be worked out.
 
             Args:
                 new_names (dict of str to str): new name of each category
                     that changes, by its previous name.
         '''
+        new_values = {}
         for param_name in CATEGORICAL_AND_DATA_FIELDS:
             if param_name != 'DATA_FILE' and param_name != 'OUTPUT_FILE':
                 param_values = self.get_set_of_parameters(param_name)
                 new_param_value = ''
                 for val in param_values:
 
-                    value_to_compare = val
-                    index = 0
-                    if param_name in ('ABS_WEIGHT_RESTRICTIONS',
-                                      'VIRTUAL_WEIGHT_RESTRICTIONS',
-                                      'PRICE_RATIO_RESTRICTIONS'):
-                        value_to_compare, index = dea_utils.find_category_name_in_restrictions(val)
-                    name_to_add = new_names.get(value_to_compare)
-                    if param_name == 'PRICE_RATIO_RESTRICTIONS':
-                        category1, category2 = dea_utils.get_price_ratio_categories(value_to_compare)
-                        if category1 in new_names or category2 in new_names:
-                            name_to_add = '/'.join(
-                                new_names.get(category, category)
-                                for category in (category1, category2))
-
-                    if name_to_add is not None:
-                        new_param_value = (new_param_value + val[:index] +
-                                           name_to_add +
-                                           val[index + len(value_to_compare):])
-                    else:
-                        new_param_value = new_param_value + val
+                    new_param_value = new_param_value + _renamed_value(
+                        param_name, val, new_names)
                     if new_param_value and param_name != 'CATEGORICAL_CATEGORY':
                         new_param_value = new_param_value + ';'
 
                 if new_param_value:
-                    self.update_parameter(param_name, new_param_value)
+                    new_values[param_name] = new_param_value
+        for param_name, param_value in new_values.items():
+            self.update_parameter(param_name, param_value)
