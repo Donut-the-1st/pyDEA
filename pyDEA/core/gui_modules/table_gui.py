@@ -761,7 +761,7 @@ class TableFrameWithInputOutputBox(TableFrame):
         self.mark_chosen_columns()
 
     def _recheck_columns(self):
-        ''' Gives a column its heading as its name once no other column has
+        ''' Gives a column its heading as its name once no other column needs
             it, and lets go of the name of a column that is not chosen and
             cannot be used.
         '''
@@ -776,8 +776,41 @@ class TableFrameWithInputOutputBox(TableFrame):
             for _ in range(len(headings) + 1):
                 if not self._recheck_once(headings):
                     break
+            self._rename_circles(headings)
         finally:
             self._rechecking = False
+
+    def _rename_circles(self, headings):
+        ''' Gives columns their headings as names where each waits for the
+            name that the next one has, for example after two headings were
+            swapped. None of them can be the first to take its name, so all
+            take them at once.
+        '''
+        names = self.current_categories
+        columns = {name: col for col, name in enumerate(names) if name}
+        # by column that waits for a name: the column that has the name
+        waits_for = {col: columns[heading]
+                     for col, (name, heading) in enumerate(zip(names, headings))
+                     if name and columns.get(heading, col) != col and
+                     validate_category_name(heading, col, [])}
+        # a column is in no circle if it waits for one that does not wait, or
+        # if none waits for it; without it the same can hold for another
+        nb_columns = None
+        while nb_columns != len(waits_for):
+            nb_columns = len(waits_for)
+            waited_for = set(waits_for.values())
+            waits_for = {col: other for col, other in waits_for.items()
+                         if other in waits_for and col in waited_for}
+        if not waits_for:
+            return
+        new_names = {names[col]: headings[col] for col in waits_for}
+        for col in waits_for:
+            names[col] = headings[col]
+        self.params_frame.change_category_names(new_names)
+        for col in waits_for:
+            cell = self.cells[0][col + 1]
+            cell.config(foreground='black')
+            cell.notify_observers(CHANGE_CATEGORY_NAME, 2, col + 2)
 
     def _recheck_once(self, headings):
         ''' Goes through the columns once for _recheck_columns.

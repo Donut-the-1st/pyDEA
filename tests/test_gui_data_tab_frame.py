@@ -1,4 +1,5 @@
 import datetime
+from itertools import permutations
 from random import Random
 from tkinter import StringVar, Tk
 from tkinter.ttk import Frame, Style
@@ -1757,8 +1758,156 @@ def test_a_chain_of_waiting_headings_is_all_taken(app, tmp_path, monkeypatch,
     assert _run_window(app, monkeypatch) == []
 
 
+def _type_headings(table, headings, order):
+    ''' Types the headings, given by column, in the given order of columns.
+    '''
+    for column in order:
+        table.cells[0][column].text_value.set(headings[column])
+
+
+@pytest.mark.parametrize('first, second', [(1, 2), (2, 1)])
+def test_swapped_headings_rename_both_columns(app, tmp_path, monkeypatch,
+                                              first, second):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\nB,4,3\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    before = _choices(app)
+    headings = {1: 'O1', 2: 'I1'}
+    _type_headings(table, headings, [first])
+    # repeated: nothing changes yet
+    assert app.current_categories == ['I1', 'O1']
+    assert _is_marked(table, first)
+    assert _choices(app) == before
+    _type_headings(table, headings, [second])
+    assert app.current_categories == ['O1', 'I1']
+    assert _ticked(table, 1) == [1, 0]
+    assert _ticked(table, 2) == [0, 1]
+    params, frames, _ = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'O1'}
+    assert params['OUTPUT_CATEGORIES'] == {'I1'}
+    assert frames == [{'O1': [0, 0]}, {'I1': [0, 0]}]
+    for column in (1, 2):
+        assert not _is_marked(table, column)
+        assert _states(table, column) == ['normal', 'normal']
+        assert str(table.cells[0][column].cget('foreground')) == 'black'
+    assert _run_window(app, monkeypatch) == []
+    assert _solved(app)
+
+
+@pytest.mark.parametrize('order', list(permutations((1, 2, 3))))
+@pytest.mark.parametrize('names', [('I2', 'O1', 'I1'), ('O1', 'I1', 'I2')])
+def test_a_circle_of_three_headings_is_all_taken(app, tmp_path, monkeypatch,
+                                                 names, order):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    _type_headings(table, dict(enumerate(names, 1)), order)
+    assert app.current_categories == list(names)
+    params, frames, weights = _choices(app)
+    assert params['INPUT_CATEGORIES'] == set(names[:2])
+    assert params['OUTPUT_CATEGORIES'] == {names[2]}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {names[0]}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {names[1]}
+    assert frames == [{names[0]: [1, 0], names[1]: [0, 1]},
+                      {names[2]: [0, 0]}]
+    assert weights == [names[1], '<=', '5']
+    assert not any(_is_marked(table, column) for column in (1, 2, 3))
+    assert _run_window(app, monkeypatch) == []
+
+
+@pytest.mark.parametrize('order', [(1, 2), (2, 1)])
+def test_swap_with_a_column_that_is_not_chosen(app, tmp_path, monkeypatch,
+                                               order):
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+    _type_headings(table, {1: 'I2', 2: 'I1'}, order)
+    assert app.current_categories == ['I2', 'I1', 'O1']
+    assert _ticked(table, 1) == [1, 0]
+    assert _ticked(table, 2) == [0, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _choices(app)[0]['INPUT_CATEGORIES'] == {'I2'}
+    assert not _is_marked(table, 1)
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_a_swap_beside_another_repeated_heading(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1,H,H\nA,2,1,1,1\nB,4,3,2,2\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    _type_headings(table, {1: 'O1', 2: 'I1'}, (1, 2))
+    assert app.current_categories == ['O1', 'I1', 'H', '']
+
+
+def test_a_repeated_heading_in_an_empty_column_is_no_error(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\n')
+    errors = _callback_errors(app.data_frame.data_tab)
+    table.cells[0][3].text_value.set('I1')
+    assert errors == []
+    assert app.current_categories == ['I1', 'O1']
+
+
+def test_marks_and_restrictions_follow_swapped_headings(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,I2,O1,G\nA,2,5,1,1\nB,4,2,1,2\n')
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    frame = app.params_frame.input_categories_frame
+    frame.category_objects['I1'][1].invoke()  # non-discretionary
+    frame.category_objects['I2'][2].invoke()  # weakly disposable
+    weights = app.params_frame.weight_tab
+    texts = {'ABS_WEIGHT_RESTRICTIONS':
+                 (weights.abs_weights, 'I1 <= 5\n0.1 <= O1\n'),
+             'VIRTUAL_WEIGHT_RESTRICTIONS':
+                 (weights.virtual_weights, 'I2 >= 0.1\nI1 >= 0.2\n'),
+             'PRICE_RATIO_RESTRICTIONS':
+                 (weights.price_ratio_weights, 'I1/I2 >= 2\n')}
+    for widget, text in texts.values():
+        widget.text.insert('1.0', text)
+    weights.on_validate_weights()
+    # I1 and I2 are swapped, and O1 and the categorical G
+    _type_headings(table, {1: 'I2', 2: 'I1', 3: 'G', 4: 'O1'}, (1, 3, 2, 4))
+    assert app.current_categories == ['I2', 'I1', 'G', 'O1']
+    assert choice.get() == 'O1'
+    params, frames, _ = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'I2', 'I1'}
+    assert params['OUTPUT_CATEGORIES'] == {'G'}
+    assert params['CATEGORICAL_CATEGORY'] == {'O1'}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {'I2'}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {'I1'}
+    assert frames == [{'I2': [1, 0], 'I1': [0, 1]}, {'G': [0, 0]}]
+    expected = {'ABS_WEIGHT_RESTRICTIONS': {'I2 <= 5', '0.1 <= G'},
+                'VIRTUAL_WEIGHT_RESTRICTIONS': {'I1 >= 0.1', 'I2 >= 0.2'},
+                'PRICE_RATIO_RESTRICTIONS': {'I2/I1 >= 2'}}
+    for name, (widget, _) in texts.items():
+        assert app.params_frame.params.get_set_of_parameters(
+            name) == expected[name]
+        assert set(widget.text.get('1.0', 'end').split('\n')) - {
+            ''} == expected[name]
+    # the labels too, which the marks are read from when clicked
+    frame.category_objects['I2'][1].invoke()
+    assert _choices(app)[0]['NON_DISCRETIONARY_CATEGORIES'] == set()
+    assert not any(_is_marked(table, column) for column in (1, 2, 3, 4))
+
+
+def test_scores_after_a_swap_are_those_of_a_file_with_the_headings(
+        app, tmp_path):
+    rows = 'A,2,5,1\nB,4,2,3\nC,3,3,2\nD,5,6,2\n'
+    table = _open(app, tmp_path, 'DMU,I1,I2,O1\n' + rows)
+    before = _solve(app, ['I1', 'I2'], ['O1'])
+    _type_headings(table, {1: 'O1', 3: 'I1'}, (1, 3))
+    swapped = _scores(app)
+    app.data_frame.data_tab.clear_all()
+    _open(app, tmp_path, 'DMU,O1,I2,I1\n' + rows, 'swapped.csv')
+    assert swapped == _solve(app, ['O1', 'I2'], ['I1'])
+    assert swapped == before
+    assert len(set(swapped.values())) > 1
+
+
+@pytest.mark.parametrize('swaps', [False, True])
 @pytest.mark.parametrize('seed', range(10))
-def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
+def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed, swaps):
     random = Random(seed)
     table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n'
                   'C,,2,,4\nD,1,,3,\n')
@@ -1769,10 +1918,54 @@ def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
                 [_ticked(table, column) for column in columns],
                 [_states(table, column) for column in columns])
 
+    def check_names():
+        ''' If no heading is repeated or empty, compares the names with
+            those that the table alone gives, and returns the ticks and marks
+            of each column, in the boxes and in the parameters, None
+            otherwise.
+        '''
+        headings = [cell.get() for cell in table.cells[0][1:]]
+        if '' in headings or len(set(headings)) < len(headings):
+            return None
+        ticks = [_ticked(table, column) for column in range(1, table.nb_cols)]
+        names = []
+        for column, heading in enumerate(headings, 1):
+            values = [row[column] for row in table.data if row[column] != '']
+            usable = values and 'x' not in values
+            names.append(heading if usable or any(ticks[column - 1]) else '')
+        assert app.current_categories == names
+        params, frames, _ = _choices(app)
+        for kind, name in enumerate(('INPUT_CATEGORIES',
+                                     'OUTPUT_CATEGORIES')):
+            chosen = {heading for heading, tick in zip(headings, ticks)
+                      if tick[kind]}
+            assert params[name] == set(frames[kind]) == chosen
+        marks = {**frames[0], **frames[1]}
+        return [(tick, marks.get(heading),
+                 heading in params['NON_DISCRETIONARY_CATEGORIES'],
+                 heading in params['WEAKLY_DISPOSAL_CATEGORIES'])
+                for heading, tick in zip(headings, ticks)]
+
+    nb_swaps = 0
     for column in range(1, table.nb_cols):
         if random.random() < 0.5:
             _tick(table, column)
     for _ in range(60):
+        if swaps and random.random() < 0.5:
+            marked = [objects for frame in (
+                app.params_frame.input_categories_frame,
+                app.params_frame.output_categories_frame)
+                      for _, objects in sorted(frame.category_objects.items())]
+            if marked:
+                random.choice(marked)[random.randrange(1, 3)].invoke()
+            kept = check_names()
+            columns = random.sample(range(1, table.nb_cols),
+                                    random.randrange(2, table.nb_cols))
+            headings = [table.cells[0][column].get() for column in columns]
+            _type_headings(table, dict(zip(columns, headings[1:] +
+                                           headings[:1])), columns)
+            assert check_names() == kept
+            nb_swaps += kept is not None
         column = random.randrange(1, table.nb_cols)
         action = random.random()
         if action > 0.97:
@@ -1784,10 +1977,13 @@ def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
                 random.choice(['1', 'x', '']))
         else:
             table.cells[0][column].text_value.set(
-                random.choice(['', 'H1', 'H2', 'H3', 'H4', 'N']))
+                random.choice(['', 'H1', 'H2', 'H3', 'H4', 'N'] +
+                              ['J', 'K', 'L', 'M', 'P'] * swaps))
+        check_names()
         before = state()
         table.on_choice_change()
         assert state() == before
+    assert nb_swaps > 0 or not swaps
 
 
 def test_heading_of_an_empty_table_is_not_left_red(app, tmp_path):

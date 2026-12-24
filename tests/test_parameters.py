@@ -195,6 +195,23 @@ def test_change_category_name():
     assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'category'
 
 
+def test_change_category_names_at_once():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2; i3')
+    p.update_parameter('OUTPUT_CATEGORIES', 'o1')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'i1 <= 9; 0 <= o1; i3 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 2; o1 / i3 <= 7')
+    p.update_parameter('CATEGORICAL_CATEGORY', 'c')
+    p.change_category_names({'i1': 'i2', 'i2': 'c', 'c': 'o1', 'o1': 'i1'})
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i2', 'c', 'i3'}),
+            ('OUTPUT_CATEGORIES', {'i1'}),
+            ('ABS_WEIGHT_RESTRICTIONS', {'i2 <= 9', '0 <= i1', 'i3 >= 1'}),
+            ('PRICE_RATIO_RESTRICTIONS', {'i2/c >= 2', 'i1/i3 <= 7'}),
+            ('CATEGORICAL_CATEGORY', {'o1'})):
+        assert p.get_set_of_parameters(name) == values
+
+
 def test_model_type_round_trip_and_old_files():
     # MODEL_TYPE is saved and read back like any other parameter
     p = parameters.Parameters()

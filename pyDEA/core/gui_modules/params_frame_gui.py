@@ -362,6 +362,26 @@ class ParamsFrame(Notebook):
                 self.options_frame.change_categorical_box()
                 self.options_frame.set_categorical_box(new_name)
 
+    def change_category_names(self, new_names):
+        ''' Changes several category names at once in parameters and all
+            widgets, so that categories can also swap their names: one after
+            the other, two categories would have the same name for a while,
+            and be merged.
+
+            Args:
+                new_names (dict of str to str): new name of each category
+                    that changes, by its previous name.
+        '''
+        # read first: the parameter follows the combobox, and changes too
+        categorical = self.options_frame.combobox_text_var.get()
+        self.params.change_category_names(new_names)
+        self.input_categories_frame.change_category_names(new_names)
+        self.output_categories_frame.change_category_names(new_names)
+        self.weight_tab.add_weights()
+        if categorical in new_names:
+            self.options_frame.change_categorical_box()
+            self.options_frame.set_categorical_box(new_names[categorical])
+
     def add_categories(self, name, frame, categories_container):
         ''' Adds input or output categories to a specified widget
             with categories from parameters.

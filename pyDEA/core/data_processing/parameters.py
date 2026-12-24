@@ -310,6 +310,16 @@ class Parameters:
                 old_name (str): previous category name.
                 new_name (str): new category name.
         '''
+        self.change_category_names({old_name: new_name})
+
+    def change_category_names(self, new_names):
+        ''' Changes several category names at once, so that categories can
+            also swap their names.
+
+            Args:
+                new_names (dict of str to str): new name of each category
+                    that changes, by its previous name.
+        '''
         for param_name in CATEGORICAL_AND_DATA_FIELDS:
             if param_name != 'DATA_FILE' and param_name != 'OUTPUT_FILE':
                 param_values = self.get_set_of_parameters(param_name)
@@ -318,22 +328,19 @@ class Parameters:
 
                     value_to_compare = val
                     index = 0
-                    name_to_add = new_name
-                    price_ratio = False
-                    if (param_name == 'ABS_WEIGHT_RESTRICTIONS' or
-                            param_name == 'VIRTUAL_WEIGHT_RESTRICTIONS'):
+                    if param_name in ('ABS_WEIGHT_RESTRICTIONS',
+                                      'VIRTUAL_WEIGHT_RESTRICTIONS',
+                                      'PRICE_RATIO_RESTRICTIONS'):
                         value_to_compare, index = dea_utils.find_category_name_in_restrictions(val)
-                    elif param_name == 'PRICE_RATIO_RESTRICTIONS':
-                        value_to_compare, index = dea_utils.find_category_name_in_restrictions(val)
+                    name_to_add = new_names.get(value_to_compare)
+                    if param_name == 'PRICE_RATIO_RESTRICTIONS':
                         category1, category2 = dea_utils.get_price_ratio_categories(value_to_compare)
-                        if old_name == category1:
-                            name_to_add = new_name + '/' + category2
-                            price_ratio = True
-                        elif old_name == category2:
-                            name_to_add = category1 + '/' + new_name
-                            price_ratio = True
+                        if category1 in new_names or category2 in new_names:
+                            name_to_add = '/'.join(
+                                new_names.get(category, category)
+                                for category in (category1, category2))
 
-                    if old_name == value_to_compare or price_ratio:
+                    if name_to_add is not None:
                         new_param_value = (new_param_value + val[:index] +
                                            name_to_add +
                                            val[index + len(value_to_compare):])
