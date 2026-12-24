@@ -36,6 +36,11 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    table, left of the names, does not move them: it is taken as the name of a
    DMU without values, and a run warns that it was left out.
 
+-  A note to the left of the table must be alone in its row (one cell). If
+   another cell in that row is filled, the note's column is read as the DMU
+   names, and a run stops because the other rows have no name. A note to the
+   right of the table, in a column without a heading, is ignored.
+
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored.
 

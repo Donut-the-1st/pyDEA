@@ -74,9 +74,9 @@ def read_data_table(file_name, sheet_name=''):
         The first non-empty row has the categories. The DMU names are in the
         column found by find_dmu_col. A cell with only spaces is empty. A
         later row is a DMU if it has a name or a value for some category.
-        Something left of the names, such as a note below the table, is taken
-        as the name of a DMU without values, so that a run says it was left
-        out.
+        A cell left of the names that is alone in its row, such as a note
+        below the table, is taken as the name of a DMU without values, so
+        that a run says it was left out.
 
         Args:
             file_name (str): path to file with input data.
