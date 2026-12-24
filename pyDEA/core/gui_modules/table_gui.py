@@ -732,7 +732,23 @@ class TableFrameWithInputOutputBox(TableFrame):
             return
         if entry_state == CHANGE_CATEGORY_NAME:
             self._recheck_columns()
+        elif self._frees_a_wanted_name(col - 2):
+            self.on_choice_change()
         self._mark_column(col - 2)
+
+    def _frees_a_wanted_name(self, col):
+        ''' Returns True if the value just edited made a column give up a
+            name that is the heading of another column. Nothing else about
+            a value can change which column gets which name.
+        '''
+        if col >= len(self.check_boxes):
+            return False
+        input_btn, _ = self.get_check_boxes(col)
+        if not input_btn.gave_up_name:
+            return False
+        input_btn.gave_up_name = False
+        headings = _headings(self.cells[0])
+        return headings[col] in headings[:col] + headings[col + 1:]
 
     def on_choice_change(self, *args):
         ''' Updates the columns after a choice of column changed, or a column
@@ -1013,6 +1029,8 @@ class ObserverCheckbutton(Checkbutton):
         self.change_category_name = change_category_name
         self.combobox_text_var = combobox_text_var
         self.after_click = None
+        # set when a value edit makes this column give up its name
+        self.gave_up_name = False
 
     def column_name(self, internal_col):
         ''' Returns the name of the category of a column, '' if it has none.
@@ -1127,7 +1145,10 @@ class ObserverCheckbutton(Checkbutton):
                 entry.config(foreground='red')
 
         else:
+            name = self.column_name(col - 2)
             self.change_state_based_on_data(entry, entry_state, row, col)
+            if name and not self.column_name(col - 2):
+                self.gave_up_name = True
 
     def change_state_based_on_data(self, entry, entry_state, row, col):
         ''' Changes state of Checkbutton when data was modified.

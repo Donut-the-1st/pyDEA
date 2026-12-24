@@ -1749,7 +1749,7 @@ def test_a_chain_of_waiting_headings_is_all_taken(app, tmp_path, monkeypatch,
     assert _run_window(app, monkeypatch) == []
 
 
-@pytest.mark.parametrize('seed', range(8))
+@pytest.mark.parametrize('seed', range(10))
 def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
     random = Random(seed)
     table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n')
@@ -1761,11 +1761,16 @@ def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
                 [_states(table, column) for column in columns])
 
     for column in range(1, table.nb_cols):
-        _tick(table, column)
+        if random.random() < 0.5:
+            _tick(table, column)
     for _ in range(60):
         column = random.randrange(1, table.nb_cols)
-        if random.random() < 0.1:
+        action = random.random()
+        if action < 0.1:
             _tick(table, column, output=random.random() < 0.5)
+        elif action < 0.5:
+            table.cells[random.randrange(1, 3)][column].text_value.set(
+                random.choice(['1', 'x', '']))
         else:
             table.cells[0][column].text_value.set(
                 random.choice(['', 'H1', 'H2', 'H3', 'H4', 'N']))
@@ -1782,3 +1787,24 @@ def test_heading_of_an_empty_table_is_not_left_red(app, tmp_path):
     assert str(table.cells[0][2].cget('foreground')) == 'red'
     table.cells[0][1].text_value.set('Z')
     assert str(table.cells[0][2].cget('foreground')) == 'black'
+
+
+@pytest.mark.parametrize('values', [['x'], ['', '']])
+def test_a_value_that_frees_a_name_passes_it_on(app, tmp_path, monkeypatch,
+                                                values):
+    table = _open(app, tmp_path, 'DMU,H1,H2,O1\nA,2,5,1\nB,4,2,1\n')
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    table.cells[0][2].text_value.set('H1')
+    assert _is_marked(table, 2)
+    for row, value in enumerate(values, 1):
+        table.cells[row][1].text_value.set(value)
+    assert app.current_categories == ['', 'H1', 'O1']
+    assert not _is_marked(table, 2)
+    assert _run_window(app, monkeypatch) == []
+    # the name stays with the ticked column when the values are good again
+    for row, value in enumerate(['2', '4'], 1):
+        table.cells[row][1].text_value.set(value)
+    assert app.current_categories == ['', 'H1', 'O1']
+    assert not _is_marked(table, 2)
+    assert _run_window(app, monkeypatch) == []
