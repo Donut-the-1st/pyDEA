@@ -103,7 +103,7 @@ def test_formula_like_text_is_prefixed():
 
 def test_numbers_are_written_unchanged():
     assert _write_row([-1.25, 0, 3, 'plain', '-2.5']) == (
-        '-1.250000,0.000000,3.000000,plain,-2.500000')
+        '-1.250000,0.000000,3.000000,plain,-2.5')
 
 
 def test_solution_csv_reads_back_as_written(tmp_path):
@@ -136,3 +136,15 @@ def test_display_writer_does_not_escape():
     writer.write(0, 1, 'say "hi"')
     writer.write(0, 2, 'a\tb')
     assert ''.join(output)[1:] == '=A1\tsay "hi"\ta\tb'
+
+
+def test_text_that_reads_as_a_number_is_kept():
+    assert _write_row(['001', '1', '1e3', 0.5]) == '001,1,1e3,0.500000'
+
+
+def test_number_names_have_no_decimals():
+    text = []
+    writer = SolutionTextWriter(',', text.append)
+    writer.write_name(0, 0, 2019)
+    writer.write_name(1, 0, 2.5)
+    assert ''.join(text) == '\n2019\n2.5'

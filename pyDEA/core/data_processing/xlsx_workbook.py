@@ -38,6 +38,17 @@ class XlsxSheet(object):
         cell = self.worksheet.cell(row=row+1, column=col+1)
         cell.value = value
 
+    def write_name(self, row, col, name):
+        ''' Writes a DMU name (see write): a name that is a number stays a
+            number cell.
+
+            Args:
+                row (int): row index.
+                col (int): column index.
+                name (str, int or double): DMU name.
+        '''
+        self.write(row, col, name)
+
 
 class XlsxWorkbook(object):
     ''' This class wraps openpyxl workbook so it can be used by

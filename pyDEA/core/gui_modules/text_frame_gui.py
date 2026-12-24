@@ -86,5 +86,19 @@ class TextFrame(Frame):
                 data (str): text to write.
         '''
         self.text_writer.write(row_index, column_index, data)
+        self._align_columns()
+
+    def write_name(self, row_index, column_index, name):
+        ''' Writes a DMU name to the text widget.
+
+            Args:
+                row_index (int): row index.
+                column_index (int): column index.
+                name (str, int or double): DMU name.
+        '''
+        self.text_writer.write_name(row_index, column_index, name)
+        self._align_columns()
+
+    def _align_columns(self):
         self.text.tag_add('all_text', '1.0', 'end')
         self.text.tag_configure('all_text',  tabs=('1.5i', NUMERIC))

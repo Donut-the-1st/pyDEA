@@ -633,10 +633,11 @@ def clean_up_pickled_files():
 
 
 def format_data(data):
-    ''' Formats floating point number to 6 digits.
+    ''' Formats floating point number to 6 digits. Text is kept as it
+        is, also when it reads as a number (a DMU name such as '001').
 
         Args:
-            data (double): data that must be formatted
+            data (str or double): data that must be formatted
 
         Returns:
             str: formatted data.
@@ -649,8 +650,10 @@ def format_data(data):
             >>> format_data(0.123456789)
             >>> '0.123457'
             >>> format_data('0.05')
-            >>> '0.050000'
+            >>> '0.05'
     '''
+    if isinstance(data, str):
+        return data
     try:
         float_data = float(data)
     except ValueError:

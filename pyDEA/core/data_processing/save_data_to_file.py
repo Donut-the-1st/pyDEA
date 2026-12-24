@@ -104,10 +104,13 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
     row_index = 1
     for values in data:
         for col, coeff in enumerate(values):
-            try:
-                val = float(coeff)
-            except ValueError:
-                val = coeff
+            val = coeff
+            # the first column has the DMU names, which are kept as typed
+            if col:
+                try:
+                    val = float(coeff)
+                except ValueError:
+                    pass
             work_sheet.write(row_index, col, val)
         row_index += 1
     work_book.save(data_file)
