@@ -52,6 +52,10 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    and keeps what was loaded before. The command line stops and asks you to
    delete the title. A title that fills two or more cells is not recognised.
 
+-  Saving to a sheet that exists replaces its contents, and merged cells in
+   it are no longer merged, so that every value of the table is kept. Other
+   sheets keep their merged cells.
+
 -  After *Yes*, the table does not have the title. Saving the data writes the
    table in place of the contents of its sheet (of the whole file for CSV),
    so saving to the same file removes the title, as it does notes that were

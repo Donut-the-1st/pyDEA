@@ -992,3 +992,71 @@ def test_yes_after_loading_parameters_chooses_the_columns(app, tmp_path):
     assert state[0] == TEXT_FOR_PANEL + data_file
     assert state[1] == [['A', 2, 1]]
     assert state[-2:] == (['J'], ['P'])
+
+
+def _sheet_values(data_file, sheet_name):
+    ''' The cells of a sheet, without the empty columns of the table that
+        are saved right of the data.
+    '''
+    sheet = openpyxl.load_workbook(data_file)[sheet_name]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    width = max(col + 1 for row in rows for col, value in enumerate(row)
+                if value is not None)
+    return [row[:width] for row in rows]
+
+
+def _merged_workbook(tmp_path, rows, merged):
+    ''' A workbook with a data sheet that has merged cells, and another
+        sheet with merged cells of its own.
+    '''
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = 'Banks'
+    for row in rows:
+        sheet.append(row)
+    for cells in merged:
+        sheet.merge_cells(cells)
+    other = workbook.create_sheet('Notes')
+    other.append(['A note over two columns'])
+    other.merge_cells('A1:B1')
+    data_file = tmp_path / 'data.xlsx'
+    workbook.save(data_file)
+    return str(data_file)
+
+
+def _check_other_sheet_is_left_alone(data_file):
+    other = openpyxl.load_workbook(data_file)['Notes']
+    assert [str(cells) for cells in other.merged_cells.ranges] == ['A1:B1']
+    assert other['A1'].value == 'A note over two columns'
+
+
+def test_saving_after_a_merged_title_keeps_the_headings(data_tab, tmp_path):
+    data_file = _merged_workbook(
+        tmp_path, [['Bank data'], ['DMU', 'I', 'O'], ['A', 2, 1]], ['A1:C1'])
+    data_tab.my_sheet_name = 'Banks'
+    data_tab.title_answer = True
+    data_tab.show_loaded_data(data_file)
+    data_tab.save_data()
+    assert _sheet_values(data_file, 'Banks') == [['DMU', 'I', 'O'],
+                                                 ['A', 2, 1]]
+    _check_other_sheet_is_left_alone(data_file)
+    data_tab.title_questions = []
+    data_tab.show_loaded_data(data_file)
+    assert data_tab.title_questions == []
+    assert _cell_texts(data_tab, 0) == ['DMU', 'I', 'O']
+    assert data_tab.data == [['A', 2, 1]]
+
+
+def test_saving_keeps_what_is_typed_where_cells_were_merged(data_tab,
+                                                             tmp_path):
+    data_file = _merged_workbook(
+        tmp_path, [['DMU', 'I', None], ['A', 2, 1], ['B', None, 3]],
+        ['B1:C1', 'B2:B3'])
+    data_tab.my_sheet_name = 'Banks'
+    data_tab.show_loaded_data(data_file)
+    data_tab.table.cells[0][2].text_value.set('O')
+    data_tab.table.cells[2][1].text_value.set('4')
+    data_tab.save_data()
+    assert _sheet_values(data_file, 'Banks') == [
+        ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    _check_other_sheet_is_left_alone(data_file)
