@@ -177,13 +177,15 @@ def _renamed_value(param_name, val, new_names):
                           'VIRTUAL_WEIGHT_RESTRICTIONS',
                           'PRICE_RATIO_RESTRICTIONS'):
             value_to_compare, index = dea_utils.find_category_name_in_restrictions(val)
-        name_to_add = new_names.get(value_to_compare)
         if param_name == 'PRICE_RATIO_RESTRICTIONS':
-            category1, category2 = dea_utils.get_price_ratio_categories(value_to_compare)
-            if category1 in new_names or category2 in new_names:
-                name_to_add = '/'.join(
-                    new_names.get(category, category)
-                    for category in (category1, category2))
+            # only the two categories: a third one can be called like the ratio
+            categories = dea_utils.get_price_ratio_categories(value_to_compare)
+            name_to_add = None
+            if any(category in new_names for category in categories):
+                name_to_add = '/'.join(new_names.get(category, category)
+                                       for category in categories)
+        else:
+            name_to_add = new_names.get(value_to_compare)
     except AssertionError:
         return val
     if name_to_add is None:

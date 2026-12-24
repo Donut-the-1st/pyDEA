@@ -2212,3 +2212,12 @@ def test_random_renames_with_restrictions_that_can_and_cannot_be_read(
                 values[i] = (template, value)
             assert params.get_set_of_parameters(name) == unreadable[name] | {
                 value for _, value in values}
+
+
+def test_a_column_named_like_a_ratio_leaves_the_ratio_alone(app, tmp_path):
+    _chosen(app, tmp_path, ['I1', 'I2', 'O1/I2', 'O1'], (), ['I1/I2 >= 3'])
+    expected = _renamed_window(app)
+    table = _chosen(app, tmp_path, ['I1', 'I2', 'I1/I2', 'O1'], (),
+                    ['I1/I2 >= 3'])
+    _retype(table, [(3, 'O1/I2')])
+    assert _renamed_window(app) == expected

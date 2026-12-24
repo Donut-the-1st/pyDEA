@@ -260,3 +260,16 @@ def test_a_rename_that_fails_changes_no_parameter(monkeypatch):
     with pytest.raises(RuntimeError):
         p.change_category_names({'i1': 'x'})
     assert p.params == before
+
+
+def test_only_the_two_categories_of_a_price_ratio_are_renamed():
+    p = parameters.Parameters()
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'i1/i2 <= 9')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', '0.1 <= i1/i2')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 3')
+    # a category called like the ratio of two others
+    p.change_category_name('i1/i2', 'o1/i2')
+    assert p.get_parameter_value('PRICE_RATIO_RESTRICTIONS') == 'i1/i2 >= 3;'
+    assert p.get_parameter_value('ABS_WEIGHT_RESTRICTIONS') == 'o1/i2 <= 9;'
+    assert p.get_parameter_value(
+        'VIRTUAL_WEIGHT_RESTRICTIONS') == '0.1 <= o1/i2;'
