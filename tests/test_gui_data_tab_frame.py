@@ -2748,3 +2748,67 @@ def test_save_as_that_saves_nothing_keeps_the_sheet(app, tmp_path, outcome):
     data_tab.save_data()
     assert _sheets(tmp_path / 'loaded.xlsx') == {'Sheet': [
         ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 9, 3], ['C', 5, 5]]}
+
+
+def _book(path, **sheets):
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    for title, rows in sheets.items():
+        sheet = book.create_sheet(title)
+        for row in rows:
+            sheet.append(row)
+    book.save(str(path))
+
+
+@pytest.mark.parametrize('spelling', ['same', 'differently'])
+def test_save_as_onto_the_loaded_file_keeps_its_sheet(app, tmp_path,
+                                                      monkeypatch, spelling):
+    monkeypatch.chdir(tmp_path)
+    loaded = tmp_path / 'o.xlsx'
+    _book(loaded, Sheet1=THREE, Notes=[['kept', 3]])
+    data_tab = app.data_frame.data_tab
+    data_tab.call_dialog = lambda names: 'Sheet1'
+    data_tab.show_loaded_data(str(loaded))
+    _tick(data_tab.table, 1)
+    _tick(data_tab.table, 2, output=True)
+    (tmp_path / 'sub').mkdir()
+    chosen = str(loaded if spelling == 'same'
+                 else tmp_path / 'sub' / '..' / 'o.xlsx')
+    data_tab._call_file_save_as_dialog = lambda: chosen
+    data_tab.table.cells[1][1].text_value.set('9')
+    data_tab.save_data_as()
+    data_tab.table.cells[2][1].text_value.set('7')
+    data_tab.save_data()
+    assert _sheets(loaded) == {
+        'Sheet1': [['DMU', 'I', 'O'], ['A', 9, 1], ['B', 7, 3], ['C', 5, 5]],
+        'Notes': [['kept', 3]]}
+    assert data_tab.sheet_name == 'Sheet1'
+    assert _command_line_scores(tmp_path, loaded) == _scores(app)
+
+
+def test_save_as_onto_the_loaded_csv_file(app, tmp_path):
+    data_tab = _start_with(app, tmp_path, 'csv')
+    loaded = tmp_path / 'loaded.csv'
+    data_tab._call_file_save_as_dialog = lambda: str(loaded)
+    data_tab.table.cells[1][1].text_value.set('9')
+    data_tab.save_data_as()
+    data_tab.table.cells[2][1].text_value.set('7')
+    data_tab.save_data()
+    assert [line.split(',')[:3] for line in loaded.read_text('utf-8-sig').split()] == [
+        ['DMU', 'I', 'O'], ['A', '9', '1.0'], ['B', '7', '3.0'],
+        ['C', '5.0', '5.0']]
+
+
+@pytest.mark.parametrize('title', ['data', 'DATA'])
+def test_save_after_save_as_over_a_sheet_of_nearly_the_same_name(
+        app, tmp_path, title):
+    other = tmp_path / 'other.xlsx'
+    _book(other, **{title: [['old', 1]]})
+    data_tab = _start_with(app, tmp_path, 'xlsx')
+    data_tab._call_file_save_as_dialog = lambda: str(other)
+    data_tab.save_data_as()
+    data_tab.table.cells[2][1].text_value.set('9')
+    data_tab.save_data()
+    assert _sheets(other) == {
+        title: [['old', 1]],
+        'Data1': [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 9, 3], ['C', 5, 5]]}
