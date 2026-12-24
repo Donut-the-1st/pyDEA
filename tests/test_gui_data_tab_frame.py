@@ -1731,3 +1731,54 @@ def test_marking_does_not_grow_with_the_square_of_the_columns(app, tmp_path,
     wide = _marks_to_load(app, tmp_path, monkeypatch, 40)
     # twice the columns, so about twice the marks, not four times
     assert wide < 2.5 * narrow
+
+
+@pytest.mark.parametrize('first, second, last', [(1, 2, 3), (3, 2, 1)])
+def test_a_chain_of_waiting_headings_is_all_taken(app, tmp_path, monkeypatch,
+                                                  first, second, last):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    names = {column: table.cells[0][column].get() for column in (1, 2, 3)}
+    # second waits for the name of last, and first for that of second
+    table.cells[0][second].text_value.set(names[last])
+    table.cells[0][first].text_value.set(names[second])
+    table.cells[0][last].text_value.set('Z')
+    headings = [table.cells[0][column].get() for column in (1, 2, 3)]
+    assert app.current_categories == headings
+    assert not any(_is_marked(table, column) for column in (1, 2, 3))
+    assert _run_window(app, monkeypatch) == []
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed):
+    random = Random(seed)
+    table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n')
+
+    def state():
+        columns = range(1, table.nb_cols)
+        return (list(app.current_categories), _choices(app)[:2],
+                [_ticked(table, column) for column in columns],
+                [_states(table, column) for column in columns])
+
+    for column in range(1, table.nb_cols):
+        _tick(table, column)
+    for _ in range(60):
+        column = random.randrange(1, table.nb_cols)
+        if random.random() < 0.1:
+            _tick(table, column, output=random.random() < 0.5)
+        else:
+            table.cells[0][column].text_value.set(
+                random.choice(['', 'H1', 'H2', 'H3', 'H4', 'N']))
+        before = state()
+        table.on_choice_change()
+        assert state() == before
+
+
+def test_heading_of_an_empty_table_is_not_left_red(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\n')
+    _tick(table, 1)
+    table.remove_row(1)
+    table.cells[0][2].text_value.set('I1')
+    assert str(table.cells[0][2].cget('foreground')) == 'red'
+    table.cells[0][1].text_value.set('Z')
+    assert str(table.cells[0][2].cget('foreground')) == 'black'

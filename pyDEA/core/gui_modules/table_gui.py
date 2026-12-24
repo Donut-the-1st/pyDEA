@@ -754,30 +754,52 @@ class TableFrameWithInputOutputBox(TableFrame):
         self._rechecking = True
         try:
             headings = _headings(self.cells[0])
-            # names are let go first, so that any column can then take them;
-            # a column that can be used is left alone, as going through its
-            # Checkbuttons takes long with many columns
-            for col, heading in enumerate(headings):
-                input_btn, _ = self.get_check_boxes(col)
-                name = input_btn.column_name(col)
-                if (name and not input_btn.is_chosen(col) and
-                        (name != heading or not self._can_be_used(col))):
-                    self.cells[0][col + 1].notify_observers(EMPTY_COEFF, 2,
-                                                            col + 2)
-            for col, heading in enumerate(headings):
-                input_btn, _ = self.get_check_boxes(col)
-                # without data a column that is not ticked cannot keep a
-                # name; trying would take quadratic time while loading
-                if not self.data and not input_btn.is_ticked():
-                    continue
-                if (heading and heading != input_btn.column_name(col) and
-                        validate_category_name(heading, col,
-                                               self.current_categories)):
-                    cell = self.cells[0][col + 1]
-                    cell.config(foreground='black')
-                    cell.notify_observers(CHANGE_CATEGORY_NAME, 2, col + 2)
+            # a column that takes a new name gives up its old one, which an
+            # earlier column may be waiting for; each column can do that only
+            # once, so the bound is never what ends the loop
+            for _ in range(len(headings) + 1):
+                if not self._recheck_once(headings):
+                    break
         finally:
             self._rechecking = False
+
+    def _recheck_once(self, headings):
+        ''' Goes through the columns once for _recheck_columns.
+
+            Returns:
+                bool: True if a column gave up a name to take another one.
+        '''
+        renamed = False
+        # names are let go first, so that any column can then take them;
+        # a column that can be used is left alone, as going through its
+        # Checkbuttons takes long with many columns
+        for col, heading in enumerate(headings):
+            input_btn, _ = self.get_check_boxes(col)
+            name = input_btn.column_name(col)
+            if (name and not input_btn.is_chosen(col) and
+                    (name != heading or not self._can_be_used(col))):
+                self.cells[0][col + 1].notify_observers(EMPTY_COEFF, 2,
+                                                        col + 2)
+        for col, heading in enumerate(headings):
+            input_btn, _ = self.get_check_boxes(col)
+            cell = self.cells[0][col + 1]
+            # without data a column that is not ticked cannot keep a
+            # name; trying would take quadratic time while loading
+            if not self.data and not input_btn.is_ticked():
+                # its heading may no longer clash all the same
+                if (heading and str(cell.cget('foreground')) == 'red' and
+                        validate_category_name(heading, col,
+                                               self.current_categories)):
+                    cell.config(foreground='black')
+                continue
+            name = input_btn.column_name(col)
+            if (heading and heading != name and
+                    validate_category_name(heading, col,
+                                           self.current_categories)):
+                cell.config(foreground='black')
+                cell.notify_observers(CHANGE_CATEGORY_NAME, 2, col + 2)
+                renamed = renamed or bool(name)
+        return renamed
 
     def _can_be_used(self, col):
         ''' Returns True if a column of values has at least one value and
