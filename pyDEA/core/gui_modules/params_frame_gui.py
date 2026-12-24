@@ -261,6 +261,7 @@ class ParamsFrame(Notebook):
             return
         messages = ['The parameters name <{0}>, which is not in the data.'.
                     format(name) for name in self._missing_names]
+        messages.extend(self.table.describe_repeated_headings())
         bad_cells = self.table.describe_bad_chosen_cells()
         if bad_cells:
             messages.append(bad_cells)

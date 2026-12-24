@@ -2470,3 +2470,46 @@ def test_a_left_out_restriction_names_the_letter_in_the_file(app, tmp_path,
                                              'Y <= 1')
     table.cells[0][2].text_value.set('Y')
     assert _messages(app, shown)[1] == LEFT_OUT.format('Y <= 1', 'E', 'Y')
+
+
+def _load_warnings(app, tmp_path, monkeypatch, data_text, inputs,
+                   outputs='O1'):
+    shown = []
+    monkeypatch.setattr(app.params_frame, 'show_load_warning', shown.append)
+    _load_params(app, tmp_path, 'data', data_text, inputs, outputs)
+    return shown
+
+
+@pytest.mark.parametrize('data_text, message', [
+    ('DMU,I1,O1,I1\nA,2,1,3\nB,4,3,1\n',
+     'Columns B and D are both called I1. Column B is used.'),
+    ('DMU,I1,O1,I1,I1\nA,2,1,3,1\nB,4,3,1,1\n',
+     'Columns B, D and E are all called I1. Column B is used.'),
+    (',DMU,I1,,O1,I1\n,A,2,,1,3\n,B,4,,3,1\n',
+     'Columns C and F are both called I1. Column C is used.'),
+])
+def test_parameters_naming_a_repeated_heading_say_which_column(
+        app, tmp_path, monkeypatch, data_text, message):
+    assert _load_warnings(app, tmp_path, monkeypatch, data_text,
+                          'I1') == [message]
+    table = app.data_frame.data_tab.table
+    assert _ticked(table, 1) == [1, 0]
+
+
+def test_a_repeated_heading_that_cannot_be_used_names_no_used_column(
+        app, tmp_path, monkeypatch):
+    shown = _load_warnings(app, tmp_path, monkeypatch,
+                           'DMU,I1,O1,I1\nA,x,1,-1\nB,4,3,y\n', 'I1')
+    assert len(shown) == 1
+    lines = shown[0].split('\n')
+    assert lines[0] == 'Columns B and D are both called I1.'
+    assert lines[1:] == [
+        'DMU <A> has <x> for category <I1>, which is not a number. Correct it, '
+        'or stop using I1.']
+
+
+def test_a_repeated_heading_that_no_parameter_names_is_not_mentioned(
+        app, tmp_path, monkeypatch):
+    assert _load_warnings(app, tmp_path, monkeypatch,
+                          'DMU,I1,O1,I2,I2\nA,2,1,3,1\nB,4,3,1,1\n',
+                          'I1') == []

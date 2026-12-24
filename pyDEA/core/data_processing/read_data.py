@@ -508,6 +508,28 @@ def _describe_bad_cell(dmu, category, value):
         category_text(dmu), shown, category, rule)
 
 
+def describe_repeated_heading(column_numbers, name, used_number):
+    ''' Says which columns have the heading that parameters name.
+
+        Args:
+            column_numbers (list of int): at least two columns, from 1, that
+                have the heading.
+            name (str): the heading.
+            used_number (int): the column that is taken for the name, None if
+                none of them can be used.
+
+        Returns:
+            str: the message.
+    '''
+    letters = [column_letter(number) for number in column_numbers]
+    message = 'Columns {0} and {1} are {2} called {3}.'.format(
+        ', '.join(letters[:-1]), letters[-1],
+        'both' if len(letters) == 2 else 'all', name)
+    if used_number is not None:
+        message += ' Column {0} is used.'.format(column_letter(used_number))
+    return message
+
+
 def describe_chosen_heading(column_number, heading):
     ''' Describes a chosen column that cannot be used because of its
         heading.

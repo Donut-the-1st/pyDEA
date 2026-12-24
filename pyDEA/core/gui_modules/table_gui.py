@@ -18,6 +18,7 @@ from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_page
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
 from pyDEA.core.data_processing.read_data import (
     convert_to_dictionary, describe_bad_cells, describe_chosen_heading,
+    describe_repeated_heading,
     is_bad_value, is_blank_row, is_missing_value, without_blank_headings)
 
 CELL_WIDTH = 10
@@ -928,6 +929,24 @@ class TableFrameWithInputOutputBox(TableFrame):
                     for col, heading, name in self._chosen_columns()
                     if heading != name]
         return ' '.join(problems) or None
+
+    def describe_repeated_headings(self):
+        ''' Returns a message for each chosen category whose name is the
+            heading of more than one column.
+        '''
+        headings = _headings(self.cells[0])
+        messages = []
+        for col, heading, name in self._chosen_columns():
+            same = [other for other, text in enumerate(headings)
+                    if text == name]
+            if heading != name or len(same) < 2:
+                continue
+            used = None
+            if any(self._can_be_used(other) for other in same):
+                used = self.column_numbers[col]
+            messages.append(describe_repeated_heading(
+                [self.column_numbers[other] for other in same], name, used))
+        return messages
 
     def describe_bad_chosen_cells(self):
         ''' Describes the values that cannot be used in the chosen columns
