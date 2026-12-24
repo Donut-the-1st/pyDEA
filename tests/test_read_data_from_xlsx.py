@@ -392,13 +392,6 @@ def test_column_without_heading_is_kept(tmp_path):
         'Column C has values but no heading, so it was not used.']
 
 
-def _full_rows(table):
-    ''' The rows of a table with the cells a csv row leaves off at its end.
-    '''
-    width = 1 + len(table.categories)
-    return [row + [''] * (width - len(row)) for row in table.rows]
-
-
 @pytest.mark.parametrize('kind', ['csv', 'xlsx'])
 def test_heading_of_only_spaces_and_columns_after_the_headings(tmp_path,
                                                              kind):
@@ -406,8 +399,7 @@ def test_heading_of_only_spaces_and_columns_after_the_headings(tmp_path,
         ['DMU', 'I', '  ', 'O'], ['A', 2, 'note', 1], ['B', 4, '', 3, '', 7]]))
     assert table.categories == ['I', '', 'O', '']
     assert table.column_numbers == [2, 3, 4, 6]
-    assert _full_rows(table) == [['A', 2, 'note', 1, ''],
-                                  ['B', 4, '', 3, 7]]
+    assert table.rows == [['A', 2, 'note', 1, ''], ['B', 4, '', 3, 7]]
     assert [message.split(' has ')[0] for message in
             describe_blank_headings(table, in_window=True)] == [
         'Column C', 'Column F']
@@ -434,19 +426,21 @@ def test_note_right_of_the_table_is_not_a_column(tmp_path, kind):
     assert table.categories == ['I', 'O']
     assert table.rows == [['A', 2, 1], ['B', 4, 3]]
     assert table.row_numbers == [2, 4]
-    # also when other rows give the note's column values
+    # when another row gives that column a value beside other cells, the
+    # cell belongs to the column, also above that row
     rows[3] = ['B', 4, 3, '', 9]
     table = read_data_table(_file(tmp_path, kind, rows))
     assert table.categories == ['I', 'O', '']
-    assert _full_rows(table) == [['A', 2, 1, ''], ['B', 4, 3, 9]]
-    assert table.row_numbers == [2, 4]
+    assert table.rows == [['A', 2, 1, ''], ['', '', '', 'Checked'],
+                          ['B', 4, 3, 9]]
+    assert table.row_numbers == [2, 3, 4]
 
 
 def test_read_data_leaves_out_columns_without_a_heading(tmp_path):
     categories, rows, dmu_name, _ = read_data(
         _csv(tmp_path, 'DMU,I,,O\nA,2,5,1\nB,4\n'))
     assert categories == ['I', 'O']
-    assert rows == [['A', 2, 1], ['B', 4]]
+    assert rows == [['A', 2, 1], ['B', 4, '']]
     assert dmu_name == 'DMU'
 
 
@@ -459,3 +453,22 @@ def test_read_data_has_no_row_that_is_empty_without_its_columns(tmp_path):
         _csv(tmp_path, 'DMU,I,O\nA,2,1\n,,,,Source:,Stats NZ\n'))
     assert categories == ['I', 'O']
     assert rows == [['A', 2, 1]]
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_lone_value_in_a_column_without_a_heading_is_kept(tmp_path, kind):
+    table = read_data_table(_file(tmp_path, kind, [
+        ['DMU', 'I', '', 'O'], ['A', 2, 5, 1], ['', '', 7],
+        # a column that only ever has a lone cell is still a note
+        ['', '', '', '', 'Note'], ['', '', '', '', 'Another note']]))
+    assert table.categories == ['I', '', 'O']
+    assert table.rows == [['A', 2, 5, 1], ['', '', 7, '']]
+    assert table.row_numbers == [2, 3]
+
+
+def test_every_row_has_a_value_for_every_column(tmp_path):
+    table = read_data_table(_csv(
+        tmp_path, 'DMU,I,O\nA\nB,4\nC,1,2\n,,,,Source:,Stats NZ\n'))
+    assert table.rows == [['A', '', '', '', ''], ['B', 4, '', '', ''],
+                          ['C', 1, 2, '', ''],
+                          ['', '', '', 'Source:', 'Stats NZ']]

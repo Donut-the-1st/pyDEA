@@ -39,8 +39,8 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
 -  A note to the left of the table must be alone in its row (one cell). If
    another cell in that row is filled, the note's column is read as the DMU
    names, and a run stops because the other rows have no name. A note to the
-   right of the table, alone in its row and in a column without a heading, is
-   ignored.
+   right of the table, alone in its row and in a column without a heading or
+   other values, is ignored.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored. Here and below, only values in columns with a
@@ -51,7 +51,8 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    with an empty heading, and the window names it: it cannot be chosen until
    you type a heading. On the command line a warning says that the column was
    not used, and the run goes on. A cell that is alone in its row does not
-   count, so a note to the right of the table does not make such a column.
+   make such a column, so a note to the right of the table is ignored. Once
+   the column is there, every value in it is kept.
 
 -  Every DMU needs a name of its own. A run stops and gives the rows of the
    DMUs that have no name or share one. Names are compared as text, so the

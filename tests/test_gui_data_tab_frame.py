@@ -764,3 +764,36 @@ def test_dates_are_saved_to_csv_as_text(data_tab, tmp_path):
         'A,2,2025-03-04 00:00:00,13:30:00,"1 day, 6:00:00",True,1')
     data_tab.show_loaded_data(data_tab.file_to_save)
     assert errors == []
+
+
+def _shown_rows(data_tab):
+    """ Per table row below the headings, the text of each cell and the row
+        of the data it writes to.
+    """
+    return [([cell.text_value.get() for cell in cells], cells[0].data_row)
+            for cells in data_tab.table.cells[1:]]
+
+
+def test_going_to_the_last_page_and_back_leaves_no_cells_behind(data_tab,
+                                                              tmp_path):
+    rows = ''.join('D{0},1,1\n'.format(i) for i in range(100))
+    cells = _load(data_tab, tmp_path,
+                  'DMU,I,O\n' + rows + ',,,,Source:,Stats NZ\n')
+    per_page = data_tab.table.nb_rows - 1
+    first_page = _shown_rows(data_tab)
+    data_tab.table.display_data(100 // per_page * per_page)
+    data_tab.table.display_data(0)
+    assert _shown_rows(data_tab) == first_page
+    assert not any('Source:' in texts for texts, _ in first_page)
+
+
+def test_lone_value_without_a_heading_is_shown_and_saved(data_tab, tmp_path):
+    cells = _load(data_tab, tmp_path, 'DMU,I,,O\nA,2,5,1\n,,7\n')
+    assert cells[2][2].text_value.get() == '7.0'
+    assert _marked_rows(data_tab) == []
+    assert RunMethodGUIMock(data_tab)._find_name_problems() is None
+    assert list(data_tab.read_coefficients()[0]) == ['A']
+    data_tab.file_to_save = str(tmp_path / 'saved.csv')
+    data_tab.save_data_as()
+    assert (tmp_path / 'saved.csv').read_text('utf-8-sig').splitlines()[2] == (
+        ',,7.0,')

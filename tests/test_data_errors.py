@@ -330,3 +330,34 @@ def test_nameless_row_with_a_value_under_a_heading_still_stops(tmp_path,
         tmp_path, 'DMU,I1,O1\nA,2,3\n,,4,,Source:,Stats NZ\n'))
     assert output.endswith('Row 3 has no DMU name.\n')
     assert written == []
+
+
+def test_lone_value_without_a_heading_does_not_stop(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,,O1\nA,2,5,3\nB,1,6,4\n,,7\n'))
+    assert output.startswith(
+        'Warning: Column C has values but no heading, so it was not used.\n*')
+    assert 'Successfully solved given DEA models.' in output
+    assert written
+
+
+@pytest.mark.parametrize('mode, message', [
+    ('', 'Warning: 2 DMU(s) left out because of missing values: '
+         'B (no value for I2); D (no value for O1, I1, I2)\n'),
+    ('dummy values',
+     'Warning: 1 DMU(s) left out because of no value for any input or for '
+     'any output: D (no value for O1, I1, I2)\n'
+     'Warning: 1 missing value(s) replaced by dummy values, which the models '
+     'leave out (Kuosmanen 2009): B (no value for I2)\n'),
+])
+def test_short_csv_rows_have_missing_values(tmp_path, capsys, mode, message):
+    # rows B and D end early; B still has an output
+    params = _params(_csv(
+        tmp_path, 'DMU,O1,I1,I2\nA,3,2,1\nB,4,1\nC,5,3,2\nD\n'),
+        inputs='I1;I2')
+    if mode:
+        params.update_parameter('MISSING_VALUES', mode)
+    RunMethodTerminal(params, '', 'csv', str(tmp_path)).run(params)
+    output = capsys.readouterr().out
+    assert output.startswith(message + '*')
+    assert 'Successfully solved given DEA models.' in output

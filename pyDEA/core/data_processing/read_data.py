@@ -27,8 +27,8 @@ class DataTable(object):
                 first non-empty row, '' for a column that has values but no
                 heading. Such a column is not used in a run.
             rows (list of list): one list per DMU: its name, then its value
-                for each category, '' for an empty cell. A row of a csv file
-                can end early and have fewer values.
+                for each category, '' for an empty cell, also for the cells
+                that a row of a csv file that ends early does not have.
             dmu_name (str): heading of the column of DMU names, '' if it has
                 none.
             sheet_name (str): name of the sheet the data was read from.
@@ -102,12 +102,13 @@ def read_data_table(file_name, sheet_name=''):
         column found by find_dmu_col. A cell with only spaces is empty. A
         later row is a DMU if it has a name or a value in some column.
 
-        A column right of the names that has values but no heading is kept,
-        with '' as its category. A cell that is alone in its row is not such
-        a value: right of the names in a column without a heading it is a
-        note, and is ignored. Left of the names, such as a note below the
-        table, it is taken as the name of a DMU without values, so that a
-        run says it was left out.
+        A column right of the names that has no heading, but has a value in a
+        row with more than one filled cell, is kept, with '' as its category.
+        A cell right of the names that is alone in its row, in a column that
+        has no heading and no such value, is a note, and is ignored. Left of
+        the names, a cell that is alone in its row, such as a note below the
+        table, is taken as the name of a DMU without values, so that a run
+        says it was left out.
 
         Args:
             file_name (str): path to file with input data.
@@ -135,8 +136,7 @@ def read_data_table(file_name, sheet_name=''):
     all_rows = reader.get_rows()
     dmu_col = find_dmu_col(reader, all_rows)
     headings = {}  # column index to category
-    data_rows = []  # (row number, row)
-    unheaded_cols = set()
+    data_rows = []  # (row number, row, indexes of its filled cells)
     dmu_name = ''
     header_found = False
     for row_number, row in enumerate(all_rows, start=1):
@@ -151,23 +151,28 @@ def read_data_table(file_name, sheet_name=''):
                 col_indexes.pop(0)
             headings = dict(zip(col_indexes, categories))
             continue
-        unheaded = [col for col in filled_cols
-                    if col > dmu_col and col not in headings]
-        if len(filled_cols) == 1 and unheaded:
-            continue  # a note beside the table
-        unheaded_cols.update(unheaded)
-        data_rows.append((row_number, row))
-    headings.update(dict.fromkeys(unheaded_cols, ''))
+        data_rows.append((row_number, row, filled_cols))
+    # columns right of the names without a heading that have a value beside
+    # other cells
+    headings.update({col: '' for _, _, filled_cols in data_rows
+                     if len(filled_cols) > 1 for col in filled_cols
+                     if col > dmu_col and col not in headings})
     col_indexes = sorted(headings)
     rows = []
     row_numbers = []
-    for row_number, row in data_rows:
+    for row_number, row, filled_cols in data_rows:
+        first_col = filled_cols[0]
+        if (len(filled_cols) == 1 and first_col > dmu_col
+                and first_col not in headings):
+            continue  # a note beside the table
         # left of the DMU column there can only be a cell that is alone
         # in its row (see find_dmu_col): it is taken as the name
-        name_col = min(dmu_col, find_first_non_empty_col(reader, row))
+        name_col = min(dmu_col, first_col)
         dmu, values, _ = extract_coefficients(reader, row, col_indexes,
                                               name_col)
         if not is_blank_row([dmu] + values):
+            # a csv row can end early
+            values += [''] * (len(col_indexes) - len(values))
             rows.append([dmu] + values)
             row_numbers.append(row_number)
     reader.close_file()
