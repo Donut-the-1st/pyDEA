@@ -12,6 +12,13 @@ its content is an .xlsx workbook, and as CSV otherwise. When data is saved
 to a new file with no extension, it is written as .xlsx; an existing file
 with no extension keeps its format. Other extensions are not supported.
 
+CSV files are read as UTF-8, or as Windows-1252 if they are not valid
+UTF-8, and so are parameters files. When *pyDEA* saves data to a CSV file, it
+writes UTF-8 with the marker (U+FEFF) that Excel looks for, so that macrons
+and accents show correctly. Parameters files are saved as UTF-8 without the
+marker. Older versions of *pyDEA* may misread new files that contain accents
+or the marker.
+
 Data Format
 -----------
 
