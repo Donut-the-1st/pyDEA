@@ -3674,23 +3674,139 @@ def test_a_ticked_column_renamed_to_a_semicolon_stays_chosen(
     assert not _is_marked(table, 3)
 
 
-def test_the_categorical_column_renamed_to_a_semicolon_stays_chosen(
-        app, tmp_path, monkeypatch):
-    table = _open(app, tmp_path, SEMICOLON)
+def _type_over(cell, heading):
+    ''' Changes a heading with one key at a time: deletes what differs from
+        the end, then types the rest.
+    '''
+    while not heading.startswith(cell.get()):
+        cell.delete(len(cell.get()) - 1)
+    for letter in heading[len(cell.get()):]:
+        cell.insert('end', letter)
+
+
+def _clear_and_type(cell, heading):
+    while cell.get():
+        cell.delete(len(cell.get()) - 1)
+    _type_over(cell, heading)
+
+
+def _paste(cell, heading):
+    cell.text_value.set(heading)
+
+
+CATEGORIES = 'DMU,I1,O1,{0}\nA,2,1,1\nB,4,3,2\nC,3,1,1\nD,6,3,2\n'
+CATEGORY_SCORES = {'A': 1, 'B': 1, 'C': 0.666667, 'D': 0.666667}
+
+
+def _open_categorical(app, tmp_path, data):
+    ''' Loads data, ticks the first column as input and the second as
+        output, and chooses the third as categorical.
+    '''
+    table = _open(app, tmp_path, data)
     _tick(table, 1)
     _tick(table, 2, output=True)
-    choice = app.params_frame.options_frame.combobox_text_var
-    choice.set('a;b')
-    table.cells[0][3].delete(1)
-    assert choice.get() == _categorical(app) == 'ab'
-    table.cells[0][3].insert(1, ';')
-    assert choice.get() == _categorical(app) == 'ab'
-    assert _is_marked(table, 3)
+    app.params_frame.options_frame.combobox_text_var.set(
+        table.cells[0][3].get())
+    return table
+
+
+def _check_categorical(app, table, column, heading):
+    assert app.current_categories[column - 1] == heading
+    choice = app.params_frame.options_frame.combobox_text_var.get()
+    assert choice == _categorical(app) == heading
+    assert not _is_marked(table, column)
+
+
+@pytest.mark.parametrize('edit', [_paste, _type_over, _clear_and_type])
+@pytest.mark.parametrize('headings', [
+    ('ab', 'a;b'), ('a;b', 'a;c'), ('a;b', 'ab', 'a;b')],
+    ids=['to a semicolon', 'between semicolons', 'and back'])
+def test_the_categorical_column_follows_its_heading(app, tmp_path,
+                                                    monkeypatch, headings,
+                                                    edit):
+    table = _open_categorical(app, tmp_path, CATEGORIES.format(headings[0]))
+    assert _run_scores(app, monkeypatch) == CATEGORY_SCORES
+    for heading in headings[1:]:
+        edit(table.cells[0][3], heading)
+        _check_categorical(app, table, 3, heading)
+        assert _run_scores(app, monkeypatch) == CATEGORY_SCORES
+    ticked = ['disabled'] * 2 if ';' in headings[-1] else ['normal'] * 2
+    assert _states(table, 3) == ticked
+
+
+@pytest.mark.parametrize('order', [(3, 4), (4, 3)])
+@pytest.mark.parametrize('first, second', [
+    ('a;b', 'c'), ('ab', 'c;d'), ('a;b', 'c;d'), ('ab', 'c')])
+def test_the_categorical_column_swaps_headings(app, tmp_path, monkeypatch,
+                                               first, second, order):
+    table = _open_categorical(
+        app, tmp_path,
+        'DMU,I1,O1,{0},{1}\nA,2,1,1,7\nB,4,3,2,7\nC,3,1,1,7\nD,6,3,2,7\n'
+        .format(first, second))
+    _type_headings(table, {3: second, 4: first}, order)
+    assert app.current_categories == ['I1', 'O1', second, first]
+    _check_categorical(app, table, 3, second)
+    assert not _is_marked(table, 4)
+    for column, heading in ((3, second), (4, first)):
+        assert _states(table, column) == (
+            ['disabled'] * 2 if ';' in heading else ['normal'] * 2)
+    assert _run_scores(app, monkeypatch) == CATEGORY_SCORES
+
+
+@pytest.mark.parametrize('order', [(1, 3), (3, 1)])
+def test_a_ticked_and_the_categorical_column_with_a_semicolon_swap(
+        app, tmp_path, monkeypatch, order):
+    table = _open_categorical(app, tmp_path, CATEGORIES.format('a;b'))
+    _type_headings(table, {1: 'a;b', 3: 'I1'}, order)
+    # the input cannot take the name, so neither column changes
+    assert app.current_categories == ['I1', 'O1', 'a;b']
+    assert _categorical(app) == 'a;b'
+    assert _is_marked(table, 1) and _is_marked(table, 3)
+    _type_headings(table, {1: 'I1', 3: 'a;b'}, order)
+    _check_categorical(app, table, 3, 'a;b')
+    assert not _is_marked(table, 1)
+    assert _run_scores(app, monkeypatch) == CATEGORY_SCORES
+
+
+@pytest.mark.parametrize('heading, new', [('ab', 'a;b'), ('a;b', 'c;d')])
+def test_another_column_takes_the_name_the_categorical_one_gives_up(
+        app, tmp_path, heading, new):
+    table = _open_categorical(
+        app, tmp_path, 'DMU,I1,O1,{0},{0}\nA,2,1,1,7\nB,4,3,2,7\n'.format(
+            heading))
+    assert app.current_categories == ['I1', 'O1', heading, '']
+    table.cells[0][3].text_value.set(new)
+    assert app.current_categories == ['I1', 'O1', new, heading]
+    _check_categorical(app, table, 3, new)
+    assert _states(table, 4) == (
+        ['disabled'] * 2 if ';' in heading else ['normal'] * 2)
+
+
+def test_a_categorical_column_with_a_bad_value_follows_its_heading(
+        app, tmp_path, monkeypatch):
+    table = _open_categorical(app, tmp_path, CATEGORIES.format('ab'))
+    table.cells[1][3].text_value.set('x')
+    table.cells[0][3].text_value.set('a;b')
+    assert _categorical(app) == 'a;b'
     assert _run_window(app, monkeypatch) == [
-        "Column D is chosen, but its heading <a;b> can't be used."]
-    choice.set('')
+        'DMU <A> has <x> for category <a;b>, which is not a number. Correct '
+        'it, or stop using a;b.']
+
+
+@pytest.mark.parametrize('chosen', [True, False],
+                         ids=['categorical', 'unchosen'])
+def test_no_restriction_follows_a_name_with_a_semicolon(app, tmp_path,
+                                                        chosen):
+    table = _open_categorical(app, tmp_path, CATEGORIES.format('ab'))
+    if not chosen:
+        app.params_frame.options_frame.combobox_text_var.set('')
+    _type_lines(app, 'ab <= 1')
+    app.params_frame.weight_tab.on_validate_weights()
+    table.cells[0][3].text_value.set('a;b')
+    app.update()
     assert app.current_categories[2] == 'a;b'
-    assert not _is_marked(table, 3)
+    assert _lines(app) == 'ab <= 1'
+    assert _stored(app) == ['ab <= 1']
 
 
 def test_editing_values_of_a_column_with_a_semicolon(

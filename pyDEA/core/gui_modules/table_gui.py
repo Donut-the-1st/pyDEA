@@ -907,6 +907,15 @@ class TableFrameWithInputOutputBox(TableFrame):
                 if (not name and heading not in self.current_categories and
                         self._can_be_used(col)):
                     self._set_name(col, heading)
+                elif (name and heading != name and
+                        not input_btn.is_ticked() and
+                        heading not in self.current_categories):
+                    # the categorical column: other columns that are not
+                    # ticked have let go of their names above
+                    self._set_name(col, heading)
+                    self.params_frame.change_category_name(name, heading)
+                    self._mark_column(col)
+                    renamed = True
             elif (heading and heading != name and
                     validate_category_name(heading, col,
                                            self.current_categories)):

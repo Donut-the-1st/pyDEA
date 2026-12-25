@@ -201,7 +201,10 @@ def renamed_value(param_name, val, new_names, names):
             name_to_add = new_names.get(value_to_compare)
     except AssertionError:
         return val
-    if name_to_add is None:
+    # only the categorical category is one name: elsewhere, for example in a
+    # restriction, a name with a semicolon would be read as two
+    if name_to_add is None or (param_name != 'CATEGORICAL_CATEGORY' and
+                               ';' in name_to_add):
         return val
     return val[:index] + name_to_add + val[index + len(value_to_compare):]
 
