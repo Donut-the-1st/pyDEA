@@ -3945,3 +3945,84 @@ def test_names_with_the_comment_sign_run_from_the_command_line_and_window(
     from_window = _run_scores(app, monkeypatch)
     assert set(from_command_line) == set('ABCD')
     assert from_window == pytest.approx(from_command_line, abs=1e-6)
+
+
+def _notice(app):
+    return app.params_frame.weight_tab.weights_status_str.get()
+
+
+def _reasons(app, box='abs_weights'):
+    widget = getattr(app.params_frame.weight_tab, box)
+    return widget.errors_strvar.get().split()
+
+
+def _mark_with_column_unticked(app, tmp_path, column, lines):
+    ''' Opens the issue data, chooses all columns but one, and validates.
+    '''
+    table = _open_issue_data(app, tmp_path)
+    _tick(table, column)  # untick
+    _type_lines(app, lines)
+    app.params_frame.weight_tab.on_validate_weights()
+    return table
+
+
+@pytest.mark.parametrize('output', [False, True], ids=['input', 'output'])
+def test_a_mark_goes_when_its_column_is_ticked(app, tmp_path, output):
+    table = _mark_with_column_unticked(app, tmp_path, 2, 'I2 <= 5')
+    assert _marked_lines(app) == ['I2 <= 5']
+    assert _notice(app) != ''
+    _tick(table, 2, output)
+    assert _marked_lines(app) == []
+    assert _reasons(app) == []
+    assert _notice(app) == ''
+    assert _lines(app) == 'I2 <= 5'
+    assert _stored(app) == ['I2 <= 5']
+
+
+def test_a_mark_goes_when_the_last_input_is_unticked(app, tmp_path):
+    # without an input no line is marked because its column is not chosen
+    table = _mark_with_column_unticked(app, tmp_path, 1, 'I1 <= 5')
+    assert _marked_lines(app) == ['I1 <= 5']
+    _tick(table, 2)  # untick
+    assert _marked_lines(app) == []
+    assert _notice(app) == ''
+
+
+def test_a_mark_follows_the_categorical_column(app, tmp_path, monkeypatch):
+    table = _mark_with_column_unticked(app, tmp_path, 2, 'I2 <= 5')
+    app.params_frame.options_frame.combobox_text_var.set('I2')
+    # still not an input or output
+    assert _marked_lines(app) == ['I2 <= 5']
+    assert _notice(app) != ''
+    shown = []
+    monkeypatch.setattr(options_frame_gui, 'showwarning',
+                        lambda title, message: shown.append(message))
+    _tick(table, 2)
+    assert len(shown) == 1
+    assert _marked_lines(app) == []
+    assert _notice(app) == ''
+
+
+def test_only_marked_lines_are_checked_after_a_tick(app, tmp_path):
+    table = _mark_with_column_unticked(app, tmp_path, 2,
+                                       'Staf <= 1\nI2 <= 5\nI1 <= 5')
+    widget = app.params_frame.weight_tab.abs_weights.text
+    widget.insert('end', '\nnonsense')  # typed, not validated
+    lines = _lines(app)
+    stored = _stored(app)
+    assert _marked_lines(app) == ['Staf <= 1', 'I2 <= 5']
+    _tick(table, 2)
+    assert _marked_lines(app) == ['Staf <= 1']
+    assert _reasons(app) == '* There is no column called Staf.'.split()
+    assert _notice(app) != ''
+    _tick(table, 1)  # untick: I1 <= 5 can no longer be used, but is unmarked
+    assert _marked_lines(app) == ['Staf <= 1']
+    assert _lines(app) == lines
+    assert _stored(app) == stored
+
+
+def test_the_reason_of_a_mark_follows_a_removed_column(app, tmp_path):
+    table = _mark_with_column_unticked(app, tmp_path, 2, 'I2 <= 5')
+    table.remove_column(2)
+    assert _marked_lines(app) == ['I2 <= 5']
+    assert _reasons(app) == '* There is no column called I2.'.split()
