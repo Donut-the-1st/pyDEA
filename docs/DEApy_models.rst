@@ -346,8 +346,9 @@ model, or every output of an output-oriented model, no weights satisfy the const
 DMU has no score.
 
 The weight of a weakly disposable category can be negative, so an upper bound of 0 does not fix
-it at 0: a lower bound of 0 is needed as well. For any other category, an upper bound of 0 in the
-multiplier model conflicts with a multiplier tolerance above 0, so that no DMU has a score.
+it at 0: a lower bound of 0 is needed as well. For any category that is neither weakly disposable
+nor non-discretionary, an upper bound of 0 in the multiplier model conflicts with a multiplier
+tolerance above 0, so that no DMU has a score.
 
 The following subsections show
 how this general form can be used to represent absolute, virtual and price ratio constraints.
