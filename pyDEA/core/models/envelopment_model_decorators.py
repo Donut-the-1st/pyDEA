@@ -445,16 +445,21 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
             bounds (dict): dictionary with parsed values of constraints
                 (dict of str to tuple of double, double or dict of tuple
                 of str, str to tuple of double, double).
+            further_bounds (list): bounds that are used as well, see
+                further_ratio_bounds.
 
         Args:
             model_to_decorate (EnvelopmentModelBase): envelopment model.
             bounds (dict): dictionary with parsed values of constraints
                 (dict of str to tuple of double, double or dict of tuple
                 of str, str to tuple of double, double).
+            further_bounds (list, optional): bounds that are used as well, see
+                further_ratio_bounds. Defaults to none.
     '''
-    def __init__(self, model_to_decorate, bounds):
+    def __init__(self, model_to_decorate, bounds, further_bounds=()):
         self.model = model_to_decorate
         self.bounds = bounds
+        self.further_bounds = further_bounds
         # (variable, category in numerator, its coefficient, category in
         # denominator, its coefficient) of each restriction
         self._restriction_columns = []
@@ -473,12 +478,19 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         self._variables['obj_var'].lowBound = None
         self._variables['obj_var'].upBound = None
 
-        # create varibales
-        for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
+        # create variables. Those of further_bounds end in a number, so that
+        # each name is used once
+        restrictions = [(ratio, bounds, '')
+                        for ratio, bounds in self.bounds.items()]
+        restrictions += [(ratio, bounds, '_{0}'.format(count))
+                         for count, (ratio, bounds) in enumerate(
+                             self.further_bounds, 1)]
+        for ((category_in_nom, category_in_denom),
+             (lower_bound, upper_bound), suffix) in restrictions:
             if lower_bound is not None:
                 variable = self.lp_model.add_variable(
-                    'price_ratio_category_{0}_{1}_lb'.format(
-                        category_in_nom, category_in_denom),
+                    'price_ratio_category_{0}_{1}_lb{2}'.format(
+                        category_in_nom, category_in_denom, suffix),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
                 add_to_constraint(get_constraint(self.lp_model, name),
@@ -492,8 +504,8 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
 
             if upper_bound is not None:
                 variable = self.lp_model.add_variable(
-                    'price_ratio_category_{0}_{1}_ub'.format(
-                        category_in_nom, category_in_denom),
+                    'price_ratio_category_{0}_{1}_ub{2}'.format(
+                        category_in_nom, category_in_denom, suffix),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
                 add_to_constraint(get_constraint(self.lp_model, name),

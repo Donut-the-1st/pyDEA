@@ -645,16 +645,21 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
             bounds (dict): dictionary with parsed values of constraints
                 (dict of str to tuple of double, double or dict of tuple
                 of str, str to tuple of double, double).
+            further_bounds (list): bounds that are used as well, see
+                further_ratio_bounds.
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
             bounds (dict): dictionary with parsed values of constraints
                 (dict of str to tuple of double, double or dict of tuple
                 of str, str to tuple of double, double).
+            further_bounds (list, optional): bounds that are used as well, see
+                further_ratio_bounds. Defaults to none.
     '''
-    def __init__(self, model_to_decorate, bounds):
+    def __init__(self, model_to_decorate, bounds, further_bounds=()):
         self._model_to_decorate = model_to_decorate
         self.bounds = bounds
+        self.further_bounds = further_bounds
         # (constraint name, category in numerator, its variable, category
         # in denominator, its variable, bound) of each restriction
         self._restrictions = []
@@ -672,7 +677,7 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         # MultiplierModelWithWeigthRestrictionsBase
         for count, ((category_in_nom, category_in_denom),
                     (lower_bound, upper_bound)) in enumerate(
-                        self.bounds.items()):
+                        [*self.bounds.items(), *self.further_bounds]):
 
             variable_in_nom = self._model_to_decorate._input_variables.get(
                 category_in_nom, None)
