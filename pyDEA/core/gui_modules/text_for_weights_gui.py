@@ -11,7 +11,7 @@ from tkinter import Text, NONE, N, W, E, S, HORIZONTAL, END, TclError
 from tkinter import StringVar, LEFT
 from tkinter.ttk import Frame, Label, Scrollbar
 
-from pyDEA.core.utils.dea_utils import create_bounds, contraint_is_price_ratio_type
+from pyDEA.core.utils.weight_restrictions import check_restriction
 
 TEXT_WIDTH_VAL = 50
 TEXT_HEIGHT_VAL = 10
@@ -39,6 +39,9 @@ class TextForWeights(Frame):
             is_price_ratio (bool): if True price ratio constraints are 
                 expected to be entered, if False other constraint types are 
                 expected to be entered. Defaults to False.
+            get_headings (function): returns the headings of all columns of
+                the data. By default there are none apart from
+                current_categories.
 
         Args:
             parent (Tk object): parent of this widget.
@@ -68,6 +71,7 @@ class TextForWeights(Frame):
         self.errors_strvar = StringVar()
         self.weight_name = weight_name
         self.is_price_ratio_constraint = is_price_ratio_constraint
+        self.get_headings = list
         self.create_widgets(weight_name)
 
     def create_widgets(self, weight_name):
@@ -122,11 +126,13 @@ class TextForWeights(Frame):
         self.text.insert(END, weight + '\n')
 
     def validate_weights(self):
-        ''' Checks if all weight restrictions are valid.
+        ''' Checks all weight restrictions, marks the lines that cannot be
+            used and says why. Stores all lines in the parameters, in the
+            order typed.
 
             Returns:
-                bool: True if all weight restrictions are valid,
-                    False otherwise.
+                bool: True if there are weight restrictions, also if they
+                    cannot be used, False otherwise.
         '''
         self.text.config(foreground='black')
         if self.error_tag_exists:
@@ -140,32 +146,29 @@ class TextForWeights(Frame):
         self.errors_strvar.set('')
         errors = []
         all_constraints = []
+        names = self.current_categories + self.get_headings()
+        inputs = self.params.get_set_of_parameters('INPUT_CATEGORIES')
+        outputs = self.params.get_set_of_parameters('OUTPUT_CATEGORIES')
+        # until there are both, a run asks for them first, so no line is
+        # marked because its category is not chosen
+        chosen = inputs | outputs if inputs and outputs else names
         for count, line in enumerate(self.text.get('1.0', 'end-1c').splitlines()):
             # Iterate lines
-            if line:
-                weight_as_list = []
-                weight_as_list.append(line)
-                try:
-                    bounds = create_bounds(weight_as_list, self.current_categories)
-                    assert len(bounds) == 1
-                    key, value = bounds.popitem()
-                    is_price_ratio = contraint_is_price_ratio_type(key)
-                    if self.is_price_ratio_constraint and not is_price_ratio:
-                        raise ValueError('Constraint {0} is not a price ratio constraint'.
-                            format(line))
-                    if not self.is_price_ratio_constraint and is_price_ratio:
-                        raise ValueError('Constraint {0} is a price ratio constraint.'
-                            ' Use {1} weight restriction type constraint instead.'.
-                            format(line, self.weight_name))
-
-                except ValueError as err:
+            # the parameters separate restrictions by semicolons, so a line
+            # can have several
+            constraints = [text.strip() for text in line.split(';')
+                           if text.strip()]
+            if constraints:
+                all_constraints.extend(constraints)
+                problems = [check_restriction(text, self.param_name, names,
+                                              chosen) for text in constraints]
+                problems = [problem for problem in problems if problem]
+                if problems:
                     self.text.tag_add('error', '%d.0' % (count + 1),
                                       '%d.end' % (count + 1))
                     self.error_tag_exists = True
-                    errors.append('* ' + str(err) + '\n')
+                    errors.append('* ' + ' '.join(problems) + '\n')
                 else:
-                    # combine correct lines for parameters
-                    all_constraints.append(line)
                     errors.append('\n')
 
         if self.error_tag_exists:

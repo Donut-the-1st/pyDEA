@@ -58,6 +58,8 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
                                       LP_STATUS_NOT_SOLVED,
                                       LP_STATUS_OPTIMAL,
                                       LP_STATUS_UNDEFINED)
+from pyDEA.core.utils.weight_restrictions import (Restriction, bounds_of,
+                                                  parse_restriction_bound)
 
 LOG_FILE = 'logging_config.ini'
 PACKAGE = 'pyDEA'
@@ -1162,41 +1164,6 @@ def check_some_categories_discretionary(non_discretionary_categories,
                          ' one {0} must be discretionary'.format(side))
 
 
-# HiGHS takes bounds and objective coefficients of 1e20 or more as
-# infinite, so weight restrictions must stay below this
-MAX_RESTRICTION_BOUND = 1e20
-
-
-def parse_restriction_bound(value, constraint):
-    ''' Converts the bound of a weight restriction to a number.
-
-        Args:
-            value (str): text of the bound.
-            constraint (str): the whole restriction, for messages.
-
-        Returns:
-            double: the bound.
-
-        Raises:
-            ValueError: if the bound is not a number, not finite, or too
-                large for the solver (MAX_RESTRICTION_BOUND or more).
-    '''
-    try:
-        bound = float(value)
-    except ValueError:
-        raise ValueError('Weight restriction <{0}> needs a number as its '
-                         'bound, not <{1}>'.format(constraint,
-                                                   value.strip()))
-    if not math.isfinite(bound):
-        raise ValueError('Weight restriction <{0}> needs a finite number as '
-                         'its bound'.format(constraint))
-    if abs(bound) >= MAX_RESTRICTION_BOUND:
-        raise ValueError('The bound of weight restriction <{0}> is too large '
-                         'for the solver: it must be less than {1:g}'.format(
-                             constraint, MAX_RESTRICTION_BOUND))
-    return bound
-
-
 def parse_multiplier_model_tolerance(value):
     ''' Converts the value of parameter MULTIPLIER_MODEL_TOLERANCE (the
         lower bound of the weights in the multiplier form) to a number.
@@ -1251,29 +1218,7 @@ def describe_run_error(error):
     return text
 
 
-def add_bound(bounds, key, bound, stricter):
-    ''' Adds the bound of a weight restriction to bounds. If there is one
-        for the same key already, the stricter of the two is kept.
-
-        Args:
-            bounds (dict of str or tuple of str, str to double): lower or
-                upper bounds parsed so far.
-            key (str or tuple of str, str): category, or the two categories
-                of a price ratio.
-            bound (double): the bound.
-            stricter (function): max for lower bounds, min for upper bounds.
-
-        Example:
-            >>> bounds = {'I1': 5}
-            >>> add_bound(bounds, 'I1', 7, min)
-            >>> bounds
-            >>> {'I1': 5}
-    '''
-    bounds[key] = stricter(bounds.get(key, bound), bound)
-
-
-def parse_price_ratio(elem, value, constraint, categories, bounds,
-                      stricter=max):
+def parse_price_ratio(elem, value, constraint, categories, bounds):
     ''' Parses price ratio constraints and writes result to bounds.
         This function is internal utility function that is used for parsing
         weight restrictions in parse_constraint().
@@ -1287,8 +1232,6 @@ def parse_price_ratio(elem, value, constraint, categories, bounds,
             categories (set of str): set of current categories.
             bounds (dict of tuple of str, str to str or empty dictionary):
                 dictionary where parsed constraint will be written.
-            stricter (function, optional): max if bounds has lower bounds,
-                min if it has upper bounds, see add_bound. Defaults to max.
 
         Raises:
             ValueError: if constraint cannot be parsed.
@@ -1312,8 +1255,7 @@ def parse_price_ratio(elem, value, constraint, categories, bounds,
                          ' exist: {0}'.format(
                             constraint))
     key = two_categories[0], two_categories[1]
-    add_bound(bounds, key, parse_restriction_bound(value, constraint),
-              stricter)
+    bounds[key] = parse_restriction_bound(value, constraint)
 
 
 def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
@@ -1368,19 +1310,17 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
 
         if elements[first].find('/') != -1:
             parse_price_ratio(elements[first], elements[1 - first],
-                              constraint, categories, new_bounds_ub, min)
+                              constraint, categories, new_bounds_ub)
         elif elements[1 - first].find('/') != -1:
             parse_price_ratio(elements[1 - first], elements[first],
-                              constraint, categories, new_bounds_lb, max)
+                              constraint, categories, new_bounds_lb)
         else:
             if elements[first] in categories:
-                add_bound(new_bounds_ub, elements[first],
-                          parse_restriction_bound(elements[1 - first],
-                                                  constraint), min)
+                new_bounds_ub[elements[first]] = parse_restriction_bound(
+                    elements[1 - first], constraint)
             elif elements[1 - first] in categories:
-                add_bound(new_bounds_lb, elements[1 - first],
-                          parse_restriction_bound(elements[first],
-                                                  constraint), max)
+                new_bounds_lb[elements[1 - first]] = parse_restriction_bound(
+                    elements[first], constraint)
             else:
                 raise ValueError('Incorrect constraint, category does not'
                                  ' exist: {0}'.format(
@@ -1391,8 +1331,7 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
 def create_bounds(constraints, categories):
     ''' Creates proper data structures after parsing all constraints. If
         there are several lower or several upper bounds on the same category
-        or price ratio, the strictest is used: the largest lower bound and
-        the smallest upper bound.
+        or price ratio, the strictest is used, see bounds_of.
 
         Args:
             constraints (list of str): list of constraints to parse.
@@ -1418,9 +1357,10 @@ def create_bounds(constraints, categories):
             >>> {('I1', 'I2'): (1, 10), ('O2', 'O1'): (0.2, None),
                  ('O1', 'O2'): (None, 0.5)}
     '''
-    new_bounds_lb = dict()
-    new_bounds_ub = dict()
+    restrictions = []
     for constraint in constraints:
+        new_bounds_lb = dict()
+        new_bounds_ub = dict()
         lq = parse_constraint(constraint, '<=', new_bounds_lb, new_bounds_ub,
                               categories)
         gq = parse_constraint(constraint, '>=', new_bounds_lb, new_bounds_ub,
@@ -1428,14 +1368,15 @@ def create_bounds(constraints, categories):
         if not (lq or gq):
             raise ValueError('Cannot parse constraint: {0}'.format(
                              constraint))
+        for bounds, is_lower in ((new_bounds_lb, True),
+                                 (new_bounds_ub, False)):
+            for key, bound in bounds.items():
+                categories_of_key = (
+                    key if contraint_is_price_ratio_type(key) else (key,))
+                restrictions.append(Restriction(None, categories_of_key,
+                                                is_lower, bound))
 
-    new_bounds = dict()
-    for lb_key, lb_value in new_bounds_lb.items():
-        new_bounds[lb_key] = lb_value, new_bounds_ub.get(lb_key, None)
-
-    for up_key, up_value in new_bounds_ub.items():
-        new_bounds[up_key] = new_bounds_lb.get(up_key, None), up_value
-
+    new_bounds = bounds_of(restrictions)
     assert new_bounds
     return new_bounds
 

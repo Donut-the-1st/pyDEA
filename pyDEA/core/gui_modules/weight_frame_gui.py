@@ -40,10 +40,13 @@ class WeightFrame(Frame):
             params (Parameters): Parameters object with all parameter values
             weights_status_str (StringVar): StringVar object that is used to
                 show an error if it occurred after validating weights.
+            get_headings (function, optional): returns the headings of all
+                columns of the data, also of those that cannot be used and
+                are not in current_categories.
     '''
 
     def __init__(self, parent, current_categories, params, weights_status_str,
-                 *args, **kw):
+                 *args, get_headings=None, **kw):
         super().__init__(parent, *args, **kw)
         self.parent = parent
         self.current_categories = current_categories
@@ -53,6 +56,9 @@ class WeightFrame(Frame):
         self.virtual_weights = None
         self.price_ratio_weights = None
         self.create_widgets()
+        for text_widget in (self.abs_weights, self.virtual_weights,
+                            self.price_ratio_weights):
+            text_widget.get_headings = get_headings or list
 
     def create_widgets(self):
         ''' Creates all widgets.

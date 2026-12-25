@@ -33,6 +33,8 @@ from pyDEA.core.models.maximize_slacks import MaximizeSlacksModel
 from pyDEA.core.models.categorical_dmus import ModelWithCategoricalDMUs
 from pyDEA.core.models.sbm_model import SBMModel, SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED
 import pyDEA.core.utils.dea_utils as dea_utils
+from pyDEA.core.utils.weight_restrictions import (
+    bounds_of, describe_restriction_problems, read_restriction)
 
 
 # values of parameter MODEL_TYPE; an empty value means radial
@@ -145,6 +147,25 @@ def add_input_and_output_categories(params, model_input):
         raise ValueError('Both input and output categories must be specified')
 
 
+def get_restriction_bounds(params, kind, model_input):
+    ''' Returns the bounds set by the weight restrictions of one kind.
+
+        Args:
+            params (Parameters): model parameters. The weight restrictions
+                must be usable, see describe_restriction_problems.
+            kind (str): parameter with the weight restrictions, e.g.
+                ABS_WEIGHT_RESTRICTIONS.
+            model_input (InputData): object that stores input data.
+
+        Returns:
+            dict of str to tuple of double, double or dict of tuple of str,
+                str to tuple of double, double: see bounds_of; empty if there
+                are no weight restrictions of this kind.
+    '''
+    return bounds_of(read_restriction(text, kind, model_input.categories)
+                     for text in params.get_set_of_parameters(kind))
+
+
 class ModelFactoryBase(object):
     ''' Abstract base class for factory classes responsible for creating
         a DEA model.
@@ -208,25 +229,23 @@ class ModelFactoryBase(object):
         if return_to_scale != dea_utils.RTS_CRS:
             model = cls.get_VRS_model(model, return_to_scale)
 
-        abs_restrictions = params.get_set_of_parameters(
-            'ABS_WEIGHT_RESTRICTIONS')
-        if abs_restrictions:
-            bounds = dea_utils.create_bounds(abs_restrictions,
-                                             model_input.categories)
+        problem = describe_restriction_problems(params, model_input.categories)
+        if problem is not None:
+            raise ValueError(problem)
+
+        bounds = get_restriction_bounds(params, 'ABS_WEIGHT_RESTRICTIONS',
+                                        model_input)
+        if bounds:
             model = cls.get_abs_restriction_model(model, bounds)
 
-        virtual_restrictions = params.get_set_of_parameters(
-            'VIRTUAL_WEIGHT_RESTRICTIONS')
-        if virtual_restrictions:
-            bounds = dea_utils.create_bounds(virtual_restrictions,
-                                             model_input.categories)
+        bounds = get_restriction_bounds(params, 'VIRTUAL_WEIGHT_RESTRICTIONS',
+                                        model_input)
+        if bounds:
             model = cls.get_virtual_restriction_model(model, bounds)
 
-        price_ratio_restrictions = params.get_set_of_parameters(
-            'PRICE_RATIO_RESTRICTIONS')
-        if price_ratio_restrictions:
-            bounds = dea_utils.create_bounds(price_ratio_restrictions,
-                                             model_input.categories)
+        bounds = get_restriction_bounds(params, 'PRICE_RATIO_RESTRICTIONS',
+                                        model_input)
+        if bounds:
             model = cls.get_price_ratio_model(model, bounds)
 
         if use_super_efficiency:

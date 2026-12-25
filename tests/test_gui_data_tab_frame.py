@@ -2269,7 +2269,19 @@ def _choose(app, tmp_path, headings, inputs, absolute=(), ratios=()):
         for line in lines:
             text.text.insert('end', line + '\n')
     weights.on_validate_weights()
-    assert not weights.weights_status_str.get()
+    # only the lines that name a column that is not chosen fail
+    chosen = [headings[column - 1] for column in inputs] + [headings[-1]]
+    any_error = False
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        errors = [' '.join(name + ' is not chosen as an input or output.'
+                           for name in line.split()[0].split('/')
+                           if name not in chosen) for line in lines]
+        assert text.errors_strvar.get() == (''.join(
+            '* ' + error + '\n' if error else '\n' for error in errors)
+            if any(errors) else '')
+        any_error = any_error or any(errors)
+    assert bool(weights.weights_status_str.get()) == any_error
     return table
 
 

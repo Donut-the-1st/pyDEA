@@ -52,6 +52,14 @@ pyDEA.core.utils.run_routine module
     :undoc-members:
     :show-inheritance:
 
+pyDEA.core.utils.weight_restrictions module
+-------------------------------------------
+
+.. automodule:: pyDEA.core.utils.weight_restrictions
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 
 Module contents
 ---------------
