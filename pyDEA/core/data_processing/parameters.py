@@ -58,6 +58,7 @@ def parse_parameters_from_file(filename):
         All parameters must follow convention: <param_name> {param_value}.
         Supports one line comments:
         <param_name> {param_value} # this parameter is important.
+        A # inside the braces is part of the value, see extract_comment.
         If some parameters are missing, their value will be set to empty
         string.
 
@@ -94,7 +95,9 @@ def parse_parameters_from_file(filename):
 
 def extract_comment(line):
     ''' Removes comments from a given line. Symbol # is treated as
-        one line comment separator.
+        one line comment separator, except between a { and the next },
+        where it is part of a parameter value. A { that is never closed
+        does not protect it.
 
         Example:
             >>> extract_comment("some line")
@@ -103,6 +106,8 @@ def extract_comment(line):
             line with comment
             >>> extract_comment("# only comment is present")
             >>>
+            >>> extract_comment("<INPUT_CATEGORIES> {# Doctors} # staff")
+            <INPUT_CATEGORIES> {# Doctors}
 
         Args:
             line (str): line with text.
@@ -110,9 +115,10 @@ def extract_comment(line):
         Returns:
             str: line without comment.
     '''
-    pos = line.find('#')
-    if pos != -1:
-        return line[:pos]
+    # each match is a pair of braces with its content, or a # outside them
+    for match in re.finditer(r'\{[^}]*\}|#', line):
+        if match.group() == '#':
+            return line[:match.start()]
     return line
 
 
