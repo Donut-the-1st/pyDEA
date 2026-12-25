@@ -483,7 +483,7 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
             if variable is None:
                 variable = self._model_to_decorate._output_variables[category]
 
-            if lower_bound:
+            if lower_bound is not None:
                 constraint_name = ('{0}_lower_bound_constraint_on_'
                                    'category_{1}'.format(
                                    self._get_constraint_prefix_name(),
@@ -493,7 +493,7 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
                 self._restrictions.append((category, constraint_name,
                                            variable, lower_bound))
 
-            if upper_bound:
+            if upper_bound is not None:
                 constraint_name = ('{0}_upper_bound_constraint_on_'
                                    'category_{1}'.format(
                                    self._get_constraint_prefix_name(),
@@ -682,7 +682,7 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                 variable_in_denom = self._model_to_decorate._output_variables[
                     category_in_denom]
 
-            if lower_bound:
+            if lower_bound is not None:
                 name = ('Price_ratio_lower_bound_constraint'
                         '_on_categories_{0}_and_{1}'.format(
                             category_in_nom, category_in_denom))
@@ -691,7 +691,7 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                 self._restrictions.append(
                     (name, category_in_nom, variable_in_nom,
                      category_in_denom, variable_in_denom, lower_bound))
-            if upper_bound:
+            if upper_bound is not None:
                 name = ('Price_ratio_upper_bound_constraint_on'
                         '_category_{0}_and_{1}'.format(
                             category_in_nom, category_in_denom))
