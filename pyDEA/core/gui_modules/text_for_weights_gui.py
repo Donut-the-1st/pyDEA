@@ -264,9 +264,13 @@ class TextForWeights(Frame):
                         self.param_name)]
         return [(text, problem) for text, problem in problems if problem]
 
-    def check_lines(self):
+    def check_lines(self, numbers=None):
         ''' Checks all weight restrictions, marks the lines that cannot be
             used and says why. The parameters do not change.
+
+            Args:
+                numbers (set of int, optional): numbers of the only lines
+                    that are checked. Defaults to all lines.
 
             Returns:
                 bool: True if there are weight restrictions, also if they
@@ -279,8 +283,10 @@ class TextForWeights(Frame):
         for count, line in enumerate(self.get_text().split('\n'), 1):
             restrictions = _restrictions_in(line)
             if restrictions:
+                checked = numbers is None or count in numbers
                 problems = [check_restriction(text, self.param_name, names,
-                                              chosen) for text in restrictions]
+                                              chosen)
+                            for text in restrictions if checked]
                 problems = [problem for problem in problems if problem]
                 if problems:
                     self.text.tag_add('error', '%d.0' % count,
@@ -294,6 +300,21 @@ class TextForWeights(Frame):
             self.text.tag_config('error', foreground='red')
             self.errors_strvar.set(self.get_all_errors(errors))
         return bool(errors)
+
+    def check_marked_lines(self):
+        ''' Checks again the lines that carry a mark, see check_lines().
+            Other lines are not marked, as they can be half typed.
+
+            Returns:
+                bool: see check_lines().
+        '''
+        ranges = self.text.tag_ranges('error')
+        numbers = set()
+        for start, end in zip(ranges[::2], ranges[1::2]):
+            last = self.text.index('{0} - 1c'.format(end))
+            numbers.update(range(int(str(start).split('.')[0]),
+                                 int(last.split('.')[0]) + 1))
+        return self.check_lines(numbers)
 
     def get_all_errors(self, error_list):
         ''' Returns given list of errors as one string.
