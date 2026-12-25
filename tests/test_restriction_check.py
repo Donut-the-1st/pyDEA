@@ -1,6 +1,7 @@
 import pytest
 
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.utils.run_routine import RunMethodBase
 from pyDEA.core.utils.weight_restrictions import (
     Restriction, bounds_of, check_restriction, describe_restriction_problems,
     find_restriction_problem, further_ratio_bounds, read_restriction)
@@ -206,3 +207,53 @@ def test_a_column_named_like_the_bound_of_an_unknown_ratio():
     assert check_restriction('I1 <= many', ABS, names, names) == (
         'Weight restriction <I1 <= many> needs a number as its bound, not '
         '<many>')
+
+
+class RunWithoutHeadings(RunMethodBase):
+    ''' Defines only what RunMethodBase requires.
+    '''
+    def __init__(self):
+        self.messages = []
+        self.solutions = []
+
+    def get_categories(self):
+        return ['I1', 'I2', 'O1']
+
+    def get_coefficients(self):
+        return {'A': [2, 5, 1], 'B': [4, 2, 3], 'C': [3, 3, 2]}, False
+
+    def show_error(self, message):
+        self.messages.append(message)
+
+    show_warning = show_error
+
+    def validate_weights_if_needed(self):
+        pass
+
+    def init_before_run(self, nb_models, coefficients):
+        pass
+
+    def decorate_model(self, model_obj):
+        return model_obj
+
+    def post_process_solutions(self, solutions, *args):
+        self.solutions = solutions
+
+
+@pytest.mark.parametrize('restriction, messages, nb_solutions', [
+    ('I1 <= 5', [], 1),
+    ('Staf <= 5', ["1 weight restriction can't be used. Correct or delete "
+                   'it, then run again.\nAbsolute <Staf <= 5>: There is no '
+                   'column called Staf.'], 0)])
+def test_a_run_class_without_headings(restriction, messages, nb_solutions):
+    params = Parameters()
+    for name, value in (
+            ('INPUT_CATEGORIES', 'I1;I2'), ('OUTPUT_CATEGORIES', 'O1'),
+            ('DEA_FORM', 'env'), ('ORIENTATION', 'input'),
+            ('RETURN_TO_SCALE', 'CRS'), ('MULTIPLIER_MODEL_TOLERANCE', '0'),
+            ('ABS_WEIGHT_RESTRICTIONS', restriction)):
+        params.update_parameter(name, value)
+    run_method = RunWithoutHeadings()
+    run_method.run(params)
+    assert run_method.messages == messages
+    assert len(run_method.solutions) == nb_solutions
