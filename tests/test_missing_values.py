@@ -295,6 +295,20 @@ def test_dmu_without_an_input_is_no_peer_of_dmus_with_it():
                          'input'))
 
 
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('names', [('S1', 'S2'), ('Staff cost', 'Staff_cost')])
+def test_inputs_whose_names_differ_only_in_a_space(dea_form, names):
+    ''' PuLP gives the weights of the two inputs the same name. D has no
+        value for the first, so the others are compared without D: B has
+        the largest O1 / S1, 3 / 4, and C's 2 / 3 is 8 / 9 of it.
+    '''
+    rows = {'A': (2, 5, 1), 'B': (4, 2, 3), 'C': (3, 3, 2), 'D': (None, 1, 4)}
+    data = {dmu: dict(zip(names + ('O1',), row)) for dmu, row in rows.items()}
+    scores = _scores(data, names, ['O1'], DEA_FORM=dea_form,
+                     RETURN_TO_SCALE='CRS', ORIENTATION='input')
+    assert scores == pytest.approx({'A': 2 / 3, 'B': 1, 'C': 8 / 9, 'D': 1})
+
+
 def test_dummy_values_run_writes_missing_values(tmp_path, capsys):
     data_file = tmp_path / 'data.csv'
     data_file.write_text('DMU,I1,I2,O1,O2\nA,2,1,3,1\nB,,1,4,2\nC,3,1,5,\n'
