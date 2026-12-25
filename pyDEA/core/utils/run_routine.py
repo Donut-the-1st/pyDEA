@@ -67,7 +67,8 @@ class RunMethodBase(object):
                 # MUST be called before the parameters are used, because it
                 # might update them
                 self.validate_weights_if_needed()
-                problem = self._find_restriction_problems(params)
+                problem = self._find_restriction_problems(params,
+                                                          categories)
         except Exception as excinfo:
             # for example a text cell in the data file
             logger.exception('Cannot read the data')
@@ -244,16 +245,22 @@ class RunMethodBase(object):
         return describe_bad_cells(self.get_headings(), self.get_data_rows(),
                                   _used_categories(params))
 
-    def _find_restriction_problems(self, params):
+    def _find_restriction_problems(self, params, categories):
         ''' Describes the weight restrictions that cannot be used (see
             describe_restriction_problems), None if there are none, or if no
             input or no output is chosen: that must be said first, and
             building the models does it.
+
+            Args:
+                params (Parameters): parameters.
+                categories (list of str): the categories, used if a child
+                    class doesn't define the headings.
         '''
         if not (params.get_set_of_parameters('INPUT_CATEGORIES') and
                 params.get_set_of_parameters('OUTPUT_CATEGORIES')):
             return None
-        return describe_restriction_problems(params, self.get_all_headings())
+        return describe_restriction_problems(
+            params, self.get_all_headings() or categories)
 
     def _handle_missing_values(self, params, categories, coefficients):
         ''' Applies parameter MISSING_VALUES to the data: DMUs with a
