@@ -43,6 +43,17 @@ COUNT_TO_NAME_RADIO_BTN = {('ORIENTATION', 1): 'input',
                            ('MISSING_VALUES', 2): MISSING_DUMMY_VALUES}
 
 
+def refused_categorical_message(categorical_param):
+    ''' Returns the warning that a category cannot be the categorical
+        variable.
+
+        Args:
+            categorical_param (str): name of the category.
+    '''
+    return ('Category: <{0}> cannot be chosen as a categorical variable'.
+            format(categorical_param))
+
+
 class OptionsFrame(LabelFrame):
     ''' This class creates Checkbuttons and Radiobuttons for displaying
         and modifying some of the parameters.
@@ -536,9 +547,8 @@ class OptionsFrame(LabelFrame):
             Args:
                 categorical_param (str): name of the categorical category.
         '''
-        showwarning('Warning', 'Category: <{0}> cannot be chosen as a '
-                    'categorical variable'.
-                    format(categorical_param))
+        showwarning('Warning',
+                    refused_categorical_message(categorical_param))
 
     def set_multi_tol(self):
         ''' Sets the value of Entry with multiplier model tolerance

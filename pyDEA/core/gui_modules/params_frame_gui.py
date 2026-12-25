@@ -22,7 +22,8 @@ from pyDEA.core.data_processing.read_data import column_letter
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
 from pyDEA.core.utils.weight_restrictions import RESTRICTION_KINDS
 from pyDEA.core.gui_modules.weight_frame_gui import WeightFrame
-from pyDEA.core.gui_modules.options_frame_gui import OptionsFrame
+from pyDEA.core.gui_modules.options_frame_gui import (
+    OptionsFrame, refused_categorical_message)
 
 MAX_FILE_LBL_LENGTH = 400
 TEXT_FOR_PARAMS_LBL = 'Parameters loaded from file: '
@@ -272,20 +273,44 @@ class ParamsFrame(Notebook):
                 # restore previous parameters
                 for param_name, value in params_to_restore.items():
                     self.params.update_parameter(param_name, value)
+            refused = self._clear_categorical_in_use()
             self.options_frame.set_params_values()
             # last: the categorical column is chosen only now
-            self._warn_about_columns()
+            self._warn_about_columns(refused)
 
-    def _warn_about_columns(self):
+    def _clear_categorical_in_use(self):
+        ''' After data was loaded with parameters, clears a categorical
+            category that is also an input or output.
+
+            Returns:
+                str: name of the cleared category, None if none was cleared.
+        '''
+        categorical = self.params.get_parameter_value(
+            'CATEGORICAL_CATEGORY').strip()
+        if self._missing_names is None or (
+                categorical not in
+                self.input_categories_frame.category_objects and
+                categorical not in
+                self.output_categories_frame.category_objects):
+            return None
+        self.params.update_parameter('CATEGORICAL_CATEGORY', '')
+        return categorical
+
+    def _warn_about_columns(self, refused_categorical):
         ''' After data was loaded with parameters, warns about the names
-            that the data does not have, the weight restrictions that cannot
-            be used, and the chosen columns that have a value that cannot be
-            used.
+            that the data does not have, a categorical category that was
+            cleared, the weight restrictions that cannot be used, and the
+            chosen columns that have a value that cannot be used.
+
+            Args:
+                refused_categorical (str): see _clear_categorical_in_use.
         '''
         if self.table is None or self._missing_names is None:
             return
         messages = ['The parameters name <{0}>, which is not in the data.'.
                     format(name) for name in self._missing_names]
+        if refused_categorical:
+            messages.append(refused_categorical_message(refused_categorical))
         messages.extend(self.weight_tab.describe_problems())
         messages.extend(self.table.describe_repeated_headings())
         bad_cells = self.table.describe_bad_chosen_cells()

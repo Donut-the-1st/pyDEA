@@ -279,6 +279,29 @@ def test_main_two_phase_with_price_ratio_keeps_first_phase(tmp_path):
     assert scores[1] == pytest.approx(scores[0], abs=1e-6)
 
 
+@pytest.mark.parametrize('inputs, outputs', [
+    ('x; y', 'z'), ('x', 'y; z')], ids=['input', 'output'])
+def test_main_stops_on_a_categorical_variable_in_use(tmp_path, capsys,
+                                                     inputs, outputs):
+    params_file = _write_run(
+        tmp_path, 'DMU,x,y,z\nA,1,1,10\nB,4,2,1\n', INPUT_CATEGORIES=inputs,
+        OUTPUT_CATEGORIES=outputs, CATEGORICAL_CATEGORY='y')
+    assert main(params_file, 'csv') == 1
+    assert _shown_messages(capsys) == [
+        "Category <y> can't be the categorical variable, because it is also "
+        'an input or output.']
+    assert not (tmp_path / 'out').exists()
+
+
+def test_main_stops_on_a_categorical_variable_not_in_the_data(tmp_path,
+                                                             capsys):
+    params_file = _write_run(tmp_path, 'DMU,x,y\nA,1,10\nB,4,1\n',
+                             CATEGORICAL_CATEGORY='group')
+    assert main(params_file, 'csv') == 1
+    assert 'group' in capsys.readouterr().out.split('Parameters')[-1]
+    assert not (tmp_path / 'out').exists()
+
+
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])
 def test_contradicting_bounds_run_without_a_valid_score(tmp_path, dea_form):
     params_file = _write_run(

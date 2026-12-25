@@ -397,6 +397,8 @@ class TableFrameWithInputOutputBox(TableFrame):
             text='Output', state=DISABLED)
         output_btn.grid(row=2, column=0, sticky=N+W)
         self.check_boxes.append((input_btn, output_btn))
+        input_btn.on_ticked = self._give_up_categorical
+        output_btn.on_ticked = self._give_up_categorical
         input_btn.after_click = self.on_choice_change
         output_btn.after_click = self.on_choice_change
         self._add_observers(input_btn, output_btn, column_index + 1)
@@ -405,6 +407,20 @@ class TableFrameWithInputOutputBox(TableFrame):
         column_checkbox.grid(row=0, column=0)
         self.col_checkboxes.append((column_checkbox, var))
         frame_for_btns.grid(row=1, column=column_index + 2, sticky=N)
+
+    def _give_up_categorical(self, name):
+        ''' Called when a column is made an input or output: it cannot stay
+            the categorical category, and the user is told.
+
+            Args:
+                name (str): name of the category of the column.
+        '''
+        # the parameter can name a category that the combobox does not show
+        categorical = self.params_frame.params.get_parameter_value(
+            'CATEGORICAL_CATEGORY').strip()
+        if name in (self.combobox_text_var.get(), categorical):
+            self.combobox_text_var.set('')
+            self.params_frame.options_frame._show_warning_combobox(name)
 
     def _add_observers(self, input_btn, output_btn, column_index):
         ''' Adds observers to newly created cells in a given column.
@@ -1087,10 +1103,13 @@ class ObserverCheckbutton(Checkbutton):
                 called when name of a category was changed.
             combobox_text_var (StringVar): variable of the combobox used for
                 selecting categorical category.
+            on_ticked (callable function): if set, called with the name of
+                the category when the user ticks the Checkbutton.
             after_click (callable function): if set, called after the user
                 clicked on Checkbutton.
 
-        Arguments are the same as attributes, except after_click.
+        Arguments are the same as attributes, except on_ticked and
+        after_click.
     '''
     def __init__(self, parent, var, opposite_var, category_frame,
                  opposite_category_frame,
@@ -1110,6 +1129,7 @@ class ObserverCheckbutton(Checkbutton):
         self.observer_type = observer_type
         self.change_category_name = change_category_name
         self.combobox_text_var = combobox_text_var
+        self.on_ticked = None
         self.after_click = None
         # set when a value edit makes this column give up its name
         self.gave_up_name = False
@@ -1155,6 +1175,8 @@ class ObserverCheckbutton(Checkbutton):
             if category_name:
                 self.category_frame.add_category(category_name)
                 self.opposite_category_frame.remove_category(category_name)
+                if self.on_ticked is not None:
+                    self.on_ticked(category_name)
             if category_name == self.combobox_text_var.get():
                 self.combobox_text_var.set('')
         elif category_name:
