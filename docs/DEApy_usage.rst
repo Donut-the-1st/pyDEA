@@ -329,13 +329,18 @@ categories* under the *Parameters* tab.
 Categorical Variable
 ~~~~~~~~~~~~~~~~~~~~
 
-An input or output can also be a categorical variable. Variables (Data
+An input or output can't also be the categorical variable. Variables (Data
 columns) that are not selected as an input or output can be set as a
 categorical variable. To set a variable as categorical, select the
 variable in the *Categorical* dropdown menu at the bottom of the
 *Options* in the *Parameters* tab. Figure
 :ref:`fig-categorical-select` shows the variables that can be selected as a
 categorical variable.
+
+-  If you tick the categorical variable as an input or output, the
+   *Categorical* choice is cleared and you are told. The same happens when a
+   parameters file names one column in both roles; on the command line the
+   run stops with a message.
 
 -  Categories are represented by numbers. If they are not integers,
    values will be rounded to the nearest integer.
