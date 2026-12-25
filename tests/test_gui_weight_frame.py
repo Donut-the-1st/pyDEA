@@ -108,7 +108,7 @@ def test_on_validate_weights(weight_frame):
     weight_frame.add_weights()
     weight_frame.on_validate_weights()
     assert weight_frame.params.get_parameter_value(
-        'VIRTUAL_WEIGHT_RESTRICTIONS') == '0.5 >= I2'
+        'VIRTUAL_WEIGHT_RESTRICTIONS') == 'I1 = 0.1; 0.5 >= I2'
     assert weight_frame.parent.weight_frame_name == 'Weights editor*'
     assert weight_frame.weights_status_str.get() == ''
     weight_frame.abs_weights.insert_weight('I2 == 0')

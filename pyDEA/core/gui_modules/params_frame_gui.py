@@ -20,6 +20,7 @@ from pyDEA.core.data_processing.parameters import parse_parameters_from_file, Pa
 from pyDEA.core.data_processing.parameters import CATEGORICAL_AND_DATA_FIELDS, write_parameters_to_file
 from pyDEA.core.data_processing.read_data import column_letter
 from pyDEA.core.utils.dea_utils import XPAD_VALUE, YPAD_VALUE
+from pyDEA.core.utils.weight_restrictions import RESTRICTION_KINDS
 from pyDEA.core.gui_modules.weight_frame_gui import WeightFrame
 from pyDEA.core.gui_modules.options_frame_gui import OptionsFrame
 
@@ -381,23 +382,15 @@ class ParamsFrame(Notebook):
                 new_name (str): new name of the category.
         '''
         if old_name != new_name:
-            categorical = (
-                self.options_frame.combobox_text_var.get() == old_name)
-            listed = (
-                old_name in self.input_categories_frame.category_objects or
-                old_name in self.output_categories_frame.category_objects)
-            # no restriction follows a column that is not chosen
-            if listed or categorical:
-                self._leave_out_restrictions({old_name: new_name})
-            self.input_categories_frame.change_category_name(old_name, new_name)
-            self.output_categories_frame.change_category_name(old_name,
-                                                              new_name)
-            if categorical and not listed:  # the lists do it for the others
-                self.params.change_category_name(old_name, new_name)
-            self.weight_tab.add_weights()
-            if categorical:
-                self.options_frame.change_categorical_box()
-                self.options_frame.set_categorical_box(new_name)
+            if (old_name == self.options_frame.combobox_text_var.get() or
+                    old_name in self.input_categories_frame.category_objects or
+                    old_name in self.output_categories_frame.category_objects):
+                self.change_category_names({old_name: new_name})
+            else:
+                # no restriction follows a column that is not chosen, but
+                # whether a line can be used can change
+                self.weight_tab.store_typed_lines()
+                self.weight_tab.follow_new_names({}, {}, ())
 
     def change_category_names(self, new_names):
         ''' Changes several category names at once in parameters and all
@@ -411,23 +404,37 @@ class ParamsFrame(Notebook):
         '''
         # read first: the parameter follows the combobox, and changes too
         categorical = self.options_frame.combobox_text_var.get()
-        self._leave_out_restrictions(new_names)
-        self.params.change_category_names(new_names)
+        self.weight_tab.store_typed_lines()
+        # the columns have their new names already
+        names = {*self.current_categories, *self.get_headings()}
+        names = names - {*new_names.values(), ''} | set(new_names)
+        left_out = self._leave_out_restrictions(new_names, names)
+        self.params.change_category_names(new_names, names)
         self.input_categories_frame.change_category_names(new_names)
         self.output_categories_frame.change_category_names(new_names)
-        self.weight_tab.add_weights()
+        self.weight_tab.follow_new_names(new_names, left_out, names)
         if categorical in new_names:
             self.options_frame.change_categorical_box()
             self.options_frame.set_categorical_box(new_names[categorical])
 
-    def _leave_out_restrictions(self, new_names):
+    def _leave_out_restrictions(self, new_names, names):
         ''' Before chosen columns are renamed, removes the restrictions that
             already name one of the new names and do not come with one of the
             renamed columns: they were for another column. The user is told
             once the window is idle, when the renaming is finished.
+
+            Args:
+                new_names (dict of str to str): see change_category_names.
+                names (set of str): names of all columns before the change.
+
+            Returns:
+                dict of str to set of str: the removed restrictions, by
+                    parameter.
         '''
+        previous = {kind: self.params.get_set_of_parameters(kind)
+                    for kind in RESTRICTION_KINDS}
         left_out = self.params.leave_out_restrictions(
-            set(new_names.values()) - set(new_names))
+            set(new_names.values()) - set(new_names), names)
         if left_out:
             if not self._left_out:
                 self.after_idle(self._warn_about_left_out)
@@ -436,6 +443,8 @@ class ParamsFrame(Notebook):
                 (restriction, name, column_letter(self.table.column_numbers[
                     self.current_categories.index(name)]))
                 for restriction, name in left_out)
+        return {kind: restrictions - self.params.get_set_of_parameters(kind)
+                for kind, restrictions in previous.items()}
 
     def _warn_about_left_out(self):
         ''' Names all restrictions left out since the last warning.
@@ -496,6 +505,8 @@ class ParamsFrame(Notebook):
         self.options_frame.combobox_text_var.set('')
         self.weight_tab.remove_all_weights()
         self.params.clear_all_categorical_and_data_fields()
+        # the empty editor is now the same as the parameters
+        self.weight_tab.store_typed_lines()
         self.params_from_file_lbl.config(text='')
         self.str_var_for_input_output_boxes.input_categories.clear()
         self.str_var_for_input_output_boxes.output_categories.clear()

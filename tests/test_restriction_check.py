@@ -170,3 +170,24 @@ def test_get_list_of_parameters_keeps_the_order():
     assert params.get_list_of_parameters('ABS_WEIGHT_RESTRICTIONS') == [
         'c <= 1', 'a <= 1', 'b <= 1']
     assert params.get_list_of_parameters('CATEGORICAL_CATEGORY') == []
+
+
+@pytest.mark.parametrize('text, is_lower', [
+    ('Staf >= 2020', True), ('2020 <= Staf', True),
+    ('Staf <= 2020', False), ('2020 >= Staf', False)])
+def test_a_column_named_like_the_bound_of_an_unknown_column(text, is_lower):
+    names = ['I1', 'I2', '2020']
+    assert read_restriction(text, ABS, names) == Restriction(
+        ABS, ('Staf',), is_lower, 2020)
+    assert check_restriction(text, ABS, names, names) == (
+        'There is no column called Staf.')
+
+
+def test_a_column_named_like_the_bound_of_an_unknown_ratio():
+    names = ['I1', 'I2', '2020']
+    assert check_restriction('I1/Staf >= 2020', RATIO, names, names) == (
+        'There is no column called Staf.')
+    # the side that names a column has a bound that is not a number
+    assert check_restriction('I1 <= many', ABS, names, names) == (
+        'Weight restriction <I1 <= many> needs a number as its bound, not '
+        '<many>')

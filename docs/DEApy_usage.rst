@@ -390,11 +390,10 @@ wrong operator.
 
 *Run* makes the same check. If a restriction can't be used, it stops before
 anything is solved and lists each one with the reason. Correct or delete them,
-then run again. Neither *Validate weight restrictions* nor *Run* removes
-anything from the editor. But when a column is renamed or a parameters file is
-loaded, the editor is filled again, only with the stored restrictions that can
-be read and that name columns of the data. Typed restrictions are stored by
-*Validate weight restrictions* and *Run*.
+then run again. What was typed stays in the editor until it is deleted there,
+also if it can't be used. When a chosen column is renamed, its restrictions get
+the new name. Restrictions that already used that name for another column are
+left out, with a message. Loading new data empties the editor.
 
 Note that *Validate weight restrictions* does not check for conflicting
 weight restrictions. Hence, you might get infeasible solutions! If that
