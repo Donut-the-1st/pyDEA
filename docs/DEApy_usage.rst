@@ -371,11 +371,28 @@ restrictions: Absolute, virtual, and price ratio, see Figure
 :ref:`fig-weight-editor`. Decide on the required type(s) of weight restrictions
 and enter the corresponding restriction(s) according to the format shown
 in the examples. Then click on *Validate weight restrictions* at the top
-of the tab. *Validate weight restrictions* does variable name and logic
-checks - it will give an error message when an undefined variable name or
-the wrong relational operator is used. Figure :ref:`fig-validate` shows a
-case of a wrong operator: the restriction is shown in red with the error
-next to it, and a message appears next to the *Run* button.
+of the tab. A restriction can't be used if:
+
+- it can't be read, for example because of a wrong relational operator, or
+  its bound isn't a number;
+- it names a column that isn't in the data, or that isn't chosen as an input
+  or output;
+- it names a column whose heading contains a ``/``, which stands for a price
+  ratio;
+- it is a price ratio among the absolute or virtual restrictions, or it isn't
+  one among the price ratio restrictions.
+
+Such a restriction is shown in red with the reason next to it, and a message
+appears next to the *Run* button. Figure :ref:`fig-validate` shows a case of a
+wrong operator.
+
+*Run* makes the same check. If a restriction can't be used, it stops before
+anything is solved and lists each one with the reason. Correct or delete them,
+then run again. Neither *Validate weight restrictions* nor *Run* removes
+anything from the editor. But when a column is renamed or a parameters file is
+loaded, the editor is filled again, only with the stored restrictions that can
+be read and that name columns of the data. Typed restrictions are stored by
+*Validate weight restrictions* and *Run*.
 
 Note that *Validate weight restrictions* does not check for conflicting
 weight restrictions. Hence, you might get infeasible solutions! If that

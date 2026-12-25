@@ -91,7 +91,8 @@ class MainFrame(Frame):
         self.run_btn = Button(self, text='Run', command=self.run)
         self.run_btn.grid(row=2, column=1, sticky=W, padx=10, pady=10)
 
-        self.weights_status_lbl = Label(self, text='', foreground='red')
+        self.weights_status_lbl = Label(self, text='', foreground='red',
+                                        wraplength=330)
         self.weights_status_lbl.grid(row=2, column=2, padx=10, pady=5, sticky=W)
 
     def on_weights_status_change(self, *args):

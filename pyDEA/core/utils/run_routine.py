@@ -22,6 +22,8 @@ from pyDEA.core.utils.dea_utils import get_logger, ZERO_TOLERANCE
 from pyDEA.core.utils.dea_utils import describe_run_error
 from pyDEA.core.utils.dea_utils import (RTS_CRS, RTS_VRS,
                                        parse_returns_to_scale)
+from pyDEA.core.utils.weight_restrictions import (
+    describe_restriction_problems)
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.write_data import FileWriter
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
@@ -55,12 +57,16 @@ class RunMethodBase(object):
                           for category in self.get_categories()]
             # before the values: a dictionary by name would merge the DMUs,
             # and a value that is not a number cannot be read. Before the
-            # weight restrictions too, which a bad column does not lose.
+            # weight restrictions too, which name the columns.
             problem = (self._find_name_problems() or
                        self.find_chosen_column_problem() or
                        self._find_bad_cells(params))
             if problem is None:
                 coefficients, has_same_dmus = self.get_coefficients()
+                # MUST be called before the parameters are used, because it
+                # might update them
+                self.validate_weights_if_needed()
+                problem = self._find_restriction_problems(params)
         except Exception as excinfo:
             # for example a text cell in the data file
             logger.exception('Cannot read the data')
@@ -81,10 +87,6 @@ class RunMethodBase(object):
         else:
             if data_error is None:
                 try:
-
-                    self.validate_weights_if_needed()  # MUST be called
-                    # before model_builder, because it might
-                    # update parameters
                     model_input = construct_input_data_instance(categories,
                                                                 coefficients)
                     model_input.left_out_dmus = left_out_dmus
@@ -229,6 +231,17 @@ class RunMethodBase(object):
         return describe_bad_cells(self.get_headings(), self.get_data_rows(),
                                   _used_categories(params))
 
+    def _find_restriction_problems(self, params):
+        ''' Describes the weight restrictions that cannot be used (see
+            describe_restriction_problems), None if there are none, or if no
+            input or no output is chosen: that must be said first, and
+            building the models does it.
+        '''
+        if not (params.get_set_of_parameters('INPUT_CATEGORIES') and
+                params.get_set_of_parameters('OUTPUT_CATEGORIES')):
+            return None
+        return describe_restriction_problems(params, self.get_all_headings())
+
     def _handle_missing_values(self, params, categories, coefficients):
         ''' Applies parameter MISSING_VALUES to the data: DMUs with a
             missing value in a used category are left out (see
@@ -344,6 +357,16 @@ class RunMethodBase(object):
         '''
         return []
 
+    def get_all_headings(self):
+        ''' Returns the headings of all columns of values, also of those that
+            cannot be used, to check the weight restrictions. Can be
+            redefined by child classes if get_headings leaves some out.
+
+            Returns:
+                list of str: the headings.
+        '''
+        return self.get_headings()
+
     def find_chosen_column_problem(self):
         ''' Describes the chosen columns that cannot be used because of
             their headings. Can be redefined by child classes; only a window
@@ -382,7 +405,7 @@ class RunMethodBase(object):
     def validate_weights_if_needed(self):
         ''' Validates weight restrictions if they are present.
             This method might update parameters, hence,
-            it MUST be called before model_builder.
+            it MUST be called before they are used.
         '''
         raise NotImplementedError()
 
@@ -641,6 +664,11 @@ class RunMethodGUI(RunMethodBase):
         ''' See base class.
         '''
         return self.frame.data_frame.data_tab.table.named_headings()
+
+    def get_all_headings(self):
+        ''' See base class.
+        '''
+        return self.frame.data_frame.data_tab.table.all_headings()
 
     def find_chosen_column_problem(self):
         ''' See base class.

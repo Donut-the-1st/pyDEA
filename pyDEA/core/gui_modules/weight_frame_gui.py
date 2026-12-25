@@ -161,8 +161,8 @@ class WeightFrame(Frame):
         self.price_ratio_weights.delete_weights()
 
     def on_validate_weights(self):
-        ''' Validates weights of all text widgets and displays an error if
-            some of the weights are invalid.
+        ''' Validates weights of all text widgets, stores them in the
+            parameters, and displays an error if some cannot be used.
 
             Note:
                 Parameters object is modified by this method.
@@ -174,8 +174,9 @@ class WeightFrame(Frame):
                 self.virtual_weights.error_tag_exists or
                 self.price_ratio_weights.error_tag_exists):
             self.weights_status_str.set(
-                'Some of the weight restrictions cannot be parsed. \n'
-                'For error details, see Weights editor tab.')
+                "Some of the weight restrictions can't be used. Run stops "
+                'until they are corrected or deleted. For details, see the '
+                'Weights editor tab.')
         else:
             self.weights_status_str.set('')
         if (abs_weights_present or virtual_weights_present or
