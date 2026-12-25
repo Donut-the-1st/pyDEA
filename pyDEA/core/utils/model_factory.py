@@ -286,12 +286,12 @@ class ModelFactoryBase(object):
         if bounds:
             model = cls.get_virtual_restriction_model(model, bounds)
 
-        bounds = get_restriction_bounds(params, 'PRICE_RATIO_RESTRICTIONS',
-                                        model_input)
-        if bounds:
+        ratio_bounds = get_restriction_bounds(
+            params, 'PRICE_RATIO_RESTRICTIONS', model_input)
+        if ratio_bounds:
             model = cls.get_price_ratio_model(
-                model, bounds,
-                get_further_ratio_bounds(params, bounds, model_input))
+                model, ratio_bounds,
+                get_further_ratio_bounds(params, ratio_bounds, model_input))
 
         if use_super_efficiency:
             model = SupperEfficiencyModel(model)
@@ -305,7 +305,8 @@ class ModelFactoryBase(object):
                     "Two phase model doesn't work with multiplier model")
             check_two_phase_options(params)
             model = MaximizeSlacksModel(model, weakly_disposal_categories,
-                                        non_discr_categories)
+                                        non_discr_categories,
+                                        has_price_ratios=bool(ratio_bounds))
 
         categorical_category = params.get_parameter_value(
             'CATEGORICAL_CATEGORY')

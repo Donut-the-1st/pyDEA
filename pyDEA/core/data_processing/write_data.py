@@ -16,6 +16,7 @@ from pyDEA.core.data_processing.read_data import category_text
 from pyDEA.core.data_processing.targets_and_slacks import calculate_target
 from pyDEA.core.data_processing.targets_and_slacks import calculate_radial_reduction
 from pyDEA.core.data_processing.targets_and_slacks import calculate_non_radial_reduction
+from pyDEA.core.models.maximize_slacks import UNBOUNDED_SECOND_PHASE_NOTE
 from pyDEA.core.utils.progress_recorders import NullProgress
 
 # written in the Classification column of the peers sheet for DMUs that
@@ -483,10 +484,11 @@ class SheetWithCategoricalVar(object):
             start_row_index += 1
             work_sheet.write(start_row_index, 0, SUPER_EFFICIENCY_TARGETS_NOTE)
         is_sbm = solution.model_type == 'SBM'
-        if is_sbm:
-            # zero values left out of the averages of SBM (Tone's rule)
-            for dmu_code in solution._input_data.DMU_codes_in_added_order:
-                for warning in solution.get_numerical_warnings(dmu_code):
+        # zero values left out of the averages of SBM (Tone's rule), and a
+        # second phase without a solution; other warnings are only logged
+        for dmu_code in solution._input_data.DMU_codes_in_added_order:
+            for warning in solution.get_numerical_warnings(dmu_code):
+                if is_sbm or warning == UNBOUNDED_SECOND_PHASE_NOTE:
                     start_row_index += 1
                     work_sheet.write(start_row_index, 0, '{0}: {1}'.format(
                         category_text(solution._input_data.get_dmu_user_name(
