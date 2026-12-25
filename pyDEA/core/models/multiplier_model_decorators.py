@@ -475,7 +475,11 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
             dmu_code = elem
             break
 
-        for category, (lower_bound, upper_bound) in self.bounds.items():
+        # constraints are named by number: PuLP changes some characters of
+        # a name, such as spaces, and would not find a constraint named
+        # after a category again
+        for count, (category, (lower_bound, upper_bound)) in enumerate(
+                self.bounds.items()):
 
             multiplier = self._get_multiplier(dmu_code, category)
             variable = self._model_to_decorate._input_variables.get(category,
@@ -484,20 +488,16 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
                 variable = self._model_to_decorate._output_variables[category]
 
             if lower_bound is not None:
-                constraint_name = ('{0}_lower_bound_constraint_on_'
-                                   'category_{1}'.format(
-                                   self._get_constraint_prefix_name(),
-                                   category))
+                constraint_name = '{0}_lower_bound_constraint_{1}'.format(
+                    self._get_constraint_prefix_name(), count)
                 self.lp_model += (multiplier * variable >= lower_bound,
                                   constraint_name)
                 self._restrictions.append((category, constraint_name,
                                            variable, lower_bound))
 
             if upper_bound is not None:
-                constraint_name = ('{0}_upper_bound_constraint_on_'
-                                   'category_{1}'.format(
-                                   self._get_constraint_prefix_name(),
-                                   category))
+                constraint_name = '{0}_upper_bound_constraint_{1}'.format(
+                    self._get_constraint_prefix_name(), count)
                 self.lp_model += (multiplier * variable <= upper_bound,
                                   constraint_name)
                 self._restrictions.append((category, constraint_name,
@@ -668,7 +668,11 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
         self._restrictions = []
-        for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
+        # constraints are named by number, as in
+        # MultiplierModelWithWeigthRestrictionsBase
+        for count, ((category_in_nom, category_in_denom),
+                    (lower_bound, upper_bound)) in enumerate(
+                        self.bounds.items()):
 
             variable_in_nom = self._model_to_decorate._input_variables.get(
                 category_in_nom, None)
@@ -683,18 +687,14 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                     category_in_denom]
 
             if lower_bound is not None:
-                name = ('Price_ratio_lower_bound_constraint'
-                        '_on_categories_{0}_and_{1}'.format(
-                            category_in_nom, category_in_denom))
+                name = 'Price_ratio_lower_bound_constraint_{0}'.format(count)
                 self.lp_model += (variable_in_nom >= variable_in_denom *
                                   lower_bound, name)
                 self._restrictions.append(
                     (name, category_in_nom, variable_in_nom,
                      category_in_denom, variable_in_denom, lower_bound))
             if upper_bound is not None:
-                name = ('Price_ratio_upper_bound_constraint_on'
-                        '_category_{0}_and_{1}'.format(
-                            category_in_nom, category_in_denom))
+                name = 'Price_ratio_upper_bound_constraint_{0}'.format(count)
                 self.lp_model += (variable_in_nom <= variable_in_denom *
                                   upper_bound, name)
                 self._restrictions.append(

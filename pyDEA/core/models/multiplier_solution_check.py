@@ -298,7 +298,7 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
         objective at its optimal value z_star (within a small tolerance,
         which is increased if the second LP cannot be solved) and a new
         objective. The copy's variables are matched to the variables of the
-        given LP by name, and the selected values are written into the
+        given LP by id, and the selected values are written into the
         variables of the given LP. If no tolerance yields a valid solution,
         the original variable values are restored.
 
@@ -322,10 +322,11 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
 
     for relative_tolerance in SECOND_STAGE_TOLERANCES:
         tolerance = relative_tolerance * scale
-        # the copy has its own variables, matched to lp_model's by name
+        # the copy has its own variables with the ids of lp_model's. Names
+        # don't tell them apart: PuLP can give two variables the same name
         second_stage = lp_model.deepcopy()
         second_stage.name = 'Multiplier_model_weight_selection'
-        copies = second_stage.variablesDict()
+        copies = {copy.id: copy for copy in second_stage.variables()}
         objective = second_stage.objective
         if lp_model.sense == pulp.LpMinimize:
             second_stage += (objective <= z_star + tolerance,
@@ -336,7 +337,7 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
         second_stage.sense = pulp.LpMinimize
         penalty_terms = []
         for var in variables:
-            copy = copies[var.name]
+            copy = copies[var.id]
             penalty = variable_scales.get(var, 1.0)
             if penalty <= 0:
                 penalty = 1.0
@@ -354,7 +355,7 @@ def select_bounded_solution(lp_model, z_star, scale, variable_scales):
         second_stage.objective = pulp.lpSum(penalty_terms)
         if solve_lp(second_stage) == LP_STATUS_OPTIMAL:
             for var in variables:
-                var.varValue = copies[var.name].varValue
+                var.varValue = copies[var.id].varValue
             is_ok, info = check_primal(lp_model, z_star)
             if is_ok:
                 return True
