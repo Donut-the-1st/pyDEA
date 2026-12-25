@@ -4,7 +4,7 @@
 from tkinter.ttk import Button, Frame, LabelFrame
 from tkinter import N, W, S, E
 
-from pyDEA.core.utils.dea_utils import create_bounds
+from pyDEA.core.data_processing.parameters import renamed_value
 from pyDEA.core.gui_modules.text_for_weights_gui import TextForWeights
 from pyDEA.core.gui_modules.scrollable_frame_gui import VerticalScrolledFrame
 
@@ -20,9 +20,8 @@ class WeightFrame(Frame):
             params (Parameters): Parameters object with all parameter values.
 
                 Note:
-                    This class does not change values in Parameters object
-                    until the weight
-                    restrictions are validated, see on_validate_weights().
+                    This class changes values in Parameters object only if
+                    the user changed the text, see store_typed_lines().
 
             weights_status_str (StringVar): StringVar object that is used
                 to show an error if it occurred after validating weights.
@@ -56,9 +55,14 @@ class WeightFrame(Frame):
         self.virtual_weights = None
         self.price_ratio_weights = None
         self.create_widgets()
-        for text_widget in (self.abs_weights, self.virtual_weights,
-                            self.price_ratio_weights):
+        for text_widget in self._text_widgets():
             text_widget.get_headings = get_headings or list
+
+    def _text_widgets(self):
+        ''' Returns the text widgets of all types of weight restrictions.
+        '''
+        return (self.abs_weights, self.virtual_weights,
+                self.price_ratio_weights)
 
     def create_widgets(self):
         ''' Creates all widgets.
@@ -101,9 +105,9 @@ class WeightFrame(Frame):
                                       sticky=N+W)
 
     def add_weights(self):
-        ''' Adds weight restrictions stored in params to the appropriate
-            text widgets if such weight restrictions can be parsed and
-            contain categories that are also present in current_categories.
+        ''' Shows all weight restrictions stored in params in the
+            appropriate text widgets, in the order written, and marks those
+            that cannot be used.
         '''
         self.remove_all_weights()
         self._add_given_weights(self.abs_weights, 'ABS_WEIGHT_RESTRICTIONS')
@@ -111,6 +115,24 @@ class WeightFrame(Frame):
                                 'VIRTUAL_WEIGHT_RESTRICTIONS')
         self._add_given_weights(self.price_ratio_weights,
                                 'PRICE_RATIO_RESTRICTIONS')
+        self.check_lines()
+
+    def describe_problems(self):
+        ''' Returns a message for each weight restriction in the parameters
+            that cannot be used.
+
+            Returns:
+                list of str: the messages.
+        '''
+        messages = []
+        for text_widget in self._text_widgets():
+            for text, problem in text_widget.find_problems():
+                # not all reasons end with a full stop
+                messages.append(
+                    "The weight restriction <{0}> can't be used: {1}. Run "
+                    'stops until it is corrected or deleted.'.format(
+                        text, problem.removesuffix('.')))
+        return messages
 
     def _add_given_weights(self, text_widget, weights_name):
         ''' Adds given weight restrictions to a given text widget.
@@ -128,20 +150,9 @@ class WeightFrame(Frame):
                 >>> self._add_given_weights(self.abs_weights,
                     'ABS_WEIGHT_RESTRICTIONS')
         '''
-        weights = self.params.get_set_of_parameters(weights_name)
-        weights_were_added = False
+        weights = self.params.get_list_of_parameters(weights_name)
+        text_widget.show_lines(weights)
         if weights:
-            for weight in weights:
-                weight_as_list = []
-                weight_as_list.append(weight)
-                try:
-                    create_bounds(weight_as_list, self.current_categories)
-                except ValueError:
-                    pass  # everything that we cannot parse is ignored
-                else:
-                    text_widget.insert_weight(weight)
-                    weights_were_added = True
-        if weights_were_added:
             self.parent.change_weight_tab_name('Weights editor*')
 
     def remove_all_weights(self):
@@ -150,37 +161,67 @@ class WeightFrame(Frame):
             Note:
                 Parameters object is not affected by this. All weight
                 restrictions will still be there. Parameters are updated
-                only when they are validated,
-                i.e. when the user presses validate weights button or run
-                button.
+                by the next store_typed_lines().
         '''
         self.parent.change_weight_tab_name('Weights editor')
         self.weights_status_str.set('')
-        self.abs_weights.delete_weights()
-        self.virtual_weights.delete_weights()
-        self.price_ratio_weights.delete_weights()
+        for text_widget in self._text_widgets():
+            text_widget.delete_weights()
+            text_widget.written_text = None
+
+    def store_typed_lines(self):
+        ''' Copies the lines of each text widget that the user changed into
+            the parameters, also lines that cannot be used.
+        '''
+        for text_widget in self._text_widgets():
+            text_widget.store_lines()
+
+    def follow_new_names(self, new_names, left_out, names):
+        ''' Shows the weight restrictions in the parameters after categories
+            were renamed there, and marks the lines that cannot be used.
+            store_typed_lines() must be called before the renaming.
+
+            Args:
+                new_names (dict of str to str): new name of each category
+                    that changes, by its previous name.
+                left_out (dict of str to set of str): weight restrictions
+                    that were removed from the parameters, by parameter.
+                names (collection of str): names of all columns of the data
+                    before the renaming.
+        '''
+        for text_widget in self._text_widgets():
+            def change(text, param_name=text_widget.param_name):
+                if text in left_out.get(param_name, ()):
+                    return None
+                return renamed_value(param_name, text, new_names, names)
+            text_widget.follow_parameters(change)
+        self.check_lines()
 
     def on_validate_weights(self):
-        ''' Validates weights of all text widgets, stores them in the
+        ''' Stores the weight restrictions of all text widgets in the
             parameters, and displays an error if some cannot be used.
 
             Note:
                 Parameters object is modified by this method.
         '''
-        abs_weights_present = self.abs_weights.validate_weights()
-        virtual_weights_present = self.virtual_weights.validate_weights()
-        price_ratio_weights_present = self.price_ratio_weights.validate_weights()
-        if (self.abs_weights.error_tag_exists or
-                self.virtual_weights.error_tag_exists or
-                self.price_ratio_weights.error_tag_exists):
+        self.store_typed_lines()
+        self.check_lines()
+
+    def check_lines(self):
+        ''' Marks the lines that cannot be used in all text widgets, and
+            displays an error if there are any.
+        '''
+        weights_present = [text_widget.check_lines()
+                           for text_widget in self._text_widgets()]
+        if any(text_widget.error_tag_exists
+               for text_widget in self._text_widgets()):
             self.weights_status_str.set(
                 "Some of the weight restrictions can't be used. Run stops "
                 'until they are corrected or deleted. For details, see the '
                 'Weights editor tab.')
         else:
             self.weights_status_str.set('')
-        if (abs_weights_present or virtual_weights_present or
-                price_ratio_weights_present):
+        if any(weights_present):
             self.parent.change_weight_tab_name('Weights editor*')
         else:
             self.parent.change_weight_tab_name('Weights editor')

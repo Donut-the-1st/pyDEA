@@ -2104,6 +2104,19 @@ def _retype(table, headings):
         table.cells[0][column].text_value.set(heading)
 
 
+def _delete_unusable_line(app, line, box='price_ratio_weights'):
+    """Checks that a line that cannot be used is shown, marked and kept by
+        Validate, then deletes it.
+    """
+    weights = app.params_frame.weight_tab
+    weights.on_validate_weights()
+    assert _marked_lines(app, box) == [line]
+    assert line in _stored(app, getattr(weights, box).param_name)
+    text = getattr(weights, box).text
+    start = text.tag_ranges('error')[0]
+    text.delete(start, '{0} lineend +1c'.format(start))
+
+
 @pytest.mark.parametrize('retyped', [
     [(2, 'I3'), (3, 'I2')],  # a swap
     [(2, 'X'), (3, 'I2'), (2, 'I3')],  # one name after the other
@@ -2116,6 +2129,7 @@ def test_an_unreadable_ratio_does_not_stop_a_rename(app, tmp_path, retyped):
     _retype(table, [(1, 'Cost/unit')] + retyped)
     assert app.params_frame.params.get_set_of_parameters(
         'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    _delete_unusable_line(app, 'Cost/unit/I3 >= 2')
     assert _renamed_window(app) == expected
 
 
@@ -2133,11 +2147,12 @@ def test_an_unreadable_restriction_from_a_file_does_not_stop_a_swap(
         '<MULTIPLIER_MODEL_TOLERANCE> {0}\n'
         '<ABS_WEIGHT_RESTRICTIONS> {0.1 <= I3 <= 5; I2 <= 0.01}\n'
         % data_file)
-    app.params_frame._get_filename_for_load = lambda: str(params_file)
-    app.params_frame.load_file()
+    assert _load_restrictions(app, params_file) == [CANNOT_BE_USED.format(
+        '0.1 <= I3 <= 5', 'Cannot parse constraint: 0.1 <= I3 <= 5.')]
     _retype(table, [(1, 'I2'), (2, 'I1')])
     assert app.params_frame.params.get_set_of_parameters(
         'ABS_WEIGHT_RESTRICTIONS') == {'0.1 <= I3 <= 5', 'I1 <= 0.01'}
+    _delete_unusable_line(app, '0.1 <= I3 <= 5', 'abs_weights')
     assert _renamed_window(app) == expected
 
 
@@ -2149,7 +2164,6 @@ def test_a_swap_that_makes_a_ratio_unreadable_can_be_undone(app, tmp_path):
         frame.category_objects['I1'][1].invoke()  # non-discretionary
         return table
 
-    # a ratio that cannot be read is dropped when the weights are validated
     choose()
     expected = _renamed_window(app)
     table = choose('I1/I3 >= 2')
@@ -2161,6 +2175,7 @@ def test_a_swap_that_makes_a_ratio_unreadable_can_be_undone(app, tmp_path):
     _retype(table, [(1, 'I1'), (2, 'Cost/unit')])
     assert params.get_set_of_parameters(
         'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    _delete_unusable_line(app, 'Cost/unit/I3 >= 2')
     assert _renamed_window(app) == expected
 
 
@@ -2872,3 +2887,478 @@ def test_run_asks_for_inputs_and_outputs_before_restrictions(app, tmp_path,
     assert weights.weights_status_str.get() == ''
     assert app.params_frame.params.get_parameter_value(
         'ABS_WEIGHT_RESTRICTIONS') == 'I1 <= 5'
+
+
+ISSUE_DATA = 'DMU,I1,I2,O1\nA,2,5,1\nB,4,2,3\nC,3,3,2\nD,6,1,4\n'
+ABS, VIRTUAL, RATIO = WEIGHT_PARAMS
+
+
+def _open_issue_data(app, tmp_path):
+    ''' Loads three columns and chooses all of them.
+    '''
+    table = _open(app, tmp_path, ISSUE_DATA)
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    _set_multiplier_options(app)
+    return table
+
+
+def _set_multiplier_options(app):
+    for name, value in (('DEA_FORM', 'multi'), ('RETURN_TO_SCALE', 'CRS'),
+                        ('ORIENTATION', 'input'),
+                        ('MULTIPLIER_MODEL_TOLERANCE', '0')):
+        app.params_frame.params.update_parameter(name, value)
+
+
+def _run_scores(app, monkeypatch):
+    ''' Presses Run, which must succeed, and returns the scores.
+    '''
+    assert _run_window(app, monkeypatch) == []
+    solution = app.data_frame.solution_tab.model_solutions[0]
+    return {solution._input_data.get_dmu_user_name(dmu): round(score, 6)
+            for dmu, score in solution.efficiency_scores.items()}
+
+
+def _type_lines(app, text, box='abs_weights'):
+    widget = getattr(app.params_frame.weight_tab, box).text
+    widget.delete('1.0', 'end')
+    widget.insert('1.0', text)
+
+
+def _lines(app, box='abs_weights'):
+    ''' Returns the text of a box without the line break at its end.
+    '''
+    text = getattr(app.params_frame.weight_tab, box).text
+    return text.get('1.0', 'end-1c').removesuffix('\n')
+
+
+def _marked_lines(app, box='abs_weights'):
+    ''' Returns the text that is marked, one item for each line.
+    '''
+    text = getattr(app.params_frame.weight_tab, box).text
+    ranges = text.tag_ranges('error')
+    return [text.get(start, end)
+            for start, end in zip(ranges[::2], ranges[1::2])]
+
+
+def _stored(app, name=ABS):
+    return app.params_frame.params.get_list_of_parameters(name)
+
+
+def _write_params(tmp_path, data_file, inputs='I1;I2', outputs='O1',
+                  name='restrictions.txt', **restrictions):
+    ''' Writes a parameters file for the multiplier form and returns its path.
+    '''
+    values = {'DATA_FILE': data_file, 'INPUT_CATEGORIES': inputs,
+              'OUTPUT_CATEGORIES': outputs, 'DEA_FORM': 'multi',
+              'ORIENTATION': 'input', 'RETURN_TO_SCALE': 'CRS',
+              'MULTIPLIER_MODEL_TOLERANCE': '0', **restrictions}
+    path = tmp_path / name
+    path.write_text(''.join('<{0}> {{{1}}}\n'.format(*item)
+                            for item in values.items()))
+    return path
+
+
+def _load_restrictions(app, path):
+    ''' Loads a parameters file and returns the warnings shown.
+    '''
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    app.params_frame._get_filename_for_load = lambda: str(path)
+    app.params_frame.load_file()
+    return warnings
+
+
+def _issue_file(tmp_path):
+    data_file = tmp_path / 'issue.csv'
+    data_file.write_text(ISSUE_DATA)
+    return data_file
+
+
+@pytest.mark.parametrize('validate', [False, True])
+def test_a_typed_restriction_stays_when_another_heading_changes(
+        app, tmp_path, monkeypatch, validate):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I2 <= 0.01')
+    if validate:
+        app.params_frame.weight_tab.on_validate_weights()
+    _retype(table, [(1, 'Staff')])
+    assert _lines(app) == 'I2 <= 0.01'
+    assert _run_scores(app, monkeypatch) == {
+        'A': 0.666667, 'B': 1, 'C': 0.888889, 'D': 0.906667}
+    assert _lines(app) == 'I2 <= 0.01'
+
+
+def test_run_stops_on_a_restriction_of_a_column_renamed_while_unticked(
+        app, tmp_path, monkeypatch):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I2 <= 0.01')
+    assert _run_scores(app, monkeypatch)['D'] == 0.906667
+    _tick(table, 2)  # untick
+    _retype(table, [(2, 'X')])
+    _tick(table, 2)
+    for _ in range(2):
+        assert _run_window(app, monkeypatch) == [
+            "1 weight restriction can't be used. Correct or delete it, then "
+            'run again.\n'
+            'Absolute <I2 <= 0.01>: There is no column called I2.']
+        assert _lines(app) == 'I2 <= 0.01'
+        assert _marked_lines(app) == ['I2 <= 0.01']
+        assert _stored(app) == ['I2 <= 0.01']
+
+
+def test_a_restriction_follows_a_column_called_by_a_number(app, tmp_path,
+                                                          monkeypatch):
+    _load_xlsx(app.data_frame.data_tab, tmp_path,
+               [['DMU', 1, 2, 'O'], ['A', 5, 10, 1], ['B', 8, 5, 1],
+                ['C', 6, 9, 1]])
+    table = app.data_frame.data_tab.table
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    _set_multiplier_options(app)
+    _type_lines(app, '0.05 >= 1')
+    scores = {'A': 0.775, 'B': 1, 'C': 0.788889}
+    assert _run_scores(app, monkeypatch) == scores
+    _retype(table, [(1, 'Staff')])
+    assert _lines(app) == '0.05 >= Staff'
+    assert _run_scores(app, monkeypatch) == scores
+    assert _stored(app) == ['0.05 >= Staff']
+
+
+@pytest.mark.parametrize('validate', [False, True])
+def test_a_line_with_a_column_called_like_its_bound(app, tmp_path,
+                                                    monkeypatch, validate):
+    _load_xlsx(app.data_frame.data_tab, tmp_path,
+               [['DMU', 'I1', 'I2', 2020, 'O1'], ['A', 2, 5, 1, 1],
+                ['B', 4, 2, 1, 3], ['C', 3, 3, 1, 2], ['D', 6, 1, 1, 4]])
+    table = app.data_frame.data_tab.table
+    for column in (1, 2, 3):
+        _tick(table, column)
+    _tick(table, 4, output=True)
+    _set_multiplier_options(app)
+    _type_lines(app, 'I1 >= 2020')
+    if validate:
+        app.params_frame.weight_tab.on_validate_weights()
+        assert _marked_lines(app) == []
+    _retype(table, [(2, 'X')])
+    assert _lines(app) == 'I1 >= 2020'
+    _retype(table, [(1, 'Staff')])
+    assert _lines(app) == 'Staff >= 2020'
+    _retype(table, [(3, 'Year')])  # the bound isn't this column
+    assert _lines(app) == 'Staff >= 2020'
+    assert _run_window(app, monkeypatch) == []
+    assert _stored(app) == ['Staff >= 2020']
+    # no DMU can have such a weight, so the restriction was used
+    solution = app.data_frame.solution_tab.model_solutions[0]
+    assert not solution.efficiency_scores
+
+
+def test_validated_lines_that_cannot_be_used_stay_after_a_rename(
+        app, tmp_path, monkeypatch):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'Staf <= 0.05\nI1 <= 5')
+    app.params_frame.weight_tab.on_validate_weights()
+    _retype(table, [(2, 'X')])
+    for _ in range(2):
+        assert _lines(app) == 'Staf <= 0.05\nI1 <= 5'
+        assert _marked_lines(app) == ['Staf <= 0.05']
+        assert _stored(app) == ['Staf <= 0.05', 'I1 <= 5']
+        assert _run_window(app, monkeypatch) == [
+            "1 weight restriction can't be used. Correct or delete it, then "
+            'run again.\n'
+            'Absolute <Staf <= 0.05>: There is no column called Staf.']
+
+
+def test_a_rename_changes_only_the_name_in_typed_lines(app, tmp_path):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, '  I2<=5\n\n0.1  >=  I1 ;I1 <= many;; I2 >= 0.1\n'
+                     'not a I1 restriction\n\nI1 <= 9.50')
+    _type_lines(app, '\n I1/I2 >= 2\n5 >= I2/I1', 'price_ratio_weights')
+    _retype(table, [(1, 'S'), (1, 'Staff')])
+    assert _lines(app) == (
+        '  I2<=5\n\n0.1  >=  Staff ;Staff <= many;; I2 >= 0.1\n'
+        'not a I1 restriction\n\nStaff <= 9.50')
+    assert _lines(app, 'price_ratio_weights') == (
+        '\n Staff/I2 >= 2\n5 >= I2/Staff')
+    assert _stored(app) == ['I2<=5', '0.1  >=  Staff', 'Staff <= many',
+                            'I2 >= 0.1', 'not a I1 restriction',
+                            'Staff <= 9.50']
+    # the whole line is marked, and only the lines that cannot be used
+    assert _marked_lines(app) == [
+        '0.1  >=  Staff ;Staff <= many;; I2 >= 0.1', 'not a I1 restriction']
+
+
+def test_typed_lines_follow_swapped_headings(app, tmp_path):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I1 <= 5\n\nI2 >= 0.1\nI1 >= many\nI1 >= 0.2')
+    _type_lines(app, 'I1/I2 >= 2', 'price_ratio_weights')
+    _type_headings(table, {1: 'I2', 2: 'I1'}, (1, 2))
+    assert _lines(app) == 'I2 <= 5\n\nI1 >= 0.1\nI2 >= many\nI2 >= 0.2'
+    assert _lines(app, 'price_ratio_weights') == 'I2/I1 >= 2'
+
+
+def test_a_typed_restriction_of_another_column_is_left_out_of_its_line(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2))
+    _type_lines(app, 'I1 <= 5; I3 <= 1\n\nI3 >= 0.1\nI2 <= 7')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [LEFT_OUT_SEVERAL.format(
+        '<I3 <= 1>, <I3 >= 0.1>', 'C', 'I3')]
+    assert _lines(app) == 'I1 <= 5;\n\nI3 <= 7'
+    assert _stored(app) == ['I1 <= 5', 'I3 <= 7']
+
+
+def test_a_line_deleted_in_the_editor_is_gone(app, tmp_path):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I1 <= 5\nI2 <= 7')
+    app.params_frame.weight_tab.on_validate_weights()
+    _type_lines(app, 'I2 <= 7')
+    _retype(table, [(1, 'Staff')])
+    assert _lines(app) == 'I2 <= 7'
+    assert _stored(app) == ['I2 <= 7']
+    _type_lines(app, '')
+    _retype(table, [(1, 'I1')])
+    assert _lines(app) == ''
+    assert _stored(app) == []
+
+
+def test_marks_go_with_their_line(app, tmp_path):
+    table = _open_issue_data(app, tmp_path)
+    weights = app.params_frame.weight_tab
+    _type_lines(app, 'Staf <= 1\nI1 <= 5')
+    weights.on_validate_weights()
+    weights.abs_weights.text.insert('1.0', 'I2 <= 5\n')
+    assert _marked_lines(app) == ['Staf <= 1']
+    _retype(table, [(1, 'A long name')])
+    assert _lines(app) == 'I2 <= 5\nStaf <= 1\nA long name <= 5'
+    assert _marked_lines(app) == ['Staf <= 1']
+    assert weights.abs_weights.errors_strvar.get() == (
+        '\n* There is no column called Staf.\n\n')
+    assert weights.weights_status_str.get() != ''
+    _type_lines(app, 'I2 <= 5')
+    _retype(table, [(1, 'I1')])
+    assert _marked_lines(app) == []
+    assert weights.abs_weights.errors_strvar.get() == ''
+    assert weights.weights_status_str.get() == ''
+
+
+def test_new_data_empties_the_editor(app, tmp_path):
+    _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I1 <= 5\nStaf <= 1')
+    app.params_frame.weight_tab.on_validate_weights()
+    _type_lines(app, 'I1/I2 >= 1', 'price_ratio_weights')
+    _open(app, tmp_path, ISSUE_DATA, 'other.csv')
+    weights = app.params_frame.weight_tab
+    for box in ('abs_weights', 'virtual_weights', 'price_ratio_weights'):
+        assert _lines(app, box) == ''
+        assert getattr(weights, box).errors_strvar.get() == ''
+    assert weights.weights_status_str.get() == ''
+    weights.on_validate_weights()
+    assert [_stored(app, name) for name in WEIGHT_PARAMS] == [[], [], []]
+
+
+def _choose_with_a_number(app, tmp_path, headings, inputs, line):
+    ''' Loads SWAP_DATA, where one heading can be a number, chooses the
+        inputs and the last column as output, and validates a restriction.
+    '''
+    table = _open_swap_data(app, tmp_path, headings)
+    for column in inputs:
+        _tick(table, column)
+    _tick(table, len(headings), output=True)
+    _set_multiplier_options(app)
+    _type_lines(app, line)
+    app.params_frame.weight_tab.on_validate_weights()
+    return table
+
+
+@pytest.mark.parametrize('number', ['0.1', '0.2'])
+def test_a_restriction_is_left_out_also_if_its_bound_is_a_column(
+        app, tmp_path, monkeypatch, number):
+    table = _choose_with_a_number(app, tmp_path, ['I1', 'I2', number, 'O1'],
+                                  (1, 2), 'I1 <= 0.1')
+    shown = _rename_warnings(app, monkeypatch)
+    _tick(table, 1)  # untick
+    _retype(table, [(1, 'Old'), (2, 'I1')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I1 <= 0.1', 'C', 'I1')]
+    assert _lines(app) == ''
+    scores = _run_scores(app, monkeypatch)
+    assert _stored(app) == []
+    app.data_frame.data_tab.clear_all()
+    table = _choose_with_a_number(app, tmp_path, ['Old', 'I1', number, 'O1'],
+                                  (2,), '')
+    assert scores == _run_scores(app, monkeypatch)
+
+
+@pytest.mark.parametrize('line', ['Staf >= 2', '2 <= Staf'])
+def test_a_bound_does_not_follow_a_column_if_the_other_is_unknown(
+        app, tmp_path, monkeypatch, line):
+    table = _choose_with_a_number(app, tmp_path, ['I1', '2', 'I3', 'O1'],
+                                  (1, 2), line)
+    _retype(table, [(2, 'X')])
+    assert _lines(app) == line
+    assert _run_window(app, monkeypatch) == [
+        "1 weight restriction can't be used. Correct or delete it, then run "
+        'again.\nAbsolute <{0}>: There is no column called Staf.'.format(
+            line)]
+
+
+def test_a_bound_does_not_follow_a_column_after_its_own_was_renamed(
+        app, tmp_path):
+    table = _choose_with_a_number(app, tmp_path, ['I1', 'I2', '0.1', 'O1'],
+                                  (1, 2), 'I1 <= 0.1')
+    _tick(table, 1)  # untick
+    _retype(table, [(1, 'Old')])
+    _tick(table, 3)
+    _retype(table, [(3, 'X')])
+    assert _lines(app) == 'I1 <= 0.1'
+
+
+def test_a_line_left_out_of_one_box_changes_nothing_in_another(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2))
+    _type_lines(app, 'I3 <= 1')
+    _type_lines(app, 'I1/I2 >= 2\n\nI3 <= 1', 'price_ratio_weights')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [LEFT_OUT.format('I3 <= 1', 'C', 'I3')]
+    assert _lines(app) == ''
+    assert _lines(app, 'price_ratio_weights') == 'I1/I3 >= 2\n\nI3 <= 1'
+
+
+CANNOT_BE_USED = ("The weight restriction <{0}> can't be used: {1} Run stops "
+                  'until it is corrected or deleted.')
+
+
+def test_loaded_restrictions_are_all_shown_and_the_bad_ones_marked(
+        app, tmp_path, monkeypatch):
+    path = _write_params(tmp_path, _issue_file(tmp_path), **{
+        ABS: 'Beds <= 1; I1 <= 5', VIRTUAL: 'I2 >= 0.1; nonsense; O1 <= 7',
+        RATIO: 'I1/I2 >= 0.1; I1 <= 5'})
+    assert _load_restrictions(app, path) == ['\n'.join([
+        CANNOT_BE_USED.format('Beds <= 1', 'There is no column called Beds.'),
+        CANNOT_BE_USED.format('nonsense', 'Unexpected constraint type, '
+                              'supported types >= and <=.'),
+        CANNOT_BE_USED.format('I1 <= 5', 'This is not a price ratio. Move it '
+                              'to the absolute or virtual restrictions.')])]
+    assert _lines(app) == 'Beds <= 1\nI1 <= 5'
+    assert _lines(app, 'virtual_weights') == 'I2 >= 0.1\nnonsense\nO1 <= 7'
+    assert _lines(app, 'price_ratio_weights') == 'I1/I2 >= 0.1\nI1 <= 5'
+    assert _marked_lines(app) == ['Beds <= 1']
+    assert _marked_lines(app, 'virtual_weights') == ['nonsense']
+    assert _marked_lines(app, 'price_ratio_weights') == ['I1 <= 5']
+    assert app.params_frame.weight_tab.weights_status_str.get().startswith(
+        "Some of the weight restrictions can't be used.")
+
+
+def test_run_stops_on_a_loaded_restriction_that_cannot_be_used(
+        app, tmp_path, monkeypatch):
+    path = _write_params(tmp_path, _issue_file(tmp_path),
+                         **{ABS: 'Staf <= 0.05; I1 <= 5'})
+    _load_restrictions(app, path)
+    for _ in range(2):
+        assert _run_window(app, monkeypatch) == [
+            "1 weight restriction can't be used. Correct or delete it, then "
+            'run again.\n'
+            'Absolute <Staf <= 0.05>: There is no column called Staf.']
+        assert _lines(app) == 'Staf <= 0.05\nI1 <= 5'
+        assert _stored(app) == ['Staf <= 0.05', 'I1 <= 5']
+    assert app.data_frame.solution_tab.model_solutions is None
+
+
+def test_a_loaded_restriction_with_a_column_called_like_its_bound(
+        app, tmp_path, monkeypatch):
+    _load_xlsx(app.data_frame.data_tab, tmp_path,
+               [['DMU', 'I1', 'I2', 2020, 'O1'], ['A', 2, 5, 1, 1],
+                ['B', 4, 2, 1, 3]])
+    path = _write_params(tmp_path, tmp_path / 'data.xlsx',
+                         inputs='I1;I2;2020', **{ABS: 'I1 >= 2020'})
+    assert _load_restrictions(app, path) == []
+    assert _lines(app) == 'I1 >= 2020'
+    assert _marked_lines(app) == []
+    assert _run_window(app, monkeypatch) == []
+    assert _stored(app) == ['I1 >= 2020']
+    solution = app.data_frame.solution_tab.model_solutions[0]
+    assert not solution.efficiency_scores
+
+
+def _save_params(app, path):
+    ''' Saves the parameters as the given file, and returns the warnings.
+    '''
+    warnings = []
+    app.params_frame.show_save_warning = warnings.append
+    app.params_frame._get_file_name_to_save = lambda: str(path)
+    app.params_frame.on_save_params_as()
+    return warnings
+
+
+def _file_value(path, name=ABS):
+    ''' Returns the value of a parameter as it is written in a file.
+    '''
+    start = '<{0}> {{'.format(name)
+    [line] = [line for line in path.read_text().split('\n')
+              if line.startswith(start)]
+    return line[len(start):-1]
+
+
+def test_typed_lines_are_renamed_and_saved_in_order(app, tmp_path):
+    table = _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I2 <= 5\nnot a restriction\nI1 >= 0.1')
+    _retype(table, [(1, 'Staff')])
+    path = tmp_path / 'saved.txt'
+    assert _save_params(app, path) == [CANNOT_BE_USED.format(
+        'not a restriction',
+        'Unexpected constraint type, supported types >= and <=.')]
+    assert _file_value(path) == 'I2 <= 5; not a restriction; Staff >= 0.1'
+    assert _lines(app) == 'I2 <= 5\nnot a restriction\nStaff >= 0.1'
+
+
+@pytest.mark.parametrize('button', ['on_save_params', 'on_save_params_as'])
+def test_saving_stores_the_typed_lines_and_marks_them(app, tmp_path, button):
+    _open_issue_data(app, tmp_path)
+    path = tmp_path / 'saved.txt'
+    frame = app.params_frame
+    frame._get_file_name_to_save = lambda: str(path)
+    warnings = []
+    frame.show_save_warning = warnings.append
+    _type_lines(app, 'I1 <= 5')
+    getattr(frame, button)()
+    assert _file_value(path) == 'I1 <= 5'
+    assert warnings == []
+    _type_lines(app, 'I1 <= 5\nStaf <= 1')
+    getattr(frame, button)()
+    assert _file_value(path) == 'I1 <= 5; Staf <= 1'
+    assert warnings == [CANNOT_BE_USED.format(
+        'Staf <= 1', 'There is no column called Staf.')]
+    assert _marked_lines(app) == ['Staf <= 1']
+
+
+@pytest.mark.parametrize('value', [
+    'Beds <= 1; I1 <= 5', ' nonsense;;I1<=5 ;I1<=5;  Beds  >= 1; '.strip(),
+    'a{b}; <x> {y}; I1 <= 5}', 'I1 <= 5\x0cI2 <= 5; bad',
+    'I1/I2 >= 1; 0.1 <= I1 <= 5; >= ; 5 >='])
+def test_saving_a_loaded_file_keeps_its_restrictions(app, tmp_path, value):
+    data_file = _issue_file(tmp_path)
+    path = _write_params(tmp_path, data_file,
+                         **{name: value for name in WEIGHT_PARAMS})
+    values = [_file_value(path, name) for name in WEIGHT_PARAMS]
+    for i in range(2):
+        _load_restrictions(app, path)
+        path = tmp_path / 'saved{0}.txt'.format(i)
+        _save_params(app, path)
+        assert [_file_value(path, name) for name in WEIGHT_PARAMS] == values
+
+
+def test_loading_without_data_keeps_the_typed_lines(app, tmp_path):
+    _open_issue_data(app, tmp_path)
+    _type_lines(app, 'Staf <= 1\n\nI1 <= 5')
+    app.params_frame.load_without_data.set(1)
+    path = _write_params(tmp_path, _issue_file(tmp_path),
+                         **{ABS: 'Beds <= 1'})
+    assert _load_restrictions(app, path) == []
+    assert _lines(app) == 'Staf <= 1\n\nI1 <= 5'
+    _save_params(app, tmp_path / 'saved.txt')
+    assert _file_value(tmp_path / 'saved.txt') == 'Staf <= 1; I1 <= 5'

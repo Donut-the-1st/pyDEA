@@ -78,13 +78,15 @@ def _is_number(text):
     return True
 
 
-def _find_category_side(sides, upper, kind, names):
+def find_category_side(sides, upper, kind, names):
     ''' Returns the index of the side of a weight restriction that has the
         category or price ratio; the other side is its bound. This is the
         side that names columns of the data. If both do, it is the one whose
         other side is a number, because a column can be called like the bound.
-        If none does, it is the side that is not a number. The left side is
-        used if that does not decide it.
+        For the same reason, a number that names a column is the bound if the
+        other side is neither a number nor a column. If no side names
+        columns, it is the side that is not a number. The left side is used
+        if that does not decide it.
 
         Args:
             sides (list of str): the two sides.
@@ -100,6 +102,8 @@ def _find_category_side(sides, upper, kind, names):
     for index in naming:
         if _is_number(sides[1 - index]):
             return index
+    if len(naming) == 1 and _is_number(sides[naming[0]]):
+        return 1 - naming[0]
     if naming:
         return naming[0]
     return int(_is_number(sides[0]) and not _is_number(sides[1]))
@@ -137,7 +141,7 @@ def read_restriction(text, kind, names):
     sides = [side.strip() for side in text.split(sign)]
     if len(sides) != 2:
         raise ValueError(cannot_parse)
-    index = _find_category_side(sides, upper, kind, names)
+    index = find_category_side(sides, upper, kind, names)
     categories = _split_categories(sides[index], kind, names)
     if (len(categories) > 2 or '' in categories or
             any('>=' in category and category not in names
