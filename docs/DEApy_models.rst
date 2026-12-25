@@ -577,12 +577,13 @@ Some combinations of features are not yet functional. These include the followin
 Two phase, super efficiency and peel the onion can be combined in any way
 (two phase needs the envelopment form).
 
+Two phase cannot be combined with absolute or virtual weight
+restrictions, because its peers and targets would be wrong. It can be
+combined with price ratio restrictions.
+
 SBM is solved in the envelopment form and cannot be combined with two
 phase (it already maximises the slacks), super efficiency (Tone's
 super-efficiency SBM is a different model) or weight restrictions.
-
-Also, slack maximization and weight restrictions is not allowed, because
-it is an unbounded problem.
 
 
 References
