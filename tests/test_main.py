@@ -298,7 +298,7 @@ def test_main_stops_on_a_categorical_variable_not_in_the_data(tmp_path,
     params_file = _write_run(tmp_path, 'DMU,x,y\nA,1,10\nB,4,1\n',
                              CATEGORICAL_CATEGORY='group')
     assert main(params_file, 'csv') == 1
-    assert 'group' in capsys.readouterr().out.split('Parameters')[-1]
+    assert _shown_messages(capsys) == ['Category <group> does not exist']
     assert not (tmp_path / 'out').exists()
 
 

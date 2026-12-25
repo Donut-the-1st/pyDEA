@@ -1,7 +1,7 @@
 import datetime
 from itertools import permutations
 from random import Random
-from tkinter import StringVar, Tk
+from tkinter import StringVar, Tk, TkVersion
 from tkinter.ttk import Frame, Style
 import os
 import shutil
@@ -1795,6 +1795,83 @@ def test_categorical_column_cannot_take_the_name_of_an_input(app, tmp_path,
     assert _is_marked(table, 2)
     assert _run_window(app, monkeypatch) == [
         'Column C is chosen, but its heading <I1> can\'t be used.']
+
+
+def _categorical_box(app):
+    ''' Returns the Categorical box, on screen so that it takes events.
+    '''
+    app.master.deiconify()
+    app.update()
+    return app.params_frame.options_frame.categorical_box
+
+
+WHEEL_EVENTS = [('<MouseWheel>', {'delta': 120}),
+                ('<Alt-MouseWheel>', {'delta': 120})]
+if TkVersion >= 9:
+    # acts on every 15th event only
+    WHEEL_EVENTS.append(('<TouchpadScroll>', {'delta': 1, 'serial': 15}))
+
+
+def _list_filled_by_opening(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    app.params_frame.options_frame.change_categorical_box()
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+
+
+def _list_filled_by_loading(app, tmp_path):
+    _load_params(app, tmp_path, 'data', GOOD, 'I1', 'O1')
+    table = app.data_frame.data_tab.table
+    _tick(table, 1)  # unticked
+    _tick(table, 1, output=True)
+    _tick(table, 2)
+
+
+@pytest.mark.parametrize('event, details', WHEEL_EVENTS,
+                         ids=[event for event, _ in WHEEL_EVENTS])
+@pytest.mark.parametrize('fill, free', [
+    (_list_filled_by_opening, 'I2'), (_list_filled_by_loading, 'I1')],
+    ids=['opened', 'loaded'])
+def test_wheel_over_categorical_offers_no_ticked_column(
+        app, tmp_path, monkeypatch, fill, free, event, details):
+    warnings = _record_option_warnings(monkeypatch)
+    fill(app, tmp_path)
+    if fill is _list_filled_by_loading:
+        _tick(app.data_frame.data_tab.table, 1, output=True)  # I1 free
+    box = _categorical_box(app)
+    box.event_generate(event, **details)
+    app.update()
+    assert box.get() == free
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == free
+    assert warnings == []
+
+
+def test_arrow_keys_offer_no_ticked_column(app, tmp_path):
+    _list_filled_by_opening(app, tmp_path)
+    box = _categorical_box(app)
+    box.focus_force()
+    app.update()
+    box.event_generate('<Up>')
+    app.update()
+    assert box.get() == ''
+    box.event_generate('<Down>')  # opens the list
+    app.update()
+    assert box.tk.splitlist(box.cget('values')) == ('I2', '')
+    box.tk.call('ttk::combobox::Unpost', box)
+
+
+def test_categorical_refuses_a_ticked_column(app, tmp_path, monkeypatch):
+    warnings = _record_option_warnings(monkeypatch)
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 1)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('I1')
+    assert warnings == [REFUSED_CATEGORICAL.format('I1')]
+    assert choice.get() == ''
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == ''
+    assert _ticked(table, 1) == [1, 0]
 
 
 def _marks_to_load(app, tmp_path, monkeypatch, nb_columns):
