@@ -317,7 +317,7 @@ def _helper_function_for_checking_limits(category, model_solution,
 
 def _check_if_category_is_within_limits(model_solution, bounds, process_bound):
     for category, (lower_bound, upper_bound) in bounds.items():
-        if lower_bound:
+        if lower_bound is not None:
             _helper_function_for_checking_limits(
                 category, model_solution,
                 model_solution._input_data.input_categories,
@@ -330,7 +330,7 @@ def _check_if_category_is_within_limits(model_solution, bounds, process_bound):
                 lower_bound, model_solution.get_output_dual,
                 _check_lower_bound, process_bound)
 
-        if upper_bound:
+        if upper_bound is not None:
             _helper_function_for_checking_limits(
                 category, model_solution,
                 model_solution._input_data.input_categories,
@@ -372,7 +372,7 @@ def _get_proper_dual(category, model_solution, dmu_code):
 
 def check_if_category_is_within_price_ratio_constraints(model_solution, bounds):
     for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in bounds.items():
-        if lower_bound:
+        if lower_bound is not None:
             for dmu_code in model_solution._input_data.DMU_codes:
                 if model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     dual_value = _get_proper_dual(
@@ -381,7 +381,7 @@ def check_if_category_is_within_price_ratio_constraints(model_solution, bounds):
                         category_in_denom, model_solution, dmu_code)
                     assert dual_value + WEIGHT_RESTRICTION_TOLERANCE >= lower_bound * dual_value_denom
 
-        if upper_bound:
+        if upper_bound is not None:
             for dmu_code in model_solution._input_data.DMU_codes:
                 if model_solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
                     dual_value = _get_proper_dual(

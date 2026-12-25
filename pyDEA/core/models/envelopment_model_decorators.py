@@ -234,7 +234,7 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         self._variables['obj_var'].upBound = None
 
         for category, (lower_bound, upper_bound) in self.bounds.items():
-            if lower_bound:
+            if lower_bound is not None:
                 variable = self.lp_model.add_variable(
                     '{0}_category_{1}_lb'.format(
                         self._get_var_name(), category),
@@ -248,7 +248,7 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
                                             dmu_code, category,
                                             lower_bound) * variable)
 
-            if upper_bound:
+            if upper_bound is not None:
                 variable = self.lp_model.add_variable(
                     '{0}_category_{1}_ub'.format(self._get_var_name(),
                                                  category),
@@ -275,14 +275,14 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
             name = self.model._constraints[category]
             constraint = get_constraint(self.lp_model, name)
             coefficient = self._get_constraint_coefficient(dmu_code, category)
-            if lower_bound:
+            if lower_bound is not None:
                 variable = self.new_vars_lb[category]
                 set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
                     self.lp_model, variable, self._get_objective_coefficient(
                         dmu_code, category, lower_bound))
 
-            if upper_bound:
+            if upper_bound is not None:
                 variable = self.new_vars_ub[category]
                 set_constraint_coefficient(constraint, variable, coefficient)
                 set_objective_coefficient(
@@ -475,7 +475,7 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
 
         # create varibales
         for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
-            if lower_bound:
+            if lower_bound is not None:
                 variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_lb'.format(
                         category_in_nom, category_in_denom),
@@ -490,7 +490,7 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
                     (variable, category_in_nom, -1, category_in_denom,
                      lower_bound))
 
-            if upper_bound:
+            if upper_bound is not None:
                 variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_ub'.format(
                         category_in_nom, category_in_denom),

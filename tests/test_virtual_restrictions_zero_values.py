@@ -47,7 +47,8 @@ def _solve(b_value, form, orientation, restrictions):
 @pytest.mark.parametrize('orientation', ['input', 'output'])
 @pytest.mark.parametrize('b_value', [0, 1e-310, 1e-12, 4])
 @pytest.mark.parametrize('restrictions', [
-    'O1 >= 0.1', 'O1 <= 0.5', 'O1 >= 0.1; O2 <= 0.7; I2 >= 0.2'])
+    'O1 >= 0.1', 'O1 <= 0.5', 'O1 >= 0.1; O2 <= 0.7; I2 >= 0.2',
+    'O1 >= 0', 'O1 <= 0', 'O1 >= 0; O2 <= 0; I2 <= 0'])
 def test_envelopment_matches_multiplier(orientation, b_value, restrictions):
     env, names = _solve(b_value, 'env', orientation, restrictions)
     multi, _ = _solve(b_value, 'multi', orientation, restrictions)
@@ -76,6 +77,16 @@ def test_lower_bound_on_zero_value_is_explained(form, b_value):
     for name in 'ACD':
         assert solution.lp_status[names[name]] == LP_STATUS_OPTIMAL
         assert solution.get_numerical_warnings(names[name]) == []
+
+
+@pytest.mark.parametrize('form', ['env', 'multi'])
+def test_lower_bound_of_0_on_zero_value_is_no_cause(form):
+    # I1 >= 5 cannot be met, because the virtual inputs add up to 1. O1 >= 0
+    # is met by B, whose O1 is 0
+    solution, names = _solve(0, form, 'input', 'O1 >= 0; I1 >= 5')
+    b = names['B']
+    assert solution.lp_status[b] != LP_STATUS_OPTIMAL
+    assert solution.get_numerical_warnings(b) == []
 
 
 @pytest.mark.parametrize('form', ['env', 'multi'])
