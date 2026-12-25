@@ -144,6 +144,10 @@ Similarly, names can be removed from the *Input categories* or *Output
 categories* by deselecting the *Input* or *Output* checkboxes above the
 conrresponding data columns.
 
+A column whose heading contains a semicolon (``;``) cannot be selected as an
+input or output: clicking one of its greyed-out checkboxes says so. Change the
+heading to use it. It can be selected as the categorical variable.
+
 A selected column stays selected if one of its values or its heading can no
 longer be used. Its heading is marked, and *Run* says what is wrong instead of
 solving. Correct it, or deselect the column.

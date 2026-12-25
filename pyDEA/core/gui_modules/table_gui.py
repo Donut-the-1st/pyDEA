@@ -7,6 +7,7 @@
 '''
 from tkinter import S, N, E, W, END, VERTICAL, HORIZONTAL, ALL
 from tkinter import IntVar, DISABLED, StringVar, NORMAL
+from tkinter.messagebox import showwarning
 from tkinter.ttk import Frame, Entry, Scrollbar, Checkbutton, Style
 
 from pyDEA.core.gui_modules.scrollable_frame_gui import MouseWheel
@@ -18,7 +19,7 @@ from pyDEA.core.utils.dea_utils import validate_category_name, calculate_nb_page
 from pyDEA.core.gui_modules.custom_canvas_gui import StyledCanvas
 from pyDEA.core.data_processing.read_data import (
     convert_to_dictionary, describe_bad_cells, describe_chosen_heading,
-    describe_repeated_heading,
+    describe_repeated_heading, describe_semicolon_heading,
     is_bad_value, is_blank_row, is_missing_value, without_blank_headings)
 
 CELL_WIDTH = 10
@@ -401,6 +402,9 @@ class TableFrameWithInputOutputBox(TableFrame):
         output_btn.on_ticked = self._give_up_categorical
         input_btn.after_click = self.on_choice_change
         output_btn.after_click = self.on_choice_change
+        for btn in (input_btn, output_btn):
+            btn.bind('<Button-1>', lambda event, btn=btn:
+                     self._explain_disabled_box(btn), add='+')
         self._add_observers(input_btn, output_btn, column_index + 1)
         var = IntVar()
         column_checkbox = CheckbuttonWithVar(frame_for_btns, var)
@@ -421,6 +425,21 @@ class TableFrameWithInputOutputBox(TableFrame):
         if name in (self.combobox_text_var.get(), categorical):
             self.combobox_text_var.set('')
             self.params_frame.options_frame._show_warning_combobox(name)
+
+    def _explain_disabled_box(self, box):
+        ''' Called when the user clicks a Checkbutton. If it is disabled only
+            because the heading of its column has a semicolon, a warning says
+            so.
+
+            Args:
+                box (ObserverCheckbutton): the Checkbutton.
+        '''
+        col = box.get_column()
+        if (str(box.cget('state')) == DISABLED and
+                ';' in _headings(self.cells[0])[col] and
+                self._can_be_used(col)):
+            showwarning('Warning', describe_semicolon_heading(
+                self.column_numbers[col]))
 
     def _add_observers(self, input_btn, output_btn, column_index):
         ''' Adds observers to newly created cells in a given column.
@@ -882,13 +901,26 @@ class TableFrameWithInputOutputBox(TableFrame):
                     cell.config(foreground='black')
                 continue
             name = input_btn.column_name(col)
-            if (heading and heading != name and
+            if ';' in heading:
+                # it cannot be an input or output, but it needs its name to
+                # be the categorical category; the heading stays red
+                if (not name and heading not in self.current_categories and
+                        self._can_be_used(col)):
+                    self._set_name(col, heading)
+            elif (heading and heading != name and
                     validate_category_name(heading, col,
                                            self.current_categories)):
                 cell.config(foreground='black')
                 cell.notify_observers(CHANGE_CATEGORY_NAME, 2, col + 2)
                 renamed = renamed or bool(name)
         return renamed
+
+    def _set_name(self, col, name):
+        ''' Gives a column of values a name in current_categories.
+        '''
+        names = self.current_categories
+        names.extend([''] * (col + 1 - len(names)))
+        names[col] = name
 
     def _can_be_used(self, col):
         ''' Returns True if a column of values has at least one value and
@@ -1204,7 +1236,8 @@ class ObserverCheckbutton(Checkbutton):
         ''' Changes state of Checkbutton when data or categories were modified.
             Also modifies current_categories if needed.
             This widget becomes disabled if invalid category name value or input
-            data value were provided by user, unless the column is chosen.
+            data value were provided by user, unless the column is chosen. It
+            is also disabled for a column whose name has a semicolon.
 
             Args:
                 entry (SelfValidatingEntry): Entry widget whose content was
@@ -1300,12 +1333,21 @@ class ObserverCheckbutton(Checkbutton):
             return
         if (not self.column_name(internal_col) and
                 category_name not in self.current_categories):
+            if ';' in category_name:
+                # nothing else puts a column added by the user in the list
+                # for such a heading
+                while len(self.current_categories) <= internal_col:
+                    self.current_categories.append('')
             assert internal_col < len(self.current_categories)
             self.current_categories[internal_col] = category_name
         name = self.column_name(internal_col)
         if name != category_name and not self.is_ticked():
             # another column has this heading, or it cannot be used
             self.disable(internal_col)
+            return
+        if ';' in name and not self.is_ticked():
+            # it keeps its name, so that it can be the categorical category
+            self.config(state=DISABLED)
             return
         self.config(state=NORMAL)
         if name and entry_state != CELL_DESTROY and self.var.get() == 1:
@@ -1427,7 +1469,10 @@ class FollowingObserverCheckbutton(ObserverCheckbutton):
         if col - 2 != self.get_column():
             return  # see ObserverCheckbutton.change_state_if_needed
         if str(self.main_box.cget('state')) == DISABLED:
-            self.disable(col - 2)
+            if ';' in self.column_name(col - 2):
+                self.config(state=DISABLED)  # main_box kept the name
+            else:
+                self.disable(col - 2)
         else:
             self.config(state=NORMAL)
             name = self.column_name(col - 2)
