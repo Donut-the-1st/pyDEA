@@ -1,3 +1,4 @@
+import itertools
 import pulp
 import pytest
 import os
@@ -127,6 +128,25 @@ def test_create_bounds():
         parsed_bounds = dea_utils.create_bounds(invalid_bounds, categories)
     assert str(excinfo.value) == ('Weight restriction <I2 >= O1> needs a '
                                   'number as its bound, not <I2>')
+
+
+@pytest.mark.parametrize('lines', itertools.permutations(
+    ['I1 >= 0.22', '0.01 <= I1', 'I1 <= 5', 'I1 <= 7']))
+def test_the_stricter_of_repeated_bounds_is_used(lines):
+    assert dea_utils.create_bounds(lines, {'I1'}) == {'I1': (0.22, 5)}
+
+
+@pytest.mark.parametrize('lines', itertools.permutations(
+    ['I1/I2 >= 0.22', '0.01 <= I1/I2', 'I1/I2 <= 5', '7 >= I1 / I2']))
+def test_the_stricter_of_repeated_ratio_bounds_is_used(lines):
+    assert dea_utils.create_bounds(lines, {'I1', 'I2'}) == {
+        ('I1', 'I2'): (0.22, 5)}
+
+
+def test_repeated_bounds_of_0_and_below():
+    lines = ['I1 >= -1', 'I1 >= 0', 'I1 <= 0', 'I1 <= 3']
+    for order in (lines, lines[::-1]):
+        assert dea_utils.create_bounds(order, {'I1'}) == {'I1': (0, 0)}
 
 
 @pytest.mark.parametrize('constraint, message', [

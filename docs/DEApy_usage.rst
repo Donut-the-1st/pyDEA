@@ -381,6 +381,10 @@ Note that *Validate weight restrictions* does not check for conflicting
 weight restrictions. Hence, you might get infeasible solutions! If that
 happens and you have weight restrictions, carefully review those.
 
+If there are two lower or two upper bounds of the same type on the same
+category or price ratio, the stricter is used: the larger lower bound or the
+smaller upper bound.
+
 Application Colour
 ~~~~~~~~~~~~~~~~~~
 
