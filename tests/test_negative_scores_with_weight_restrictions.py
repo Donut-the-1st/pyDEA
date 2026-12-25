@@ -144,6 +144,34 @@ def test_output_orientation_is_not_affected(dea_form, data_file):
         assert 0 < solution.get_efficiency_score(code) <= 1
 
 
+def _solve_ratio(tmp_path, dea_form, rts):
+    ''' Solves A (x 1, y 1) and B (x 1, y 3) with y/x >= 1, input
+        orientation. The input is normalised to v = 1, so u >= 1, and B
+        needs 3 * u - v + u0 <= 0.
+    '''
+    path = tmp_path / 'price_ratio.csv'
+    path.write_text('DMU,x,y\nA,1,1\nB,1,3\n')
+    params = _params(str(path), dea_form, rts=rts)
+    params.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', '')
+    params.update_parameter('PRICE_RATIO_RESTRICTIONS', 'y/x >= 1')
+    return _solve(params)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_price_ratio_without_a_valid_score(dea_form, tmp_path):
+    # CRS: u >= 1 and 3 * u <= 1 contradict each other, so no DMU has a
+    # score. VRS: u0 = 1 - 3 * u, so B's value is 1, and A's is at most
+    # u + u0 = 1 - 2 * u = -1
+    for rts, valid in (('CRS', {}), ('VRS', {'B': 1})):
+        solution, codes = _solve_ratio(tmp_path, dea_form, rts)
+        scores = {name: solution.get_efficiency_score(code)
+                  for name, code in codes.items()
+                  if solution.lp_status[code] == LP_STATUS_OPTIMAL}
+        assert scores == pytest.approx(valid)
+        if rts == 'VRS':
+            assert solution.lp_status[codes['A']] == LP_STATUS_NEGATIVE_SCORE
+
+
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])
 def test_run_writes_other_dmus(dea_form, data_file, tmp_path):
     output_dir = tmp_path / 'output'
