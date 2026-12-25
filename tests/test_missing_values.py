@@ -444,3 +444,65 @@ def test_super_efficiency_with_virtual_restriction_on_a_rare_input():
 def test_description_of_a_number_name_has_no_decimals():
     assert describe_missing_values([(2019.0, 'O1'), (2.5, 'I1')]) == (
         '2019 (no value for O1); 2.5 (no value for I1)')
+
+
+def _run_categorical(tmp_path, capsys, data, heading, mode):
+    ''' Runs the command line with the last column before any 'a' and 'b'
+        as the categorical variable. Returns the output and the scores.
+    '''
+    data_file = tmp_path / (heading + '.csv')
+    data_file.write_text(data.format(heading))
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1',
+            OUTPUT_CATEGORIES='O1', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', CATEGORICAL_CATEGORY=heading,
+            MISSING_VALUES=mode).items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / ('out ' + heading)
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    scores = {}
+    for result_dir in out_dir.iterdir():
+        text = (result_dir / 'EfficiencyScores.csv').read_text()
+        for line in text.splitlines():
+            cells = line.split(',')
+            if cells[0] in ('A', 'B', 'C', 'D'):
+                scores[cells[0]] = float(cells[1])
+    return output, scores
+
+
+CATEGORICAL_GAP = 'DMU,I1,O1,{0}\nA,2,3,1\nB,4,3,\nC,3,5,2\nD,5,6,2\n'
+# the columns a and b are not used by the model
+OTHER_GAP = ('DMU,I1,O1,{0},a,b\nA,2,3,1,1,1\nB,4,3,2,1,1\nC,3,5,2,,1\n'
+             'D,5,6,2,2,1\n')
+
+
+def test_categorical_name_with_semicolon_and_a_gap(tmp_path, capsys):
+    output, scores = _run_categorical(tmp_path, capsys, CATEGORICAL_GAP,
+                                      'a;b', 'leave out')
+    assert ('Warning: 1 DMU(s) left out because of missing values: B (no '
+            'value for a;b)' in output)
+    _, expected = _run_categorical(tmp_path, capsys, CATEGORICAL_GAP, 'ab',
+                                   'leave out')
+    assert sorted(scores) == ['A', 'C', 'D']
+    assert scores == expected
+
+
+@pytest.mark.parametrize('mode', ['leave out', 'dummy values'])
+def test_gaps_in_columns_named_like_parts_of_the_categorical_name(
+        tmp_path, capsys, mode):
+    output, scores = _run_categorical(tmp_path, capsys, OTHER_GAP, 'a;b',
+                                      mode)
+    assert 'Warning' not in output
+    assert scores == {'A': 1, 'B': 0.45, 'C': 1, 'D': 0.72}
+
+
+def test_categorical_name_with_semicolon_and_a_gap_with_dummy_values(
+        tmp_path, capsys):
+    output, scores = _run_categorical(tmp_path, capsys, CATEGORICAL_GAP,
+                                      'a;b', 'dummy values')
+    assert ('DMU <B> has no value for category <a;b>. Dummy values for '
+            'missing data cannot be used for this category' in output)
+    assert scores == {}

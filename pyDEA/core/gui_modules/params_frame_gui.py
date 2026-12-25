@@ -376,7 +376,7 @@ class ParamsFrame(Notebook):
                 self.table.claim_columns(
                     self.params.get_set_of_parameters('INPUT_CATEGORIES') |
                     self.params.get_set_of_parameters('OUTPUT_CATEGORIES') |
-                    self.params.get_set_of_parameters('CATEGORICAL_CATEGORY'))
+                    self.params.get_categorical_set())
             missing = self.add_categories(
                 'INPUT_CATEGORIES', self.input_categories_frame,
                 self.str_var_for_input_output_boxes.input_categories)

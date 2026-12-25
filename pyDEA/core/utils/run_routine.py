@@ -279,7 +279,7 @@ class RunMethodBase(object):
         logger = get_logger()
         inputs = params.get_set_of_parameters('INPUT_CATEGORIES')
         outputs = params.get_set_of_parameters('OUTPUT_CATEGORIES')
-        categorical = params.get_set_of_parameters('CATEGORICAL_CATEGORY')
+        categorical = params.get_categorical_set()
         used_categories = _used_categories(params)
         non_discretionary = params.get_set_of_parameters(
             'NON_DISCRETIONARY_CATEGORIES')
@@ -762,7 +762,7 @@ def _used_categories(params):
     '''
     return (params.get_set_of_parameters('INPUT_CATEGORIES') |
             params.get_set_of_parameters('OUTPUT_CATEGORIES') |
-            params.get_set_of_parameters('CATEGORICAL_CATEGORY'))
+            params.get_categorical_set())
 
 
 def has_crs_and_vrs(params):
