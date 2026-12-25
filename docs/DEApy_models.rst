@@ -339,10 +339,15 @@ Envelopment - input Orientation with weight restriction
    &\lambda_r,s^+_j,s^-_i\geq 0, r \in S, i \in I, j \in O.
    \end{array}
 
-A bound of 0 is used like any other bound. An upper bound of 0 fixes the weight at 0, so the
-input or output does not count, and an upper bound of 0 on a price ratio does this to the weight in its
-numerator. If this leaves out every input of an input-oriented model, or every output of an
-output-oriented model, no weights satisfy the constraints and the DMU has no score.
+A bound of 0 is used like any other bound. If a weight can't be negative, an upper bound of 0
+fixes it at 0, so the input or output does not count, and an upper bound of 0 on a price ratio
+does this to the weight in its numerator. If this leaves out every input of an input-oriented
+model, or every output of an output-oriented model, no weights satisfy the constraints and the
+DMU has no score.
+
+The weight of a weakly disposable category can be negative, so an upper bound of 0 does not fix
+it at 0: a lower bound of 0 is needed as well. For any other category, an upper bound of 0 in the
+multiplier model conflicts with a multiplier tolerance above 0, so that no DMU has a score.
 
 The following subsections show
 how this general form can be used to represent absolute, virtual and price ratio constraints.

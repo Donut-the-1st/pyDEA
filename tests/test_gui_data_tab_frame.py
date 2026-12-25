@@ -3895,9 +3895,8 @@ def test_a_restriction_with_the_comment_sign_is_saved_and_loaded(
         app, tmp_path, monkeypatch):
     _open_issue_data(app, tmp_path)
     _type_lines(app, 'I1 <= 5\nI2 <= 7 # note')
-    path = _write_params(tmp_path, _issue_file(tmp_path))
     app.params_frame.params.update_parameter('DATA_FILE',
-                                             str(tmp_path / 'issue.csv'))
+                                             str(_issue_file(tmp_path)))
     saved = tmp_path / 'saved.txt'
     warnings = _save_params(app, saved)
     assert len(warnings) == 1 and '<I2 <= 7 # note>' in warnings[0]

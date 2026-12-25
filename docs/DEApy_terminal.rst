@@ -70,7 +70,9 @@ File ``DEA_example_data_params.txt``:
 Each line holds one parameter, as ``<NAME> {value}``. ``#`` starts a
 comment that runs to the end of the line, except between the braces, where
 it is part of the value, so that names and file paths can contain it (for
-example ``<INPUT_CATEGORIES> {# Doctors;Nurses} # the staff``).
+example ``<INPUT_CATEGORIES> {# Doctors;Nurses} # the staff``). A ``}``
+inside a value ends the part in which ``#`` is protected, so a ``#`` after it
+starts a comment.
 
 ``<RETURN_TO_SCALE>`` holds one or more of ``CRS``, ``VRS``, ``NIRS`` and
 ``NDRS``, separated by semicolons (for example ``{CRS;VRS;NIRS}``). One
