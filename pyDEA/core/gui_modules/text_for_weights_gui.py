@@ -250,6 +250,20 @@ class TextForWeights(Frame):
         # marked because its category is not chosen
         return names, inputs | outputs if inputs and outputs else names
 
+    def find_problems(self):
+        ''' Checks the weight restrictions in the parameters.
+
+            Returns:
+                list of tuple of str, str: each restriction that cannot be
+                    used, with the reason.
+        '''
+        names, chosen = self._names_and_chosen()
+        problems = [(text, check_restriction(text, self.param_name, names,
+                                             chosen))
+                    for text in self.params.get_list_of_parameters(
+                        self.param_name)]
+        return [(text, problem) for text, problem in problems if problem]
+
     def check_lines(self):
         ''' Checks all weight restrictions, marks the lines that cannot be
             used and says why. The parameters do not change.

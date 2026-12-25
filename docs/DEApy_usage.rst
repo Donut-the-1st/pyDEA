@@ -395,6 +395,10 @@ also if it can't be used. When a chosen column is renamed, its restrictions get
 the new name. Restrictions that already used that name for another column are
 left out, with a message. Loading new data empties the editor.
 
+Loading a parameters file with its data shows all its restrictions, and saving
+the parameters saves all lines of the editor. In both cases, a message names
+the restrictions that can't be used.
+
 Note that *Validate weight restrictions* does not check for conflicting
 weight restrictions. Hence, you might get infeasible solutions! If that
 happens and you have weight restrictions, carefully review those.

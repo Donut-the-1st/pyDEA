@@ -5,7 +5,6 @@ from tkinter.ttk import Button, Frame, LabelFrame
 from tkinter import N, W, S, E
 
 from pyDEA.core.data_processing.parameters import renamed_value
-from pyDEA.core.utils.dea_utils import create_bounds
 from pyDEA.core.gui_modules.text_for_weights_gui import TextForWeights
 from pyDEA.core.gui_modules.scrollable_frame_gui import VerticalScrolledFrame
 
@@ -106,9 +105,9 @@ class WeightFrame(Frame):
                                       sticky=N+W)
 
     def add_weights(self):
-        ''' Adds weight restrictions stored in params to the appropriate
-            text widgets if such weight restrictions can be parsed and
-            contain categories that are also present in current_categories.
+        ''' Shows all weight restrictions stored in params in the
+            appropriate text widgets, in the order written, and marks those
+            that cannot be used.
         '''
         self.remove_all_weights()
         self._add_given_weights(self.abs_weights, 'ABS_WEIGHT_RESTRICTIONS')
@@ -116,6 +115,24 @@ class WeightFrame(Frame):
                                 'VIRTUAL_WEIGHT_RESTRICTIONS')
         self._add_given_weights(self.price_ratio_weights,
                                 'PRICE_RATIO_RESTRICTIONS')
+        self.check_lines()
+
+    def describe_problems(self):
+        ''' Returns a message for each weight restriction in the parameters
+            that cannot be used.
+
+            Returns:
+                list of str: the messages.
+        '''
+        messages = []
+        for text_widget in self._text_widgets():
+            for text, problem in text_widget.find_problems():
+                # not all reasons end with a full stop
+                messages.append(
+                    "The weight restriction <{0}> can't be used: {1}. Run "
+                    'stops until it is corrected or deleted.'.format(
+                        text, problem.removesuffix('.')))
+        return messages
 
     def _add_given_weights(self, text_widget, weights_name):
         ''' Adds given weight restrictions to a given text widget.
@@ -133,20 +150,9 @@ class WeightFrame(Frame):
                 >>> self._add_given_weights(self.abs_weights,
                     'ABS_WEIGHT_RESTRICTIONS')
         '''
-        weights = self.params.get_set_of_parameters(weights_name)
-        shown = []
+        weights = self.params.get_list_of_parameters(weights_name)
+        text_widget.show_lines(weights)
         if weights:
-            for weight in weights:
-                weight_as_list = []
-                weight_as_list.append(weight)
-                try:
-                    create_bounds(weight_as_list, self.current_categories)
-                except ValueError:
-                    pass  # everything that we cannot parse is ignored
-                else:
-                    shown.append(weight)
-        text_widget.show_lines(shown)
-        if shown:
             self.parent.change_weight_tab_name('Weights editor*')
 
     def remove_all_weights(self):

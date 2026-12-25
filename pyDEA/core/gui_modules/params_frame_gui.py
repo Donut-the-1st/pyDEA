@@ -198,7 +198,7 @@ class ParamsFrame(Notebook):
         if TEXT_FOR_PARAMS_LBL in file_name:
             file_name = file_name[len(TEXT_FOR_PARAMS_LBL):]
         if file_name:
-            write_parameters_to_file(self.params, file_name)
+            self._save_params_to(file_name)
         else:
             self.on_save_params_as()
 
@@ -209,7 +209,23 @@ class ParamsFrame(Notebook):
         '''
         file_name = self._get_file_name_to_save()
         if file_name:
-            write_parameters_to_file(self.params, file_name)
+            self._save_params_to(file_name)
+
+    def _save_params_to(self, file_name):
+        ''' Saves the parameters, with all lines of the weights editor, and
+            warns about the weight restrictions that cannot be used.
+        '''
+        self.weight_tab.on_validate_weights()
+        write_parameters_to_file(self.params, file_name)
+        problems = self.weight_tab.describe_problems()
+        if problems:
+            self.show_save_warning('\n'.join(problems))
+
+    def show_save_warning(self, message):
+        ''' Shows a warning about saved parameters. This method is
+            overridden in unit tests.
+        '''
+        showwarning('Warning', message)
 
     def _get_file_name_to_save(self):
         ''' Calls asksaveasfilename dialogue. This method is overridden
@@ -262,13 +278,15 @@ class ParamsFrame(Notebook):
 
     def _warn_about_columns(self):
         ''' After data was loaded with parameters, warns about the names
-            that the data does not have and the chosen columns that have a
-            value that cannot be used.
+            that the data does not have, the weight restrictions that cannot
+            be used, and the chosen columns that have a value that cannot be
+            used.
         '''
         if self.table is None or self._missing_names is None:
             return
         messages = ['The parameters name <{0}>, which is not in the data.'.
                     format(name) for name in self._missing_names]
+        messages.extend(self.weight_tab.describe_problems())
         messages.extend(self.table.describe_repeated_headings())
         bad_cells = self.table.describe_bad_chosen_cells()
         if bad_cells:

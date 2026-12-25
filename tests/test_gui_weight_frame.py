@@ -39,7 +39,7 @@ def test_add_given_weights_invalid(weight_frame):
         weight_frame.virtual_weights, 'VIRTUAL_WEIGHT_RESTRICTIONS')
     assert weight_frame.parent.weight_frame_name == 'Weights editor*'
     text = weight_frame.virtual_weights.text.get('1.0', END)
-    assert 'I1 = 0.1' not in text and '0.5 >= I2' in text
+    assert 'I1 = 0.1' in text and '0.5 >= I2' in text
     assert weight_frame.abs_weights.text.get('1.0', END) == '\n'
     assert weight_frame.price_ratio_weights.text.get('1.0', END) == '\n'
 
@@ -110,13 +110,20 @@ def test_on_validate_weights(weight_frame):
     assert weight_frame.params.get_parameter_value(
         'VIRTUAL_WEIGHT_RESTRICTIONS') == 'I1 = 0.1; 0.5 >= I2'
     assert weight_frame.parent.weight_frame_name == 'Weights editor*'
+    text = weight_frame.virtual_weights.text
+    assert text.get('1.0', END) == 'I1 = 0.1\n0.5 >= I2\n\n'
+    assert [str(index) for index in text.tag_ranges('error')] == [
+        '1.0', '1.8']
+    notice = ("Some of the weight restrictions can't be used. Run stops until "
+              'they are corrected or deleted. For details, see the Weights '
+              'editor tab.')
+    assert weight_frame.weights_status_str.get() == notice
+    text.delete('1.0', '2.0')
+    weight_frame.on_validate_weights()
     assert weight_frame.weights_status_str.get() == ''
     weight_frame.abs_weights.insert_weight('I2 == 0')
     weight_frame.on_validate_weights()
-    assert weight_frame.weights_status_str.get(
-    ) == ("Some of the weight restrictions can't be used. Run stops until "
-          'they are corrected or deleted. For details, see the Weights '
-          'editor tab.')
+    assert weight_frame.weights_status_str.get() == notice
     weight_frame.abs_weights.text.delete(1.0, END)
     weight_frame.on_validate_weights()
     assert weight_frame.weights_status_str.get() == ''
