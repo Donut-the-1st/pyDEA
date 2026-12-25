@@ -2269,7 +2269,19 @@ def _choose(app, tmp_path, headings, inputs, absolute=(), ratios=()):
         for line in lines:
             text.text.insert('end', line + '\n')
     weights.on_validate_weights()
-    assert not weights.weights_status_str.get()
+    # only the lines that name a column that is not chosen fail
+    chosen = [headings[column - 1] for column in inputs] + [headings[-1]]
+    any_error = False
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        errors = [' '.join(name + ' is not chosen as an input or output.'
+                           for name in line.split()[0].split('/')
+                           if name not in chosen) for line in lines]
+        assert text.errors_strvar.get() == (''.join(
+            '* ' + error + '\n' if error else '\n' for error in errors)
+            if any(errors) else '')
+        any_error = any_error or any(errors)
+    assert bool(weights.weights_status_str.get()) == any_error
     return table
 
 
@@ -2812,3 +2824,51 @@ def test_save_after_save_as_over_a_sheet_of_nearly_the_same_name(
     assert _sheets(other) == {
         title: [['old', 1]],
         'Data1': [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 9, 3], ['C', 5, 5]]}
+
+
+def test_run_stops_on_restrictions_that_cannot_be_used(app, tmp_path,
+                                                       monkeypatch):
+    # I3 has a value that cannot be used, and I2 a missing one, about which
+    # nothing is said
+    table = _open(app, tmp_path,
+                  'DMU,I1,I2,I3,O1\nA,2,,5,1\nB,4,2,x,1\nC,3,3,1,1\n')
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 4, output=True)
+    weights = app.params_frame.weight_tab
+    text = 'Staf <= 0.05\nI1 <= 5\nI3 <= 1'
+    weights.abs_weights.text.insert('1.0', text)
+    assert _run_window(app, monkeypatch) == [
+        "2 weight restrictions can't be used. Correct or delete them, then "
+        'run again.\n'
+        'Absolute <Staf <= 0.05>: There is no column called Staf.\n'
+        'Absolute <I3 <= 1>: I3 is not chosen as an input or output.']
+    assert app.data_frame.solution_tab.model_solutions is None
+
+    def check_lines():
+        assert weights.abs_weights.text.get('1.0', 'end-1c') == text
+        assert [str(index) for index in
+                weights.abs_weights.text.tag_ranges('error')] == [
+                    '1.0', '1.12', '3.0', '3.7']
+        assert weights.abs_weights.errors_strvar.get() == (
+            '* There is no column called Staf.\n\n'
+            '* I3 is not chosen as an input or output.\n')
+        assert app.params_frame.params.get_list_of_parameters(
+            'ABS_WEIGHT_RESTRICTIONS') == ['Staf <= 0.05', 'I1 <= 5',
+                                           'I3 <= 1']
+    check_lines()
+    weights.on_validate_weights()
+    check_lines()
+
+
+def test_run_asks_for_inputs_and_outputs_before_restrictions(app, tmp_path,
+                                                             monkeypatch):
+    _open(app, tmp_path, GOOD)
+    weights = app.params_frame.weight_tab
+    weights.abs_weights.text.insert('1.0', 'I1 <= 5')
+    assert _run_window(app, monkeypatch) == [
+        'Both input and output categories must be specified']
+    assert weights.abs_weights.text.tag_ranges('error') == ()
+    assert weights.weights_status_str.get() == ''
+    assert app.params_frame.params.get_parameter_value(
+        'ABS_WEIGHT_RESTRICTIONS') == 'I1 <= 5'

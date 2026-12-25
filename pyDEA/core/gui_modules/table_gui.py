@@ -975,6 +975,12 @@ class TableFrameWithInputOutputBox(TableFrame):
             cell.text_value.get().strip() != input_btn.column_name(col) or
             self._has_bad_value(col)))
 
+    def all_headings(self):
+        ''' Returns the headings of all columns of values that have one, also
+            of the columns that cannot be used.
+        '''
+        return [heading for heading in _headings(self.cells[0]) if heading]
+
     def headed_rows(self):
         ''' Returns the rows of data with only the values of the columns that
             have a heading, see without_blank_headings.

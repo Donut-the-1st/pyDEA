@@ -310,9 +310,22 @@ class Parameters:
             Returns:
                 set of str: set of parsed parameter values.
         '''
+        return set(self.get_list_of_parameters(param_name, delimiter))
+
+    def get_list_of_parameters(self, param_name, delimiter=';'):
+        ''' Returns the same values as get_set_of_parameters, in the order
+            in which they are written, with repeated ones.
+
+            Args:
+                param_name (str): parameter name.
+                delimiter (str, optional): delimiter. Defaults to semicolon.
+
+            Returns:
+                list of str: list of parsed parameter values.
+        '''
         params_as_str = self.get_parameter_value(param_name)
-        return set([elem.strip() for elem in params_as_str.split(delimiter)
-                    if elem.strip()])
+        return [elem.strip() for elem in params_as_str.split(delimiter)
+                if elem.strip()]
 
     def copy_all_params(self, params_from):
         ''' Copies all parameter values from a given parameter object.

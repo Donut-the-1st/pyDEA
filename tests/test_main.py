@@ -206,6 +206,69 @@ def test_main_returns_1_when_peel_the_onion_stops_early(tmp_path, capsys):
     assert (tmp_path / 'out' / 'OnionRank.csv').exists()
 
 
+THREE_COLUMNS = 'DMU,x,y,z\nA,1,10,3\nB,4,1,2\nC,,5,1\n'
+
+
+def _shown_messages(capsys):
+    ''' Returns what main printed after the parameters.
+    '''
+    return [line for line in capsys.readouterr().out.splitlines()
+            if not line.startswith(('Params file', '<'))]
+
+
+def test_main_stops_on_restrictions_that_cannot_be_used(tmp_path, capsys):
+    params_file = _write_run(
+        tmp_path, THREE_COLUMNS,
+        ABS_WEIGHT_RESTRICTIONS='z <= 1; x <= 5; Staf <= 0.05')
+    assert main(params_file, 'csv') == 1
+    # nothing about C, which has a missing value
+    assert _shown_messages(capsys) == [
+        "2 weight restrictions can't be used. Correct or delete them, then "
+        'run again.',
+        'Absolute <z <= 1>: z is not chosen as an input or output.',
+        'Absolute <Staf <= 0.05>: There is no column called Staf.']
+    assert not (tmp_path / 'out').exists()
+
+
+def test_main_asks_for_inputs_and_outputs_before_restrictions(tmp_path,
+                                                              capsys):
+    params_file = _write_run(tmp_path, THREE_COLUMNS, OUTPUT_CATEGORIES='',
+                             ABS_WEIGHT_RESTRICTIONS='Staf <= 0.05')
+    assert main(params_file, 'csv') == 1
+    assert _shown_messages(capsys) == [
+        'Warning: 1 DMU(s) left out because of missing values: '
+        'C (no value for x)',
+        'Both input and output categories must be specified']
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_contradicting_bounds_run_without_a_valid_score(tmp_path, dea_form):
+    params_file = _write_run(
+        tmp_path, 'DMU,I1,O1\nA,1,10\nB,4,1\n', DEA_FORM=dea_form,
+        INPUT_CATEGORIES='I1', OUTPUT_CATEGORIES='O1',
+        MULTIPLIER_MODEL_TOLERANCE='0', RETURN_TO_SCALE='CRS',
+        ABS_WEIGHT_RESTRICTIONS='I1 >= 5; I1 <= 1')
+    assert main(params_file, 'csv') == 0
+    with open(tmp_path / 'out' / 'EfficiencyScores.csv', encoding='utf-8-sig',
+              newline='') as stream:
+        rows = [row for row in csv.reader(stream) if row]
+    expected = 'Unbounded' if dea_form == 'env' else 'Infeasible'
+    assert [row[:2] for row in rows[2:]] == [['A', expected], ['B', expected]]
+
+
+@pytest.mark.parametrize('restriction, messages', [
+    ('x <= 5', ['SBM cannot be combined with weight restrictions']),
+    ('Staf <= 5', ["1 weight restriction can't be used. Correct or delete "
+                   'it, then run again.',
+                   'Absolute <Staf <= 5>: There is no column called Staf.'])])
+def test_sbm_with_restrictions(tmp_path, capsys, restriction, messages):
+    params_file = _write_run(tmp_path, 'DMU,x,y\nA,1,10\nB,4,1\n',
+                             MODEL_TYPE='SBM',
+                             ABS_WEIGHT_RESTRICTIONS=restriction)
+    assert main(params_file, 'csv') == 1
+    assert _shown_messages(capsys) == messages
+
+
 @pytest.mark.parametrize('data, exit_code', [
     ('DMU,x,y\nA,1,10\nB,4,1\n', 0), (TEXT_CELL, 1)], ids=['good', 'error'])
 def test_command_line_exit_code(tmp_path, data, exit_code):

@@ -114,7 +114,9 @@ def test_on_validate_weights(weight_frame):
     weight_frame.abs_weights.insert_weight('I2 == 0')
     weight_frame.on_validate_weights()
     assert weight_frame.weights_status_str.get(
-    ) == 'Some of the weight restrictions cannot be parsed. \nFor error details, see Weights editor tab.'
+    ) == ("Some of the weight restrictions can't be used. Run stops until "
+          'they are corrected or deleted. For details, see the Weights '
+          'editor tab.')
     weight_frame.abs_weights.text.delete(1.0, END)
     weight_frame.on_validate_weights()
     assert weight_frame.weights_status_str.get() == ''

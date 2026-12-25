@@ -37,6 +37,10 @@ The exit code is 0 if the run shows no error, also when it shows warnings,
 and 1 if it shows one. A *peel the onion* run that stops early still writes
 its results, and returns 1.
 
+The run stops before anything is solved if a weight restriction can't be used,
+for example because it names a column that isn't an input or output. The message
+lists each such restriction with the reason.
+
 Sample parameter file
 ---------------------
 
