@@ -115,10 +115,12 @@ def test_negative_score_gets_own_status(dea_form, data_file):
 
 
 def test_negative_score_with_two_phase(data_file):
-    solution, codes = _solve(_params(data_file, 'env',
-                                     maximize_slacks='yes'))
-    # phase 2 is not solved for B, so its status is not overwritten
-    _check_solution(solution, codes, {'A': 1, 'C': 0})
+    with pytest.raises(ValueError) as excinfo:
+        _solve(_params(data_file, 'env', maximize_slacks='yes'))
+    assert str(excinfo.value) == (
+        "Two phase can't be used with absolute or virtual weight "
+        'restrictions, because its peers and targets would be wrong. Turn '
+        'off two phase, or remove the restrictions.')
 
 
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])
