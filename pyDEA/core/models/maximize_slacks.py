@@ -6,11 +6,19 @@ import pulp
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
 from pyDEA.core.utils.dea_utils import solve_lp
-from pyDEA.core.utils.lp_utils import (LP_STATUS_OPTIMAL, add_to_constraint,
-                                      get_constraint)
+from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
+                                      LP_STATUS_OPTIMAL, LP_STATUS_UNBOUNDED,
+                                      add_to_constraint, get_constraint)
 
 # relative tolerance used to fix the phase-1 objective variable in phase 2
 PHASE_ONE_OBJECTIVE_TOLERANCE = 1e-7
+
+# written on the Targets sheet for each DMU it applies to
+UNBOUNDED_SECOND_PHASE_NOTE = (
+    'The second phase has no solution, because a slack can grow without '
+    'limit. A price ratio restriction can cause this, for example if a bound '
+    'of 0 gives a category a weight of 0. The scores of the first phase are '
+    'not affected.')
 
 
 class MaximizeSlacksModel(EnvelopmentModelBase):
@@ -27,6 +35,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
                 two-phase model.
             second_solution (Solution): solution obtained after second
                 phase.
+            has_price_ratios (bool): True if the model has price ratio
+                restrictions.
 
         Args:
             model (EnvelopmentModelBase): envelopment model.
@@ -34,6 +44,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
                 of weakly disposal categories. Defaults to None.
             non_discretionary_categories (set of str, optional): set
                 of non-discretionary categories. Defaults to None.
+            has_price_ratios (bool, optional): True if the model has price
+                ratio restrictions. Defaults to False.
 
         Note:
             As in Banker & Morey (1986) and Cooper, Seiford & Tone, the
@@ -43,7 +55,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             between target and original value on the Targets sheet.
     '''
     def __init__(self, model, weakly_disposable_categories=None,
-                 non_discretionary_categories=None):
+                 non_discretionary_categories=None,
+                 has_price_ratios=False):
         excluded = set(weakly_disposable_categories or ()).union(
             non_discretionary_categories or ())
         input_categories = model.input_data.input_categories
@@ -54,6 +67,7 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             excluded)
         self.model = model
         self.second_solution = None
+        self.has_price_ratios = has_price_ratios
 
     def __getattr__(self, name):
         return getattr(self.model, name)
@@ -72,7 +86,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             Note:
                 With price ratio restrictions (absolute and virtual weight
                 restrictions are refused), their extra variables stay in the
-                copied constraints and only restrict feasibility in phase 2.
+                copied constraints. Phase 2 can then be unbounded, and the DMU
+                gets a note that says so.
         '''
         self.model.run_for_one_DMU(dmu_code, model_solution)
         assert self.second_solution is not None
@@ -109,6 +124,12 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
                     lambda_variables[dmu] = var.varValue
             self.second_solution.add_lambda_variables(dmu_code,
                                                       lambda_variables)
+        elif self.has_price_ratios and lp_status in (
+                LP_STATUS_UNBOUNDED, LP_STATUS_INFEASIBLE_OR_UNBOUNDED):
+            # the solution of phase 1 is feasible in phase 2. A DMU with
+            # outputs but no inputs can be the cause too
+            self.second_solution.add_numerical_warning(
+                dmu_code, UNBOUNDED_SECOND_PHASE_NOTE)
 
     def _create_phase_two_lp(self, dmu_code):
         ''' Creates the phase-2 LP from the phase-1 LP that has just been
