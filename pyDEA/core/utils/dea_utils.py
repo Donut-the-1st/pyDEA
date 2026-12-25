@@ -1332,7 +1332,7 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
 def create_bounds(constraints, categories):
     ''' Creates proper data structures after parsing all constraints. If
         there are several lower or several upper bounds on the same category
-        or price ratio, the strictest is used, see bounds_of.
+        or price ratio, one of them is returned, see bounds_of.
 
         Args:
             constraints (list of str): list of constraints to parse.
