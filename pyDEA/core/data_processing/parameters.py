@@ -340,6 +340,17 @@ class Parameters:
         return [elem.strip() for elem in params_as_str.split(delimiter)
                 if elem.strip()]
 
+    def get_categorical_set(self):
+        ''' Returns the name of the categorical category in a set, an empty
+            set if there is none. It is one name, also with a semicolon in
+            it.
+
+            Returns:
+                set of str: the set.
+        '''
+        name = self.get_parameter_value('CATEGORICAL_CATEGORY').strip()
+        return {name} if name else set()
+
     def copy_all_params(self, params_from):
         ''' Copies all parameter values from a given parameter object.
 
@@ -432,7 +443,10 @@ class Parameters:
         new_values = {}
         for param_name in CATEGORICAL_AND_DATA_FIELDS:
             if param_name != 'DATA_FILE' and param_name != 'OUTPUT_FILE':
-                param_values = self.get_list_of_parameters(param_name)
+                if param_name == 'CATEGORICAL_CATEGORY':
+                    param_values = self.get_categorical_set()  # one name
+                else:
+                    param_values = self.get_list_of_parameters(param_name)
                 new_param_value = ''
                 for val in param_values:
 

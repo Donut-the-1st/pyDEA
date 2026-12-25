@@ -3522,3 +3522,37 @@ def test_loading_without_data_keeps_the_typed_lines(app, tmp_path):
     assert _lines(app) == 'Staf <= 1\n\nI1 <= 5'
     _save_params(app, tmp_path / 'saved.txt')
     assert _file_value(tmp_path / 'saved.txt') == 'Staf <= 1; I1 <= 5'
+
+
+SEMICOLON = 'DMU,I1,O1,a;b,a,b\nA,2,1,1,5,9\nB,4,3,2,4,8\nC,3,1,1,3,1\nD,6,3,2,2,2\n'
+
+
+def _categorical(app):
+    return app.params_frame.params.get_parameter_value('CATEGORICAL_CATEGORY')
+
+
+def test_parameters_name_a_categorical_column_with_a_semicolon(app, tmp_path,
+                                                               monkeypatch):
+    # with a value that cannot be used, the column gets its name only from
+    # the parameters
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,O1,a;b\nA,2,1,x\nB,4,3,2\n')
+    warnings = _load_restrictions(app, _write_params(
+        tmp_path, data_file, 'I1', 'O1', CATEGORICAL_CATEGORY='a;b'))
+    assert warnings == [
+        'DMU <A> has <x> for category <a;b>, which is not a number. Correct '
+        'it, or stop using a;b.']
+    assert app.current_categories[:3] == ['I1', 'O1', 'a;b']
+    assert app.params_frame.options_frame.combobox_text_var.get() == 'a;b'
+    assert _categorical(app) == 'a;b'
+
+
+def test_a_categorical_name_with_a_semicolon_stays_whole(app, tmp_path,
+                                                         monkeypatch):
+    table = _open(app, tmp_path, SEMICOLON)
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    app.params_frame.options_frame.combobox_text_var.set('a;b')
+    table.cells[0][1].text_value.set('Staff')
+    assert _categorical(app) == 'a;b'
+    assert _run_window(app, monkeypatch) == []

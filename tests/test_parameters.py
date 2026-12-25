@@ -327,3 +327,13 @@ def test_leave_out_restrictions_keeps_the_order_and_the_bounds():
     # 0.05 is the bound of the column called 1
     p.update_parameter('ABS_WEIGHT_RESTRICTIONS', '1 >= 0.05')
     assert p.leave_out_restrictions({'0.05'}, ['1']) == []
+
+
+def test_change_category_names_keeps_a_categorical_name_whole():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1')
+    p.update_parameter('CATEGORICAL_CATEGORY', 'a;b')
+    p.change_category_names({'i1': 'i2'})
+    assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'a;b'
+    p.change_category_names({'a;b': 'ab'})
+    assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'ab'
