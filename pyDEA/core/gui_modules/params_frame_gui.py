@@ -107,8 +107,15 @@ class ParamsFrame(Notebook):
         self.enable_traversal()
         self._create_params_tab()
         self.weight_tab = WeightFrame(self, self.current_categories,
-                                      self.params, weights_status_str)
+                                      self.params, weights_status_str,
+                                      get_headings=self.get_headings)
         self.add(self.weight_tab, text='Weights editor')
+
+    def get_headings(self):
+        ''' Returns the headings of all columns of the data, also of those
+            that cannot be used; none without a table.
+        '''
+        return [] if self.table is None else self.table.all_headings()
 
     def change_weight_tab_name(self, new_name):
         ''' Changes name of weights editor tab.
