@@ -271,3 +271,103 @@ def test_value_without_a_name_beside_a_note_stops_the_run(tmp_path, capsys):
         tmp_path, ',DMU,I1,O1\n,A,2,3\n,,4,\nSource: Stats NZ\n'))
     assert output == 'Row 3 has no DMU name.\n'
     assert written == []
+
+
+def _scores(written):
+    return (written[0] / 'EfficiencyScores.csv').read_text('utf-8-sig')
+
+
+def test_column_without_heading_is_warned_about_and_not_used(tmp_path,
+                                                            capsys):
+    (tmp_path / 'with').mkdir()
+    (tmp_path / 'without').mkdir()
+    output, written = _run(tmp_path / 'with', capsys, _csv(
+        tmp_path / 'with', 'DMU,I1,,O1\nA,2,x,3\nB,1,-7,4\nC,3,,5\n'))
+    assert output.startswith(
+        'Warning: Column C has values but no heading, so it was not used.\n')
+    assert output.count('Warning') == 1
+    assert 'Successfully solved given DEA models.' in output
+    expected_output, expected = _run(tmp_path / 'without', capsys, _csv(
+        tmp_path / 'without', 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'))
+    assert 'Warning' not in expected_output
+    assert _scores(written) == _scores(expected)
+
+
+def test_dmu_with_values_only_without_a_heading_is_left_out(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1,\nA,2,3,\nB,1,4,\nTotal,,,7\n'))
+    assert 'Column D has values but no heading, so it was not used.' in output
+    assert ('1 DMU(s) left out because of missing values: '
+            'Total (no value for I1, O1)') in output
+    assert 'Total' not in _scores(written)
+
+
+@pytest.mark.parametrize('notes', [
+    ',,,,Source:,Stats NZ\n',
+    # two such rows are not a repeated name either
+    ',,,,Source:,Stats NZ\n\n,,,,Checked:,2025\n',
+])
+def test_nameless_row_without_values_under_a_heading_does_not_stop(
+        tmp_path, capsys, notes):
+    (tmp_path / 'with').mkdir()
+    (tmp_path / 'without').mkdir()
+    table = 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'
+    output, written = _run(tmp_path / 'with', capsys,
+                           _csv(tmp_path / 'with', table + '\n' + notes))
+    assert output.startswith(
+        'Warning: Column E has values but no heading, so it was not used.\n'
+        'Warning: Column F has values but no heading, so it was not used.\n'
+        '*')
+    assert 'Successfully solved given DEA models.' in output
+    _, expected = _run(tmp_path / 'without', capsys,
+                       _csv(tmp_path / 'without', table))
+    assert _scores(written) == _scores(expected)
+
+
+def test_nameless_row_with_a_value_under_a_heading_still_stops(tmp_path,
+                                                              capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,2,3\n,,4,,Source:,Stats NZ\n'))
+    assert output.endswith('Row 3 has no DMU name.\n')
+    assert written == []
+
+
+def test_lone_value_without_a_heading_does_not_stop(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,,O1\nA,2,5,3\nB,1,6,4\n,,7\n'))
+    assert output.startswith(
+        'Warning: Column C has values but no heading, so it was not used.\n*')
+    assert 'Successfully solved given DEA models.' in output
+    assert written
+
+
+@pytest.mark.parametrize('mode, message', [
+    ('', 'Warning: 2 DMU(s) left out because of missing values: '
+         'B (no value for I2); D (no value for O1, I1, I2)\n'),
+    ('dummy values',
+     'Warning: 1 DMU(s) left out because of no value for any input or for '
+     'any output: D (no value for O1, I1, I2)\n'
+     'Warning: 1 missing value(s) replaced by dummy values, which the models '
+     'leave out (Kuosmanen 2009): B (no value for I2)\n'),
+])
+def test_short_csv_rows_have_missing_values(tmp_path, capsys, mode, message):
+    # rows B and D end early; B still has an output
+    params = _params(_csv(
+        tmp_path, 'DMU,O1,I1,I2\nA,3,2,1\nB,4,1\nC,5,3,2\nD\n'),
+        inputs='I1;I2')
+    if mode:
+        params.update_parameter('MISSING_VALUES', mode)
+    RunMethodTerminal(params, '', 'csv', str(tmp_path)).run(params)
+    output = capsys.readouterr().out
+    assert output.startswith(message + '*')
+    assert 'Successfully solved given DEA models.' in output
+
+
+def test_title_left_of_the_names_is_not_read_as_a_category(tmp_path, capsys):
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'Bank data,,,\n,DMU,I1,O1\n,A,2,1\n,B,4,3\n'))
+    assert output == (
+        'Warning: Column C has values but no heading, so it was not used.\n'
+        'Warning: Column D has values but no heading, so it was not used.\n'
+        'Some of the input data is not correct: The data has no categories\n')
+    assert written == []

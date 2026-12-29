@@ -106,11 +106,13 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
     for values in data:
         for col, coeff in enumerate(values):
             val = coeff
-            # the first column has the DMU names, which are kept as typed
-            if col:
+            # the first column has the DMU names, which are kept as typed.
+            # True and False stay as they are, and so does what float()
+            # refuses, such as text or a date
+            if col and not isinstance(coeff, bool):
                 try:
                     val = float(coeff)
-                except ValueError:
+                except (TypeError, ValueError):
                     pass
             work_sheet.write(row_index, col, val)
         row_index += 1

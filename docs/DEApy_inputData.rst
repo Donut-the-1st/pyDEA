@@ -26,9 +26,10 @@ The Excel (.xlsx) or CSV file containing the data for the DEA
 analysis must have the following format, see Figure :ref:`fig-input-data`:
 
 -  Input and Output category names are in the first row of the
-   spreadsheet. *It is safest to use only words consisting of letters,
-   no special characters or numbers. Avoid spaces, especially leading
-   spaces*
+   spreadsheet, right of the column of DMU names. A cell left of that column
+   in the first row is not a category. *It is safest to use only words
+   consisting of letters, no special characters or numbers. Avoid spaces,
+   especially leading spaces*
 
 -  The first column contains DMU names (starting from the second row). It is
    the leftmost column that has anything in it, in the first row or below,
@@ -39,17 +40,29 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
 -  A note to the left of the table must be alone in its row (one cell). If
    another cell in that row is filled, the note's column is read as the DMU
    names, and a run stops because the other rows have no name. A note to the
-   right of the table, in a column without a heading, is ignored.
+   right of the table, alone in its row and in a column without a heading or
+   other values in rows with more than one filled cell, is ignored, also when
+   several such notes share a column.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
-   name and no values is ignored.
+   name and no values is ignored. Here and below, only values in columns with a
+   heading count: a row with no name whose only values are in columns without
+   one, such as a note of two cells right of the table, is left out of a run.
+
+-  A column right of the DMU names that has values but no heading is loaded
+   with an empty heading, and the window names it: it cannot be chosen until
+   you type a heading. On the command line a warning says that the column was
+   not used, and the run goes on. A cell that is alone in its row does not
+   make such a column, so a note to the right of the table is ignored. Once
+   the column is there, every value in it is kept.
 
 -  Every DMU needs a name of its own. A run stops and gives the rows of the
    DMUs that have no name or share one. Names are compared as text, so the
    number 1 and the text "1" are the same name. The rows are those of the
    file on the command line, and of the table (the headings are row 1) in
    the window. The window also gives the empty name cell of a row with
-   values a light red background.
+   values a light red background. A row has values here only if they are in
+   columns with a heading.
 
 -  Columns that contain empty or negative value cells will be loaded but
    disabled (greyed out).

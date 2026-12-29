@@ -8,6 +8,8 @@ import math
 from collections import OrderedDict
 from dataclasses import dataclass
 
+from openpyxl.utils import get_column_letter
+
 from pyDEA.core.data_processing.file_format import (
     detect_file_format, load_xlsx_workbook, XLSX)
 
@@ -22,10 +24,11 @@ class DataTable(object):
 
         Attributes:
             categories (list of str): names of the categories, from the
-                first non-empty row.
+                first non-empty row, '' for a column that has values but no
+                heading. Such a column is not used in a run.
             rows (list of list): one list per DMU: its name, then its value
-                for each category, '' for an empty cell. A row of a csv file
-                can end early and have fewer values.
+                for each category, '' for an empty cell, also for the cells
+                that a row of a csv file that ends early does not have.
             dmu_name (str): heading of the column of DMU names, '' if it has
                 none.
             sheet_name (str): name of the sheet the data was read from.
@@ -43,7 +46,8 @@ class DataTable(object):
 
 
 def read_data(file_name, sheet_name=''):
-    ''' Reads data from a given file, see read_data_table.
+    ''' Reads data from a given file, see read_data_table. Columns without
+        a heading are left out.
 
         Args:
             file_name (str): path to file with input data.
@@ -65,18 +69,47 @@ def read_data(file_name, sheet_name=''):
             ValueError: see read_data_table.
     '''
     table = read_data_table(file_name, sheet_name)
-    return table.categories, table.rows, table.dmu_name, table.sheet_name
+    categories = [category for category in table.categories
+                  if category != '']
+    rows = [row for row in without_blank_headings(table.rows,
+                                                  table.categories)
+            if not is_blank_row(row)]
+    return categories, rows, table.dmu_name, table.sheet_name
+
+
+def without_blank_headings(rows, headings):
+    ''' Returns rows of data with only the values of the columns that have a
+        heading: the values a run can use. A row that is then blank (see
+        is_blank_row) is not a DMU, so it needs no name.
+
+        Args:
+            rows (list of list): per row, the DMU name, then the values.
+            headings (list): heading of each column of values, '' if it has
+                none.
+
+        Returns:
+            list of list: one list per row of rows.
+    '''
+    return [row[:1] + [value for value, heading in zip(row[1:], headings)
+                       if heading != '']
+            for row in rows]
 
 
 def read_data_table(file_name, sheet_name=''):
     ''' Reads a given file as a table of DMUs and categories.
 
         The first non-empty row has the categories. The DMU names are in the
-        column found by find_dmu_col. A cell with only spaces is empty. A
-        later row is a DMU if it has a name or a value for some category.
-        A cell left of the names that is alone in its row, such as a note
-        below the table, is taken as the name of a DMU without values, so
-        that a run says it was left out.
+        column found by find_dmu_col, and the categories are right of it. A
+        cell with only spaces is empty. A later row is a DMU if it has a name
+        or a value in some column.
+
+        A column right of the names that has no heading, but has a value in a
+        row with more than one filled cell, is kept, with '' as its category.
+        A cell right of the names that is alone in its row, in a column that
+        has no heading and no such value, is a note, and is ignored. Left of
+        the names, a cell that is alone in its row, such as a note below the
+        table, is taken as the name of a DMU without values, so that a run
+        says it was left out.
 
         Args:
             file_name (str): path to file with input data.
@@ -103,33 +136,84 @@ def read_data_table(file_name, sheet_name=''):
     reader.open_file(file_name, sheet_name)
     all_rows = reader.get_rows()
     dmu_col = find_dmu_col(reader, all_rows)
-    categories = []
-    col_indexes = []
-    rows = []
-    row_numbers = []
+    headings = {}  # column index to category
+    data_rows = []  # (row number, row, indexes of its filled cells)
     dmu_name = ''
     header_found = False
     for row_number, row in enumerate(all_rows, start=1):
-        if not has_non_empty_cells(reader, row):
+        filled_cols = find_filled_cols(reader, row)
+        if not filled_cols:
             continue
         if not header_found:
             header_found = True
             categories, col_indexes = extract_categories(reader, row)
-            if col_indexes[0] == dmu_col:
-                dmu_name = categories.pop(0)
-                col_indexes.pop(0)
-        else:
-            # left of the DMU column there can only be a cell that is alone
-            # in its row (see find_dmu_col): it is taken as the name
-            name_col = min(dmu_col, find_first_non_empty_col(reader, row))
-            dmu, values, _ = extract_coefficients(reader, row, col_indexes,
-                                                  name_col)
-            if not is_blank_row([dmu] + values):
-                rows.append([dmu] + values)
-                row_numbers.append(row_number)
+            headings = dict(zip(col_indexes, categories))
+            dmu_name = headings.get(dmu_col, '')
+            # a heading left of the names, alone in its row as a title is,
+            # is not a category: values are only read right of the names
+            headings = {col: category for col, category in headings.items()
+                        if col > dmu_col}
+            continue
+        data_rows.append((row_number, row, filled_cols))
+    # columns right of the names without a heading that have a value beside
+    # other cells
+    headings.update({col: '' for _, _, filled_cols in data_rows
+                     if len(filled_cols) > 1 for col in filled_cols
+                     if col > dmu_col and col not in headings})
+    col_indexes = sorted(headings)
+    rows = []
+    row_numbers = []
+    for row_number, row, filled_cols in data_rows:
+        first_col = filled_cols[0]
+        if (len(filled_cols) == 1 and first_col > dmu_col
+                and first_col not in headings):
+            continue  # a note beside the table
+        # left of the DMU column there can only be a cell that is alone
+        # in its row (see find_dmu_col): it is taken as the name
+        name_col = min(dmu_col, first_col)
+        dmu, values, _ = extract_coefficients(reader, row, col_indexes,
+                                              name_col)
+        if not is_blank_row([dmu] + values):
+            # a csv row can end early
+            values += [''] * (len(col_indexes) - len(values))
+            rows.append([dmu] + values)
+            row_numbers.append(row_number)
     reader.close_file()
-    return DataTable(categories, rows, dmu_name, reader.get_sheet_name(),
-                     row_numbers, [col + 1 for col in col_indexes])
+    return DataTable([headings[col] for col in col_indexes], rows, dmu_name,
+                     reader.get_sheet_name(), row_numbers,
+                     [col + 1 for col in col_indexes])
+
+
+def column_letter(number):
+    ''' Returns the letter a spreadsheet gives a column: 'A' for 1, 'AA' for
+        27.
+
+        Args:
+            number (int): column, from 1.
+    '''
+    return get_column_letter(number)
+
+
+def describe_blank_headings(table, in_window):
+    ''' Describes the columns that have values but no heading.
+
+        Args:
+            table (DataTable): the data.
+            in_window (bool): True if a heading can be typed, False on the
+                command line, where the column is not used.
+
+        Returns:
+            list of str: one message for each such column.
+    '''
+    template = ('Column {0} has values but no heading. Type a heading to '
+                'use it.' if in_window else
+                'Column {0} has values but no heading, so it was not used.')
+    return [template.format(column_letter(number))
+            for index, (category, number)
+            in enumerate(zip(table.categories, table.column_numbers), start=1)
+            if category == '' and any(
+                index < len(row) and not is_missing_value(row[index])
+                for row in table.rows)]
 
 
 def fake_fnc(count):
@@ -665,11 +749,17 @@ def find_dmu_col(reader, rows):
         Returns:
             int: index of the column, None if every row is empty.
     '''
-    filled_cols = [[col for col, cell in enumerate(row)
-                    if is_filled(reader, cell)] for row in rows]
+    filled_cols = [find_filled_cols(reader, row) for row in rows]
     first_cols = ([cols[0] for cols in filled_cols if len(cols) > 1] or
                   [cols[0] for cols in filled_cols if cols])
     return min(first_cols, default=None)
+
+
+def find_filled_cols(reader, row):
+    ''' Returns the indexes of the cells of a row that have something in
+        them, see is_filled.
+    '''
+    return [col for col, cell in enumerate(row) if is_filled(reader, cell)]
 
 
 def find_first_non_empty_col(reader, row):
