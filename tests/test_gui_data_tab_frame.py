@@ -1,4 +1,5 @@
 import datetime
+from random import Random
 from tkinter import StringVar, Tk
 from tkinter.ttk import Frame, Style
 import os
@@ -1169,3 +1170,252 @@ def test_cancel_in_the_sheet_dialogue_after_loading_parameters(app, tmp_path):
     assert _window_state(app) == before
     assert data_tab.errors == []
     assert data_tab.data_from_params_file.get() == ''
+
+
+FOUR_COLUMNS = 'DMU,I,J,K,O\nA,2,10,100,7\nB,4,20,200,3\nC,5,30,300,5\n'
+
+
+def _solve(app, inputs, outputs):
+    """ Ticks the boxes of the named columns, solves VRS input oriented and
+        returns the score of each DMU.
+    """
+    table = app.data_frame.data_tab.table
+    for col in range(1, table.nb_cols):
+        for box, names in zip(table.get_check_boxes(col - 1),
+                              (inputs, outputs)):
+            if box.get_category() in names and box.var.get() == 0:
+                box.invoke()
+    return _scores(app)
+
+
+def _scores(app):
+    params = app.params_frame.params
+    for name, value in (('DEA_FORM', 'env'), ('RETURN_TO_SCALE', 'VRS'),
+                        ('ORIENTATION', 'input')):
+        params.update_parameter(name, value)
+    run = SolvingRunMethodGUIMock(app.data_frame.data_tab)
+    run.frame.construct_categories = app.construct_categories
+    run.run(params)
+    assert run.errors == []
+    solution = run.solutions[0]
+    return {solution._input_data.get_dmu_user_name(dmu): round(score, 6)
+            for dmu, score in solution.efficiency_scores.items()}
+
+
+def test_removing_an_unused_column_changes_no_score(app, tmp_path):
+    _load(app.data_frame.data_tab, tmp_path, FOUR_COLUMNS)
+    scores = {'A': 1, 'B': 0.875, 'C': 1}
+    assert _solve(app, ['I'], ['K']) == scores
+    app.data_frame.data_tab.table.remove_column(2)
+    assert _scores(app) == scores
+    assert app.current_categories == ['I', 'K', 'O']
+
+
+@pytest.mark.parametrize('columns', [
+    [1], [2], [4], [2, 2], [1, 3], [4, 3], [1, 1, 1]])
+def test_remove_columns_then_edit_and_save(data_tab, tmp_path, columns):
+    cells = _load(data_tab, tmp_path, FOUR_COLUMNS)
+    expected = [line.split(',') for line in FOUR_COLUMNS.split()]
+    for column in columns:
+        assert data_tab.table.remove_column(column)
+        for row in expected:
+            del row[column]
+    _check_table(data_tab, expected)
+    last = len(expected[0]) - 1
+    cells[2][last].text_value.set('8')
+    expected[2][last] = '8'
+    cells[0][last].text_value.set('New')
+    expected[0][last] = 'New'
+    _check_table(data_tab, expected)
+    data_tab.file_to_save = str(tmp_path / 'saved.xlsx')
+    data_tab.save_data_as()
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    _check_table(data_tab, expected)
+
+
+def _number(value):
+    return value if value == '' else float(value)
+
+
+def _check_table(data_tab, expected, start=0):
+    """ Compares the table with rows of text, the headings first: what is
+        shown from data row start on, and the data a run and a save use.
+    """
+    table = data_tab.table
+    headings, rows = expected[0], expected[1:]
+    nb_cols = len(headings)
+    assert table.nb_cols == nb_cols
+    assert len(table.frames) == len(table.col_checkboxes) == nb_cols - 1
+    for col, frame in enumerate(table.frames):
+        assert int(frame.grid_info()['column']) == col + 2
+    for row_index, row_cells in enumerate(table.cells):
+        assert len(row_cells) == nb_cols
+        for col, cell in enumerate(row_cells):
+            assert int(cell.grid_info()['column']) == col + 1
+    assert [cell.get() for cell in table.cells[0]] == headings
+    for row_index, row_cells in enumerate(table.cells[1:]):
+        data_row = start + row_index
+        shown = [cell.get() for cell in row_cells]
+        if data_row < len(rows):
+            assert shown[0] == rows[data_row][0]
+            assert ([_number(value) for value in shown[1:]] ==
+                    [_number(value) for value in rows[data_row][1:]])
+            assert [(cell.data_row, cell.data_column)
+                    for cell in row_cells] == [
+                        (data_row, col) for col in range(nb_cols)]
+        else:
+            assert shown == [''] * nb_cols
+            assert [cell.data_row for cell in row_cells] == [-1] * nb_cols
+    assert [[str(row[0])] + [_number(value) for value in row[1:]]
+            for row in data_tab.data] == [
+                [row[0]] + [_number(value) for value in row[1:]]
+                for row in rows]
+    # a column is used if it has a heading and a value
+    used = [col for col in range(1, nb_cols) if headings[col] and
+            any(row[col] for row in rows)]
+    categories = table.current_categories
+    assert len(categories) <= nb_cols - 1
+    categories = categories + [''] * (nb_cols - 1 - len(categories))
+    assert categories == [headings[col] if col in used else ''
+                          for col in range(1, nb_cols)]
+    for col in range(1, nb_cols):
+        assert _box_states(data_tab, col) == (
+            ['normal'] * 2 if col in used else ['disabled'] * 2)
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients == {
+        row[0]: [None if row[col] == '' else float(row[col]) for col in used]
+        for row in rows if row[0] or any(row[col] for col in used)}
+
+
+def test_remove_column_on_page_two_then_edit_and_save(data_tab, tmp_path):
+    expected = [['DMU', 'I', 'J', 'K', 'O']] + [
+        ['D{0}'.format(i), str(i + 1), str(i + 2), str(i + 3), str(i + 4)]
+        for i in range(100)]
+    cells = _load(data_tab, tmp_path,
+                  ''.join(','.join(row) + '\n' for row in expected))
+    per_page = data_tab.table.nb_rows - 1
+    data_tab.navigation_frame.show_next_page()
+    data_tab.table.remove_column(2)
+    for row in expected:
+        del row[2]
+    _check_table(data_tab, expected, per_page)
+    cells[1][2].text_value.set('8')
+    expected[per_page + 1][2] = '8'
+    _check_table(data_tab, expected, per_page)
+    data_tab.navigation_frame.show_prev_page()
+    _check_table(data_tab, expected)
+    data_tab.file_to_save = str(tmp_path / 'saved.xlsx')
+    data_tab.save_data_as()
+    data_tab.show_loaded_data(data_tab.file_to_save)
+    _check_table(data_tab, expected)
+
+
+def test_remove_column_among_columns_without_headings(data_tab, tmp_path):
+    _load(data_tab, tmp_path, 'DMU,I,,O,\nA,2,5,1,9\nB,4,1,3,8\n')
+    data_tab.table.remove_column(1)
+    assert data_tab.table.current_categories == ['', 'O', '']
+    assert data_tab.data == [['A', 5, 1, 9], ['B', 1, 3, 8]]
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients == {'A': [1], 'B': [3]}
+
+
+def test_remove_column_that_is_not_in_the_categories(data_tab, tmp_path):
+    # a number is not allowed as a heading, so a column added with one is
+    # not in the list of categories, but its values are in the data
+    cells = _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\nB,4,3\n')
+    data_tab.table.add_column()
+    cells[0][3].text_value.set('5')
+    cells[1][3].text_value.set('9')
+    assert data_tab.table.current_categories == ['I', 'O']
+    data_tab.table.remove_column(3)
+    assert data_tab.data == [['A', 2, 1], ['B', 4, 3]]
+    assert data_tab.table.current_categories == ['I', 'O']
+
+
+def test_removing_a_repeated_heading_keeps_the_first_chosen(app, tmp_path):
+    cells = _load(app.data_frame.data_tab, tmp_path, FOUR_COLUMNS)
+    _solve(app, ['I'], ['K'])
+    cells[0][2].text_value.set('I')  # not allowed: shown in red
+    app.data_frame.data_tab.table.remove_column(2)
+    frame = app.params_frame.input_categories_frame
+    assert list(frame.category_objects) == ['I']
+    assert _scores(app) == {'A': 1, 'B': 0.875, 'C': 1}
+
+
+@pytest.mark.parametrize('nb_dmus, seed', [(6, 2), (90, 4)])
+def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
+    random = Random(seed)
+    data_tab = app.data_frame.data_tab
+    table = data_tab.table
+    navigation = data_tab.navigation_frame
+    model = [['DMU', 'H1', 'H2', '', 'H4', 'H5', 'H6', 'H7']]
+    model += [['D{0}'.format(i)] + [str(random.randint(1, 999))
+                                    for _ in model[0][1:]]
+              for i in range(nb_dmus)]
+    _load(data_tab, tmp_path, ''.join(','.join(row) + '\n' for row in model))
+    per_page = table.nb_rows - 1
+    one_page = nb_dmus < per_page
+    assert one_page == (nb_dmus == 6)
+    ticked = [None] * len(model[0])  # 0 input, 1 output, per column
+    start = 0
+    new_heading = 0
+    for _ in range(60):
+        nb_cols = len(model[0])
+        action = random.choice(
+            ['value', 'value', 'heading', 'tick', 'tick', 'remove', 'page'] +
+            (['add'] if one_page else []))
+        col = random.randrange(1, nb_cols)
+        if action == 'add':
+            table.add_column()
+            new_heading += 1
+            table.cells[0][nb_cols].text_value.set(
+                'N{0}'.format(new_heading))
+            model[0].append('N{0}'.format(new_heading))
+            for row_index, row in enumerate(model[1:]):
+                value = str(random.randint(1, 999))
+                table.cells[row_index + 1][nb_cols].text_value.set(value)
+                row.append(value)
+            ticked.append(None)
+        elif action == 'value':
+            shown = min(per_page, len(model) - 1 - start)
+            row = random.randrange(shown)
+            value = str(random.randint(1, 999))
+            name = 'Category{0}'.format(col - 1)
+            if not model[0][col]:
+                if name in model[0]:
+                    continue  # the made-up heading would be repeated
+                model[0][col] = name
+            table.cells[row + 1][col].text_value.set(value)
+            model[start + row + 1][col] = value
+        elif action == 'heading':
+            new_heading += 1
+            heading = random.choice(['', 'N{0}'.format(new_heading)])
+            table.cells[0][col].text_value.set(heading)
+            model[0][col] = heading
+        elif action == 'tick' and str(
+                table.get_check_boxes(col - 1)[0].cget('state')) == 'normal':
+            kind = random.randrange(2)
+            table.get_check_boxes(col - 1)[kind].invoke()
+            ticked[col] = None if ticked[col] == kind else kind
+        elif action == 'remove' and nb_cols > 2:
+            assert table.remove_column(col)
+            for row in model:
+                del row[col]
+            del ticked[col]
+        elif action == 'page':
+            page = random.randrange((len(model) - 2) // per_page + 1)
+            navigation.current_page_str.set(page + 1)
+            navigation.on_page_change()
+            start = page * per_page
+        _check_table(data_tab, model, start)
+        chosen = [sorted(model[0][col] for col in range(1, len(model[0]))
+                         if ticked[col] == kind and model[0][col])
+                  for kind in (0, 1)]
+        assert [[box.var.get() for box in table.get_check_boxes(col - 1)]
+                for col in range(1, len(model[0]))] == [
+                    [int(ticked[col] == 0), int(ticked[col] == 1)]
+                    for col in range(1, len(model[0]))]
+        for kind, frame in enumerate((app.params_frame.input_categories_frame,
+                                      app.params_frame.output_categories_frame
+                                      )):
+            assert sorted(frame.category_objects) == chosen[kind]
