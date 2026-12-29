@@ -8,7 +8,8 @@ from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
-    category_text, code_missing_values, describe_bad_cells,
+    category_text, code_missing_values, has_gap_and_only_zero_inputs,
+    describe_bad_cells,
     describe_blank_headings, describe_left_out_dmus, describe_missing_values,
     describe_name_problems, describe_title, find_data_error, is_bad_value,
     is_blank_row, leave_out_missing_values, without_blank_headings)
@@ -290,10 +291,15 @@ class RunMethodBase(object):
         used_categories = _used_categories(params)
         non_discretionary = params.get_set_of_parameters(
             'NON_DISCRETIONARY_CATEGORIES')
+        only_zero_inputs = []
         try:
             mode = parse_missing_values(
                 params.get_parameter_value('MISSING_VALUES'))
             if mode == MISSING_DUMMY_VALUES:
+                only_zero_inputs = [
+                    dmu for dmu, values in coefficients.items()
+                    if has_gap_and_only_zero_inputs(
+                        categories, values, inputs, non_discretionary)]
                 categories, coefficients, missing_values, left_out_dmus = (
                     code_missing_values(
                         categories, coefficients, inputs, outputs,
@@ -321,11 +327,19 @@ class RunMethodBase(object):
                           'output'.format(kind))
             else:
                 reason = 'missing values'
-            message = ('{0} DMU(s) left out because of {1}: '
-                       '{2}'.format(len(left_out_dmus), reason,
-                                    describe_left_out_dmus(left_out_dmus)))
-            logger.warning(message)
-            self.show_warning(message)
+            for because, dmus in (
+                    ('of ' + reason,
+                     [item for item in left_out_dmus
+                      if item[0] not in only_zero_inputs]),
+                    ('an input has no value and every other {0}input is '
+                     '0'.format('discretionary ' if non_discretionary else ''),
+                     [item for item in left_out_dmus
+                      if item[0] in only_zero_inputs])):
+                if dmus:
+                    message = '{0} DMU(s) left out because {1}: {2}'.format(
+                        len(dmus), because, describe_left_out_dmus(dmus))
+                    logger.warning(message)
+                    self.show_warning(message)
         if missing_values:
             message = ('{0} missing value(s) replaced by dummy values, '
                        'which the models leave out (Kuosmanen 2009): '
