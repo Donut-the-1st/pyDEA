@@ -1018,10 +1018,10 @@ def _run_ratios(rows, restrictions, dea_form, orientation, **options):
 
 
 def _ratio_message(restriction):
-    return ("Price ratio restriction <{0}> can't be used, because the units "
-            'of A and B are too far apart for this bound. Give one of them '
-            'in other units (for example in thousands instead of units) and '
-            'change the bound to match.'.format(restriction))
+    return ("Price ratio restriction <{0}> can't be used, because its bound "
+            'is far too large or far too small for the values of A and B. '
+            'Check that the bound is in the units of the data, then correct '
+            'it or remove the restriction.'.format(restriction))
 
 
 def _assert_stops(restriction, *args, **options):

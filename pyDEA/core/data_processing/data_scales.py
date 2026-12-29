@@ -286,8 +286,8 @@ def get_ratio_coefficients(scales, bounds, texts):
                 that is not set.
 
         Raises:
-            ValueError: if a restriction cannot be used, because the scales
-                of A and B are too far apart for its bound.
+            ValueError: if a restriction cannot be used, because its bound is
+                far too large or too small for the scales of A and B.
     '''
     converted = []
     for (ratio, original), (_, scaled) in zip(bounds,
@@ -305,10 +305,10 @@ def get_ratio_coefficients(scales, bounds, texts):
                         *ratio, '>=' if is_lower else '<=', old))
                 raise ValueError(
                     "Price ratio restriction <{0}> can't be used, because "
-                    'the units of {1} and {2} are too far apart for this '
-                    'bound. Give one of them in other units (for example in '
-                    'thousands instead of units) and change the bound to '
-                    'match.'.format(text, *ratio))
+                    'its bound is far too large or far too small for the '
+                    'values of {1} and {2}. Check that the bound is in the '
+                    'units of the data, then correct it or remove the '
+                    'restriction.'.format(text, *ratio))
             coefficients.append((multiplier, multiplier * bound))
         converted.append((ratio, tuple(coefficients)))
     return converted

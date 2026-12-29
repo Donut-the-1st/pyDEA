@@ -491,8 +491,8 @@ def test_command_line_stops_for_units_too_far_apart_for_a_price_ratio(
     RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
     output = capsys.readouterr().out
     assert output.endswith(
-        "Price ratio restriction <1 >= I1/I2> can't be used, because the "
-        'units of I1 and I2 are too far apart for this bound. Give one of '
-        'them in other units (for example in thousands instead of units) and '
-        'change the bound to match.\n')
+        "Price ratio restriction <1 >= I1/I2> can't be used, because its "
+        'bound is far too large or far too small for the values of I1 and '
+        'I2. Check that the bound is in the units of the data, then correct '
+        'it or remove the restriction.\n')
     assert not list(out_dir.iterdir())
