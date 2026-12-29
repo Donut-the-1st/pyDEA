@@ -210,6 +210,12 @@ class ParamsFrame(Notebook):
         file_name = self._get_filename_for_load()
         if file_name:
 
+            # restored if the data file is not loaded
+            previous_params = dict(self.params.params)
+            boxes = self.str_var_for_input_output_boxes
+            previous_inputs = list(boxes.input_categories)
+            previous_outputs = list(boxes.output_categories)
+
             self.str_var_for_input_output_boxes.input_categories.clear()
             self.str_var_for_input_output_boxes.output_categories.clear()
 
@@ -221,8 +227,12 @@ class ParamsFrame(Notebook):
             self.params.copy_all_params(parse_parameters_from_file(file_name))
 
             if self.load_without_data.get() == 0:
-                self.load_data_file_and_related_params(file_name,
-                                                       params_to_restore)
+                if not self.load_data_file_and_related_params(
+                        file_name, params_to_restore):
+                    self.params.params.update(previous_params)
+                    boxes.input_categories.extend(previous_inputs)
+                    boxes.output_categories.extend(previous_outputs)
+                    return
             else:
                 self.data_from_params_file.set('')
                 # restore previous parameters
@@ -252,6 +262,10 @@ class ParamsFrame(Notebook):
                     previous values of parameters. They are used in order
                     to restore
                     previous values if loading of data from file fails.
+
+            Returns:
+                bool: False if the data file was not loaded and nothing
+                    must change, True otherwise.
         '''
         data_file = self.params.get_parameter_value('DATA_FILE')
         norm_data_path = os.path.normpath(data_file)
@@ -264,6 +278,8 @@ class ParamsFrame(Notebook):
                     param_name)
             # this line calls clear all from data_tab
             self.data_from_params_file.set(norm_data_path)
+            if not self.data_from_params_file.get():
+                return False  # the data tab loaded nothing
 
             self.params_from_file_lbl.config(
                 text=TEXT_FOR_PARAMS_LBL + file_name)
@@ -282,6 +298,7 @@ class ParamsFrame(Notebook):
             self._show_warning(norm_data_path)
             for param_name, value in params_to_restore.items():
                 self.params.update_parameter(param_name, value)
+        return True
 
     def _show_warning(self, norm_data_path):
         ''' Shows warning that data cannot be loaded from file.

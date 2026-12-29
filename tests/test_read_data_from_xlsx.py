@@ -1,3 +1,4 @@
+import datetime
 import random
 
 import openpyxl
@@ -7,7 +8,8 @@ from openpyxl.cell import Cell
 from pyDEA.core.data_processing.read_data import read_data, XLSXReader
 from pyDEA.core.data_processing.read_data import read_data_table
 from pyDEA.core.data_processing.read_data import (
-    column_letter, describe_blank_headings)
+    column_letter, describe_blank_headings, describe_left_out_rows,
+    describe_title)
 from pyDEA.core.data_processing.read_data import has_non_empty_cells
 from pyDEA.core.data_processing.read_data import extract_categories
 from pyDEA.core.data_processing.read_data import extract_coefficients
@@ -548,3 +550,97 @@ def test_each_category_has_the_values_of_its_own_column(tmp_path, kind,
             if row[0] != '':
                 name_column = int(row[0]) % 100
                 assert all(name_column < column for column in columns), grid
+
+
+TITLE = 'Bank branches 2025,,\n\nDMU,I,O\nA,2,1\nB,4,3\n'
+
+
+def test_title_is_suspected_and_skipped(tmp_path):
+    path = _csv(tmp_path, TITLE)
+    guess = read_data_table(path).title_guess
+    assert (guess.title, guess.title_row, guess.heading_row,
+            guess.headings) == ('Bank branches 2025', 1, 3, ['DMU', 'I', 'O'])
+    table = read_data_table(path, heading_row=3)
+    assert table.title_guess is None
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.rows == [['A', 2, 1], ['B', 4, 3]]
+    assert table.row_numbers == [4, 5]
+    assert describe_title(guess, in_window=True) == (
+        'Row 1 looks like a title: Bank branches 2025. Use row 3 as the '
+        'headings? Row 3 has: DMU, I, O.')
+    assert describe_title(guess, in_window=False) == (
+        'Row 1 looks like a title, not headings. Delete it, so that the '
+        'headings are in the first row.')
+
+
+@pytest.mark.parametrize('text', [
+    'DMU,I,O\nA,2,1\n', 'I\nA,2\n', 'Title,2025\nDMU,I,O\nA,2,1\n',
+    # no later row has three cells
+    'Title\nDMU,I\nA,2\n',
+    # cells of only spaces are empty
+    'Title\nDMU,I,  \nA,2,  \n', ''])
+def test_no_title_is_suspected(tmp_path, text):
+    assert read_data_table(_csv(tmp_path, text)).title_guess is None
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+def test_title_and_subtitle_offer_the_row_below_both(tmp_path, kind):
+    path = _file(tmp_path, kind, [
+        ['', 'Bank branches'], ['  ', 'Thousands'], [],
+        ['DMU', 2025, 'O'], ['A', 2, 1]])
+    guess = read_data_table(path).title_guess
+    assert (guess.title, guess.title_row, guess.heading_row,
+            guess.headings) == ('Bank branches', 1, 4, ['DMU', '2025', 'O'])
+
+
+@pytest.mark.parametrize('kind', ['csv', 'xlsx'])
+@pytest.mark.parametrize('title_column', [0, 1, 2, 6])
+def test_title_may_be_in_any_column(tmp_path, kind, title_column):
+    # the names are in column B: a title left of, over, or right of them
+    title = [''] * title_column + ['Bank data']
+    rows = [title, ['', 'DMU', 'I', 'O'], ['', 'A', 2, 1], ['', 'B', 4, 3]]
+    path = _file(tmp_path, kind, rows)
+    guess = read_data_table(path).title_guess
+    assert (guess.title_row, guess.heading_row) == (1, 2)
+    table = read_data_table(path, heading_row=2)
+    assert table.dmu_name == 'DMU'
+    assert table.categories == ['I', 'O']
+    assert table.column_numbers == [3, 4]
+    assert table.rows == [['A', 2, 1], ['B', 4, 3]]
+    assert table.row_numbers == [3, 4]
+    assert describe_blank_headings(table, in_window=True) == []
+
+
+@pytest.mark.parametrize('title, shown', [
+    ('"Bank\nbranches \t 2025"', 'Bank branches 2025'),
+    ('x' * 80, 'x' * 80),
+    ('x' * 81, 'x' * 79 + '\u2026'),
+])
+def test_title_is_shown_on_one_line_and_not_too_long(tmp_path, title, shown):
+    table = read_data_table(_csv(tmp_path, title + '\nDMU,I,O\nA,2,1\n'))
+    assert table.title_guess.title == shown
+
+
+@pytest.mark.parametrize('title, shown', [
+    (datetime.datetime(2025, 1, 31), '2025-01-31'),
+    (datetime.datetime(2025, 1, 31, 9, 30), '2025-01-31 09:30:00'),
+])
+def test_date_as_a_title(tmp_path, title, shown):
+    path = _xlsx(tmp_path, [[title], ['DMU', 'I', 'O'], ['A', 2, 1]])
+    assert read_data_table(path).title_guess.title == shown
+
+
+@pytest.mark.parametrize('text, message', [
+    ('Title\nDMU,I,O\n', 'Row 1, above the headings, was left out. Saved data '
+     'will not include it.'),
+    ('\nTitle\nDMU,I,O\nA,2,1\n', 'Row 2, above the headings, was left out. '
+     'Saved data will not include it.'),
+    ('Title\nSubtitle\nDMU,I,O\nA,2,1\n', 'Rows 1 to 2, above the headings, '
+     'were left out. Saved data will not include them.'),
+])
+def test_rows_left_out_above_the_headings(tmp_path, text, message):
+    # a title above the headings needs a row of three cells below it
+    text = text.replace('DMU,I,O\n', 'DMU,I,O\nB,1,1\n')
+    guess = read_data_table(_csv(tmp_path, text)).title_guess
+    assert describe_left_out_rows(guess) == message

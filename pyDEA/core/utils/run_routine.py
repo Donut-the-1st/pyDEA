@@ -10,7 +10,7 @@ from tkinter import StringVar
 from pyDEA.core.data_processing.read_data import (
     category_text, code_missing_values, describe_blank_headings,
     describe_left_out_dmus, describe_missing_values, describe_name_problems,
-    find_data_error, is_blank_row, leave_out_missing_values,
+    describe_title, find_data_error, is_blank_row, leave_out_missing_values,
     without_blank_headings)
 from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
                                        parse_missing_values)
@@ -439,6 +439,10 @@ class RunMethodTerminal(RunMethodBase):
         table = read_data_table(
             self.params.get_parameter_value('DATA_FILE'),
             self.sheet_name_usr)
+        if table.title_guess is not None:
+            # stops the run before anything is said about the table below
+            raise ValueError(describe_title(table.title_guess,
+                                            in_window=False))
         self.data = table.rows
         self.row_numbers = table.row_numbers
         self._categories = table.categories

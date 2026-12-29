@@ -13,6 +13,9 @@ from pyDEA.core.gui_modules.table_gui import (
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.utils.run_routine import RunMethodGUI
+from pyDEA.core.gui_modules import (
+    data_tab_frame_gui, options_frame_gui, params_frame_gui)
+from pyDEA.main_gui import MainFrame
 
 
 class CategoryFrameMock(object):
@@ -88,9 +91,19 @@ class DataTabFrameMock(DataTabFrame):
         self.file_to_load = ''
         self.my_sheet_name = sheet_name
         self.warnings = []
+        self.title_answer = None
+        self.title_questions = []
+        self.errors = []
+
+    def show_error(self, message):
+        self.errors.append(message)
 
     def show_warning(self, message):
         self.warnings.append(message)
+
+    def ask_about_title(self, question):
+        self.title_questions.append(question)
+        return self.title_answer
 
     def call_dialog(self, names):
         return self.my_sheet_name
@@ -800,6 +813,7 @@ def test_lone_value_without_a_heading_is_shown_and_saved(data_tab, tmp_path):
 
 
 def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
+    data_tab.title_answer = False  # the first row has the headings
     cells = _load(data_tab, tmp_path,
                   'Bank data,,,\n,DMU,I,O\n,A,2,1\n,B,4,3\n')
     assert [[cells[row][col].text_value.get() for col in range(3)]
@@ -810,3 +824,348 @@ def test_title_left_of_the_names_is_not_a_category(data_tab, tmp_path):
         ['disabled', 'disabled']] * 2
     assert data_tab.warnings == [
         BLANK_C + '\n' + BLANK_C.replace('Column C', 'Column D')]
+
+
+TITLE_FILE = 'Bank branches 2025,,\n\nDMU,I,O\nA,2,1\nB,4,3\n'
+TITLE_QUESTION = ('Row 1 looks like a title: Bank branches 2025. Use row 3 '
+                  'as the headings? Row 3 has: DMU, I, O.')
+TITLE_LEFT_OUT = ('Rows 1 to 2, above the headings, were left out. Saved data '
+                  'will not include them.')
+
+
+def _cell_texts(data_tab, row, nb_cols=3):
+    return [data_tab.table.cells[row][col].text_value.get()
+            for col in range(nb_cols)]
+
+
+def test_yes_loads_the_offered_headings(data_tab, tmp_path):
+    data_tab.title_answer = True
+    _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert _cell_texts(data_tab, 0) == ['DMU', 'I', 'O']
+    assert data_tab.data == [['A', 2, 1], ['B', 4, 3]]
+    assert data_tab.warnings == [TITLE_LEFT_OUT]
+    assert '*' not in data_tab.panel.cget('text')
+    run = SolvingRunMethodGUIMock(data_tab)
+    params = Parameters()
+    for name, value in [('INPUT_CATEGORIES', 'I'),
+                        ('OUTPUT_CATEGORIES', 'O'), ('DEA_FORM', 'env'),
+                        ('RETURN_TO_SCALE', 'CRS'), ('ORIENTATION', 'input')]:
+        params.update_parameter(name, value)
+    run.run(params)
+    # the table is run as shown, without asking again
+    assert run.errors == []
+    assert len(run.solutions) == 1
+    assert len(data_tab.title_questions) == 1
+
+
+def test_yes_also_names_the_columns_without_a_heading(data_tab, tmp_path):
+    data_tab.title_answer = True
+    _load(data_tab, tmp_path, 'Title\nDMU,I,,O\nA,2,5,1\n')
+    assert data_tab.warnings == [
+        'Row 1, above the headings, was left out. Saved data will not '
+        'include it.\nColumn C has values but no heading. Type a heading to '
+        'use it.']
+
+
+def test_no_loads_the_first_row_as_the_headings(data_tab, tmp_path):
+    data_tab.title_answer = False
+    cells = _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert _cell_texts(data_tab, 0) == ['Bank branches 2025', '', '']
+    assert data_tab.data == [['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    assert data_tab.warnings == [
+        'Column B has values but no heading. Type a heading to use it.\n'
+        'Column C has values but no heading. Type a heading to use it.']
+    # the old row of headings is emptied and headings are typed instead
+    for col in range(3):
+        cells[1][col].delete(0, 'end')
+    cells[0][1].text_value.set('I')
+    cells[0][2].text_value.set('O')
+    assert data_tab.table.current_categories == ['I', 'O']
+    coefficients, _ = data_tab.read_coefficients()
+    assert coefficients == {'A': [2, 1], 'B': [4, 3]}
+
+
+def test_cancel_keeps_the_loaded_data(data_tab, tmp_path):
+    data_tab.show_loaded_data('tests/categorical_test.xlsx')
+    params = data_tab.params_frame.params
+    params.update_parameter('INPUT_CATEGORIES', 'I1')
+    data_tab.params_frame.clear_all_called = False
+    shown = data_tab.panel.cget('text')
+    headings = _cell_texts(data_tab, 0)
+    data = [list(row) for row in data_tab.data]
+    saved_params = dict(params.params)
+    assert data_tab.sheet_name == 'Sheet1'
+    data_tab.title_answer = None
+    _load(data_tab, tmp_path, TITLE_FILE)
+    assert data_tab.title_questions == [TITLE_QUESTION]
+    assert data_tab.panel.cget('text') == shown
+    assert _cell_texts(data_tab, 0) == headings
+    assert data_tab.data == data
+    assert params.params == saved_params
+    assert data_tab.sheet_name == 'Sheet1'
+    assert data_tab.params_frame.clear_all_called is False
+    assert data_tab.warnings == []
+
+
+def test_title_is_asked_about_after_the_sheet_is_chosen(data_tab, tmp_path):
+    workbook = openpyxl.Workbook()
+    workbook.active.title = 'Notes'
+    sheet = workbook.create_sheet('Sheet1')
+    for row in [['Bank data'], ['DMU', 'I', 'O'], ['A', 2, 1]]:
+        sheet.append(row)
+    data_file = tmp_path / 'data.xlsx'
+    workbook.save(data_file)
+    data_tab.title_answer = True
+    data_tab.show_loaded_data(str(data_file))
+    assert data_tab.title_questions == [
+        'Row 1 looks like a title: Bank data. Use row 2 as the headings? '
+        'Row 2 has: DMU, I, O.']
+    assert data_tab.sheet_name == 'Sheet1'
+    assert data_tab.data == [['A', 2, 1]]
+
+
+def test_title_question_has_yes_no_and_cancel(data_tab, monkeypatch):
+    asked = []
+    monkeypatch.setattr(data_tab_frame_gui, 'askyesnocancel',
+                        lambda title, message: asked.append(message))
+    assert DataTabFrame.ask_about_title(data_tab, 'Use row 2?') is None
+    assert asked == ['Use row 2?']
+
+
+@pytest.fixture
+def app(request, monkeypatch):
+    ''' The whole window, with the dialogues replaced.
+    '''
+    root = Tk()
+    request.addfinalizer(root.destroy)
+    main_frame = MainFrame(root)
+    data_tab = main_frame.data_frame.data_tab
+    data_tab.title_answer = None
+    data_tab.ask_about_title = lambda question: data_tab.title_answer
+    data_tab.show_warning = lambda message: None
+    data_tab.errors = []
+    data_tab.show_error = data_tab.errors.append
+    # a warning that no test expects must fail, not block the tests
+    for module in (params_frame_gui, options_frame_gui):
+        monkeypatch.setattr(module, 'showwarning',
+                            lambda title, message: pytest.fail(message))
+    return main_frame
+
+
+def _load_params(app, tmp_path, name, data_text, inputs, outputs):
+    data_file = tmp_path / (name + '.csv')
+    data_file.write_text(data_text)
+    _load_params_naming(app, tmp_path, str(data_file), inputs, outputs)
+    return str(data_file)
+
+
+def _load_params_naming(app, tmp_path, data_file, inputs, outputs):
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{{1}}}\n'
+        '<OUTPUT_CATEGORIES> {{{2}}}\n<DEA_FORM> {{env}}\n'
+        '<ORIENTATION> {{input}}\n<RETURN_TO_SCALE> {{CRS}}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {{0}}\n'.format(
+            data_file, inputs, outputs))
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+
+
+def _window_state(app):
+    params_frame = app.params_frame
+    boxes = params_frame.str_var_for_input_output_boxes
+    return (app.data_frame.data_tab.panel.cget('text'),
+            list(app.data_frame.data_tab.data),
+            dict(params_frame.params.params),
+            params_frame.params_from_file_lbl.cget('text'),
+            list(boxes.input_categories), list(boxes.output_categories),
+            list(app.current_categories),
+            sorted(params_frame.input_categories_frame.category_objects),
+            sorted(params_frame.output_categories_frame.category_objects))
+
+
+def test_cancel_after_loading_parameters_keeps_everything(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    assert before[-2:] == (['I'], ['O'])
+    _load_params(app, tmp_path, 'second', 'Title\nDMU,J,P\nA,2,1\n', 'J',
+                 'P')
+    assert _window_state(app) == before
+
+
+def test_yes_after_loading_parameters_chooses_the_columns(app, tmp_path):
+    app.data_frame.data_tab.title_answer = True
+    data_file = _load_params(app, tmp_path, 'titled',
+                             'Title\nDMU,J,P\nA,2,1\n', 'J', 'P')
+    state = _window_state(app)
+    assert state[0] == TEXT_FOR_PANEL + data_file
+    assert state[1] == [['A', 2, 1]]
+    assert state[-2:] == (['J'], ['P'])
+
+
+def _sheet_values(data_file, sheet_name):
+    ''' The cells of a sheet, without the empty columns of the table that
+        are saved right of the data.
+    '''
+    sheet = openpyxl.load_workbook(data_file)[sheet_name]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    width = max(col + 1 for row in rows for col, value in enumerate(row)
+                if value is not None)
+    return [row[:width] for row in rows]
+
+
+def _merged_workbook(tmp_path, rows, merged):
+    ''' A workbook with a data sheet that has merged cells, and another
+        sheet with merged cells of its own.
+    '''
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = 'Banks'
+    for row in rows:
+        sheet.append(row)
+    for cells in merged:
+        sheet.merge_cells(cells)
+    other = workbook.create_sheet('Notes')
+    other.append(['A note over two columns'])
+    other.merge_cells('A1:B1')
+    data_file = tmp_path / 'data.xlsx'
+    workbook.save(data_file)
+    return str(data_file)
+
+
+def _check_other_sheet_is_left_alone(data_file):
+    other = openpyxl.load_workbook(data_file)['Notes']
+    assert [str(cells) for cells in other.merged_cells.ranges] == ['A1:B1']
+    assert other['A1'].value == 'A note over two columns'
+
+
+def test_saving_after_a_merged_title_keeps_the_headings(data_tab, tmp_path):
+    data_file = _merged_workbook(
+        tmp_path, [['Bank data'], ['DMU', 'I', 'O'], ['A', 2, 1]], ['A1:C1'])
+    data_tab.my_sheet_name = 'Banks'
+    data_tab.title_answer = True
+    data_tab.show_loaded_data(data_file)
+    data_tab.save_data()
+    assert _sheet_values(data_file, 'Banks') == [['DMU', 'I', 'O'],
+                                                 ['A', 2, 1]]
+    _check_other_sheet_is_left_alone(data_file)
+    data_tab.title_questions = []
+    data_tab.show_loaded_data(data_file)
+    assert data_tab.title_questions == []
+    assert _cell_texts(data_tab, 0) == ['DMU', 'I', 'O']
+    assert data_tab.data == [['A', 2, 1]]
+
+
+def test_saving_keeps_what_is_typed_where_cells_were_merged(data_tab,
+                                                             tmp_path):
+    data_file = _merged_workbook(
+        tmp_path, [['DMU', 'I', None], ['A', 2, 1], ['B', None, 3]],
+        ['B1:C1', 'B2:B3'])
+    data_tab.my_sheet_name = 'Banks'
+    data_tab.show_loaded_data(data_file)
+    data_tab.table.cells[0][2].text_value.set('O')
+    data_tab.table.cells[2][1].text_value.set('4')
+    data_tab.save_data()
+    assert _sheet_values(data_file, 'Banks') == [
+        ['DMU', 'I', 'O'], ['A', 2, 1], ['B', 4, 3]]
+    _check_other_sheet_is_left_alone(data_file)
+
+
+# a field longer than Python's csv module takes
+LONG_FIELD = 'DMU,I,O\nA,' + '1' * 200000 + ',1\n'
+
+
+def _unreadable_file(tmp_path, kind):
+    if kind == 'csv that fails to parse':
+        data_file = tmp_path / 'bad.csv'
+        data_file.write_text(LONG_FIELD)
+    elif kind == 'not an xlsx':
+        data_file = tmp_path / 'bad.xlsx'
+        data_file.write_text('DMU,I,O\n')
+    elif kind == 'no permission':
+        data_file = tmp_path / 'locked.csv'
+        data_file.write_text('DMU,I,O\n')
+    else:
+        data_file = tmp_path / 'missing.csv'
+    return str(data_file)
+
+
+def _deny(monkeypatch, kind):
+    if kind == 'no permission':
+        def read(file_name, *args, **kwargs):
+            raise PermissionError(13, 'Permission denied', file_name)
+        monkeypatch.setattr(data_tab_frame_gui, 'read_data_table', read)
+
+
+UNREADABLE = ['csv that fails to parse', 'not an xlsx', 'no permission',
+              'missing']
+
+
+@pytest.mark.parametrize('kind', UNREADABLE)
+def test_failed_load_keeps_the_loaded_data(data_tab, tmp_path, monkeypatch,
+                                           kind):
+    _load(data_tab, tmp_path, 'DMU,I,O\nA,2,1\n', 'good.csv')
+    data_tab.table.cells[1][1].text_value.set('3')
+    shown = data_tab.panel.cget('text')
+    assert shown.endswith('*')
+    data_tab.params_frame.clear_all_called = False
+    saved_params = dict(data_tab.params_frame.params.params)
+    data_file = _unreadable_file(tmp_path, kind)
+    _deny(monkeypatch, kind)
+    data_tab.file_to_load = data_file
+    data_tab.load_file()
+    assert len(data_tab.errors) == 1
+    assert data_tab.errors[0].startswith(
+        'Cannot load data file: ' + data_file + '. Nothing was changed. (')
+    assert data_tab.panel.cget('text') == shown
+    assert data_tab.data == [['A', '3', 1]]
+    assert data_tab.params_frame.params.params == saved_params
+    assert data_tab.params_frame.clear_all_called is False
+    assert data_tab.data_from_params_file.get() == ''
+
+
+@pytest.mark.parametrize('kind', UNREADABLE[:-1])
+def test_parameters_naming_a_bad_data_file_change_nothing(app, tmp_path,
+                                                          monkeypatch, kind):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    data_tab = app.data_frame.data_tab
+    data_file = _unreadable_file(tmp_path, kind)
+    _deny(monkeypatch, kind)
+    _load_params_naming(app, tmp_path, data_file, 'O', 'I')
+    assert _window_state(app) == before
+    assert len(data_tab.errors) == 1
+    assert data_tab.data_from_params_file.get() == ''
+
+
+def test_parameters_naming_a_missing_data_file_leave_the_data(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    warned = []
+    app.params_frame._show_warning = warned.append
+    data_file = str(tmp_path / 'missing.csv')
+    _load_params_naming(app, tmp_path, data_file, 'O', 'I')
+    state = _window_state(app)
+    # the data, and the columns chosen for it, are not the new file's
+    assert state[:2] == before[:2]
+    assert state[-3:] == before[-3:]
+    for name in ['DATA_FILE', 'INPUT_CATEGORIES', 'OUTPUT_CATEGORIES']:
+        assert state[2][name] == before[2][name]
+    assert warned == [data_file]
+
+
+def test_cancel_in_the_sheet_dialogue_after_loading_parameters(app, tmp_path):
+    _load_params(app, tmp_path, 'first', 'DMU,I,O\nA,2,1\n', 'I', 'O')
+    before = _window_state(app)
+    workbook = openpyxl.Workbook()
+    workbook.create_sheet('Second')
+    data_file = tmp_path / 'two.xlsx'
+    workbook.save(data_file)
+    data_tab = app.data_frame.data_tab
+    data_tab.call_dialog = lambda names: ''
+    _load_params_naming(app, tmp_path, str(data_file), 'O', 'I')
+    assert _window_state(app) == before
+    assert data_tab.errors == []
+    assert data_tab.data_from_params_file.get() == ''

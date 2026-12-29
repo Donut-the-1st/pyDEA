@@ -19,6 +19,14 @@ and accents show correctly. Parameters files are saved as UTF-8 without the
 marker. Older versions of *pyDEA* may misread new files that contain accents
 or the marker.
 
+If a data file cannot be loaded in the window (it cannot be read, or you
+press *Cancel*), nothing changes: the data, the chosen columns and the
+parameters stay as they were. This is also so when the file is named in a
+parameters file that you load: none of its parameters are applied. If such a
+file does not exist, a warning says that the parameters are loaded without
+data: the data and the chosen columns stay, and the other parameters are
+applied.
+
 Data Format
 -----------
 
@@ -43,6 +51,25 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    right of the table, alone in its row and in a column without a heading or
    other values in rows with more than one filled cell, is ignored, also when
    several such notes share a column.
+
+-  A title above the headings is suspected if the first row that is not
+   empty has one filled cell, and a later row has at least three. The first
+   row below with at least two filled cells is offered as the headings. The
+   window asks if that row should be used: *Yes* leaves out the rows above
+   it, *No* takes the first row as the headings, and *Cancel* loads nothing
+   and keeps what was loaded before. The command line stops and asks you to
+   delete the title. A title that fills two or more cells is not recognised.
+
+-  Saving to a sheet that exists replaces its contents, and merged cells in
+   it are no longer merged, so that every value of the table is kept. Other
+   sheets keep their merged cells.
+
+-  After *Yes*, the table does not have the title. Saving the data writes the
+   table in place of the contents of its sheet (of the whole file for CSV),
+   so saving to the same file removes the title, as it does notes that were
+   not loaded. Use *Save as...* to keep the original file. A parameters file
+   still names the original data file, so the command line stops at its
+   title.
 
 -  A cell with only spaces is empty, and keeps its place. A row with no DMU
    name and no values is ignored. Here and below, only values in columns with a

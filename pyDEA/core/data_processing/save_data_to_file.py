@@ -90,6 +90,10 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
         work_book.nb_sheets = len(work_book.workbook.sheetnames)
     if work_book.nb_sheets and sheet_name in work_book.workbook.sheetnames:
         ws = work_book.workbook[sheet_name]
+        # delete_rows leaves merged ranges where they are, and a value
+        # written into one, other than in its first cell, would be lost
+        for merged_range in list(ws.merged_cells.ranges):
+            ws.unmerge_cells(str(merged_range))
         ws.delete_rows(1, amount=ws.max_row)
         work_sheet = XlsxSheet(ws)
     else:
