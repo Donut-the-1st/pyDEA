@@ -1648,36 +1648,34 @@ class SelfValidatingEntry(Entry):
             if self.data_row != -1 and self.data_column != -1:
                 self.data[self.data_row][self.data_column] = self.text_value.get().strip()
             else:
-
-                row_for_data = len(self.data)
+                # in a row that shows a DMU, for example in a new column, the
+                # value is that DMU's, whichever page is shown
+                self.data_row = self.all_cells[row - 2][0].data_row
                 added_rows = False
-                # -2 because row is physical grid index, not cell index
-                row_count = len(self.all_cells) - 1
-                for cells_row in reversed(self.all_cells):
-                    if cells_row[0].data_row != -1:
-                        break
-                    row_count -= 1
-                if row_count == -1:
-                    row_count = 0
-                while row_count < row - 2:
-                    self.data.append([])
-                    added_rows = True
-                    row_count += 1
-                if added_rows:
-                    self.data_row = len(self.data) - 1
-                else:
-                    assert row_count >= row - 2
-                    self.data_row = len(self.data) - 1 - (row_count - (row - 2))
-                col_for_data = len(self.data[self.data_row])
+                if self.data_row == -1:
+                    # a row below the data
+                    # -2 because row is physical grid index, not cell index
+                    row_count = len(self.all_cells) - 1
+                    for cells_row in reversed(self.all_cells):
+                        if cells_row[0].data_row != -1:
+                            break
+                        row_count -= 1
+                    if row_count == -1:
+                        row_count = 0
+                    while row_count < row - 2:
+                        self.data.append([])
+                        added_rows = True
+                        row_count += 1
+                    if added_rows:
+                        self.data_row = len(self.data) - 1
+                    else:
+                        assert row_count >= row - 2
+                        self.data_row = (len(self.data) - 1 -
+                                         (row_count - (row - 2)))
                 added_cols = False
-                max_nb_col = 0
                 nb_rows = len(self.data)
-                for r_ind in range(nb_rows):
-                    row_len = len(self.data[r_ind])
-                    if row_len > max_nb_col:
-                        max_nb_col = row_len
-                max_nb_col = max(max_nb_col, col)
-                c_ind = col_for_data
+                max_nb_col = max([col] + [len(values) for values in self.data])
+                c_ind = len(self.data[self.data_row])
                 while c_ind < max_nb_col:
                     self.data[self.data_row].append('')
                     grid_col = len(self.data[self.data_row])
@@ -1686,25 +1684,21 @@ class SelfValidatingEntry(Entry):
                     self.notify_observers(EMPTY_COEFF, row, grid_col)
                     added_cols = True
                     c_ind += 1
-                    if (col_for_data < col):
-                        col_for_data += 1
-                
+
                 if added_cols:
                     for r_ind in range(nb_rows):
                         while len(self.data[r_ind]) < max_nb_col:
                             self.data[r_ind].append('')
                             grid_col = len(self.data[r_ind])
-                            if r_ind >= self.data_row - (row - 3):  # 3 is the first physical 
-                            # row with data on the page
-                                grid_row = row - (self.data_row - r_ind)
-                                
+                            # the row of the table that shows it, if it is on
+                            # this page; 3 is the first one with data
+                            grid_row = row - (self.data_row - r_ind)
+                            if 3 <= grid_row <= len(self.all_cells) + 1:
                                 self.all_cells[grid_row - 2][grid_col - 1].data_row = r_ind
                                 self.all_cells[grid_row - 2][grid_col - 1].data_column = grid_col - 1
                                 self.notify_observers(EMPTY_COEFF, grid_row, grid_col)
 
-                    self.data_column = col_for_data - 1
-                else:
-                    self.data_column = col - 1
+                self.data_column = col - 1
                 self.data[self.data_row][self.data_column] = self.text_value.get().strip()
 
     def notify_panel_observer(self):
