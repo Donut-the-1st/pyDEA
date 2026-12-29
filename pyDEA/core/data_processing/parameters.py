@@ -14,9 +14,11 @@
 '''
 
 
+import io
 import re
 
 import pyDEA.core.utils.dea_utils as dea_utils
+from pyDEA.core.data_processing.text_files import open_parameters, read_text
 
 # must start with word character
 # might contain word characters and spaces
@@ -74,10 +76,9 @@ def parse_parameters_from_file(filename):
                        VALID_PARAM_VALUE, ')}'])
     params = Parameters()
     # will raise IOError exception if fileName
-    # does not exists, 'rU' - r - read mode,
-    # U - Universal for encoding
+    # does not exists
     nb_parsed_params = 0
-    with open(filename, 'r') as file_with_params:
+    with io.StringIO(read_text(filename)) as file_with_params:
         for line in file_with_params:
             line = extract_comment(line)
             matched_params = re.findall(pattern, line)
@@ -125,7 +126,7 @@ def write_parameters_to_file(params, filename):
             params (Parameters): parameters object.
             filename (str): file name where parameters must be written.
     '''
-    file_with_params = open(filename, 'w')  # w - open to write data
+    file_with_params = open_parameters(filename)
     for (name, value) in params.params.items():
         file_with_params.write('<' + name + '> {' + value + '}\n')
     file_with_params.close()

@@ -44,6 +44,10 @@ def main(filename, output_format='xlsx', output_dir='', sheet_name_usr=''):
     logger.info('pyDEA exited.')
 
 if __name__ == '__main__':
+    # redirected output on Windows cannot show every name: escape the
+    # other characters instead of stopping the run
+    if sys.stdout is not None:  # None with pythonw
+        sys.stdout.reconfigure(errors='backslashreplace')
     args = sys.argv[1:]
     logger = get_logger()
     logger.info('pyDEA started as a console application.')

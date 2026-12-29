@@ -21,6 +21,10 @@ the Excel results file does not have this limit.
 In Excel files, text is always stored as text, also in saved input data: a
 name such as *=1+1* is not run as a formula.
 
+CSV results are written as UTF-8 with the marker (U+FEFF) that Excel looks
+for, so that macrons and accents show correctly. Older versions of *pyDEA*
+may misread such files.
+
 -  *Efficiency Scores – always first sheet*: Lists efficiency scores of
    all DMUs on sheet *EfficiencyScores* and slacks on sheet *Slacks*.
 

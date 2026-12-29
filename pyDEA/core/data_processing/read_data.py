@@ -3,6 +3,7 @@
 '''
 
 import csv
+import io
 import math
 from collections import OrderedDict
 
@@ -10,6 +11,7 @@ from pyDEA.core.data_processing.file_format import (
     detect_file_format, load_xlsx_workbook, XLSX)
 
 from pyDEA.core.data_processing.input_data import InputData
+from pyDEA.core.data_processing.text_files import read_text
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 
 
@@ -677,7 +679,7 @@ class CSVReader(object):
                 file_name (str): path to file with input data.
                 sheet_name (str): sheet name.
         '''
-        self.file_ref = open(file_name, 'r')
+        self.file_ref = io.StringIO(read_text(file_name))
         rows = csv.reader(self.file_ref)
         self.rows.clear()
         for row in rows:

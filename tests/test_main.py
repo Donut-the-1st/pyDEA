@@ -65,7 +65,8 @@ def test_main_different_sheet():
     filename = 'tests/params_to_test_main.txt'
     main(filename, output_format='', sheet_name_usr='Sheet2')
     assert os.path.exists('haha') is True
-    with open('haha/EfficiencyScores.csv', newline='') as stream:
+    with open('haha/EfficiencyScores.csv', encoding='utf-8-sig',
+              newline='') as stream:
         rows = [row for row in csv.reader(stream) if row]
     assert rows[0] == ['input orientation, VRS']
     assert rows[1][:2] == ['DMU', 'Efficiency']

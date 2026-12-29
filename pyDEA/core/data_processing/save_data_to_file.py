@@ -6,6 +6,7 @@ import os
 
 from pyDEA.core.data_processing.file_format import (
     detect_file_format, load_xlsx_workbook, CSV, XLSX)
+from pyDEA.core.data_processing.text_files import open_csv
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook, XlsxSheet
 from pyDEA.core.data_processing.solution_text_writer import OneCsvWriter
 
@@ -73,7 +74,7 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
                          (data_file))
     if file_format == CSV:
         # Input data must round-trip without the solution report's rounding.
-        with open(data_file, 'w', newline='') as stream:
+        with open_csv(data_file, newline='') as stream:
             writer = csv.writer(stream)
             writer.writerow(categories)
             writer.writerows(data)

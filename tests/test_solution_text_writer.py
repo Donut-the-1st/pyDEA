@@ -118,7 +118,8 @@ def test_solution_csv_reads_back_as_written(tmp_path):
             writer.write(row_index, column, value)
     for file_ref in txt_writer.tabs:
         file_ref.close()
-    with open(os.path.join(folder_name, 'sheet.csv'), newline='') as stream:
+    with open(os.path.join(folder_name, 'sheet.csv'), encoding='utf-8-sig',
+              newline='') as stream:
         read_rows = [row for row in csv.reader(stream) if row]
     assert read_rows == [['input orientation, CRS'], ['DMU', 'Efficiency'],
                          ['B, Ltd', '0.500000'], ["'=1+1", '1.000000']]
