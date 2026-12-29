@@ -418,8 +418,10 @@ A bound on A/B can't be far too large or far too small for the values of A and B
 the largest value of A, divided by the largest value of B, is more than about 5e14 or less than about
 2e-15 (a bound of 0 is allowed), *pyDEA* stops the run with a message. Then check that the bound is in
 the units of the data, and correct it or remove the restriction. If DMU sizes differ greatly
-(see Units of the Data), this holds for the values of each DMU. Closer to these limits (from about
-3e13 or 3e-14), the second phase of the two phase procedure can have no solution.
+(see Units of the Data), this holds for the values of each DMU. A DMU with a missing value
+can then stop the run through a restriction that isn't used for it. Long before these limits (from
+about 1e9 or 1e-9), the second phase of the two phase procedure can have no solution. The DMU then
+shows a status instead of second-phase results.
 
 Categorical Analysis
 --------------------
@@ -662,7 +664,9 @@ can be wrong.
 
 -  Scores do not depend on the units. The bounds of absolute weight restrictions
    and price ratios, and the multiplier tolerance, are in the units of the data,
-   so they must be converted when the units change.
+   so they must be converted when the units change. There is one exception: the
+   1e-9 above is in the units of the data, so if a column has one very large
+   value, scores can depend on the units.
 
 -  Two phase maximises the sum of the slacks in the units of the data, so its
    peers and targets can depend on the units. Where the largest values of
