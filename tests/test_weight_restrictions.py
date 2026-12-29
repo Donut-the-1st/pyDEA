@@ -430,3 +430,52 @@ def test_repeated_bounds_do_not_depend_on_the_hash_seed(hash_seed):
                  PYTHONHASHSEED=str(hash_seed)))
     assert result.returncode == 0, result.stderr
     assert ast.literal_eval(result.stdout) == pytest.approx([0.68] * 4)
+
+
+def _renamed(new_names, data=DATA):
+    ''' Returns the data with new names for some of the categories.
+    '''
+    return {dmu: {new_names.get(category, category): value
+                  for category, value in values.items()}
+            for dmu, values in data.items()}
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('missing', [{}, {'I1': None}, {'I2': None}])
+@pytest.mark.parametrize('name, restriction', [
+    ('ABS_WEIGHT_RESTRICTIONS', '{0} <= 0.1'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', '{0} >= 0.1'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', '{0} <= 0.5'),
+    ('PRICE_RATIO_RESTRICTIONS', '{0}/I2 >= 0.5'),
+    ('PRICE_RATIO_RESTRICTIONS', '{0}/I2 <= 0.5')])
+def test_restriction_on_a_name_with_a_space(dea_form, missing, name,
+                                            restriction):
+    data = _changed('D', **missing)
+    expected = _scores(dea_form, _renamed({'I1': 'Staff'}, data),
+                       **{name: restriction.format('Staff')})
+    if '<=' in restriction:
+        # the upper bounds change scores, the lower bounds only weights
+        assert expected != pytest.approx(_scores(dea_form, data))
+    scores = _scores(dea_form, _renamed({'I1': 'Staff cost'}, data),
+                     **{name: restriction.format('Staff cost')})
+    assert scores == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('missing', [{}, {'I1': None}, {'I2': None}])
+@pytest.mark.parametrize('name, restrictions', [
+    ('ABS_WEIGHT_RESTRICTIONS', '{0} <= 0.1; {1} <= 0.5'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', '{0} >= 0.2; {1} >= 0.5'),
+    ('PRICE_RATIO_RESTRICTIONS', '{0}/O1 >= 0.1; {1}/O1 >= 0.7')])
+def test_names_that_differ_only_in_a_space(dea_form, missing, name,
+                                           restrictions):
+    # PuLP turns the space into an underscore, so both have the same name
+    # in the LP
+    data = _changed('D', **missing)
+    expected = _scores(dea_form, _renamed({'I1': 'S1', 'I2': 'S2'}, data),
+                       **{name: restrictions.format('S1', 'S2')})
+    assert expected != pytest.approx(_scores(dea_form, data))
+    names = ('Staff cost', 'Staff_cost')
+    scores = _scores(dea_form, _renamed(dict(zip(('I1', 'I2'), names)), data),
+                     **{name: restrictions.format(*names)})
+    assert scores == pytest.approx(expected)

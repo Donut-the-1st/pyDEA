@@ -19,6 +19,7 @@
     so the dummy value is only a placeholder of a sensible size.
 '''
 from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
+                                      get_constraint_coefficient,
                                       set_constraint_coefficient)
 
 
@@ -94,7 +95,8 @@ class MissingInputs(object):
                     continue
                 constraint = get_constraint(lp_model, name)
                 saved.append((constraint, variable,
-                              constraint.get(variable, 0)))
+                              get_constraint_coefficient(constraint,
+                                                         variable)))
                 set_constraint_coefficient(constraint, variable, 0)
             self._saved[category] = saved
         else:

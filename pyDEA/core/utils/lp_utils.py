@@ -135,6 +135,25 @@ def set_constraint_coefficient(constraint, variable, value):
     constraint[variable] = value
 
 
+def get_constraint_coefficient(constraint, variable):
+    ''' Returns the coefficient of a given variable in a constraint that is
+        already part of an LP. LpConstraint.get finds a variable by its
+        name, which two variables can share, because PuLP replaces some
+        characters of a name, such as spaces, by an underscore.
+
+        Args:
+            constraint (pulp.LpConstraint): constraint.
+            variable (pulp.LpVariable): variable.
+
+        Returns:
+            double: coefficient, 0 if the variable is not in the constraint.
+    '''
+    for constraint_variable, value in constraint.items():
+        if constraint_variable.id == variable.id:
+            return value
+    return 0
+
+
 def set_constraint_rhs(constraint, value):
     ''' Sets the right-hand side of a constraint that is already part of
         an LP.

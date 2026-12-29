@@ -17,6 +17,7 @@ from pyDEA.core.models.multiplier_model_decorators import (
     MultiplierModelVRSDecorator, MultiplierModelWithDisposableCategories)
 from pyDEA.core.models.multiplier_solution_check import certified_dual_bound
 from pyDEA.core.models.multiplier_solution_check import check_primal
+from pyDEA.core.models.multiplier_solution_check import select_bounded_solution
 from pyDEA.core.models.multiplier_solution_check import (
     STRICT_SOLVER_OPTIONS)
 from pyDEA.core.models.super_efficiency_model import SupperEfficiencyModel
@@ -285,3 +286,22 @@ def test_decorators_forward_objective_value_to_efficiency_score(data):
         0, 2) == 0.5
     # a positive lambda variable of the DMU itself makes it efficient
     assert model._get_efficiency_score(1, 2) == 1
+
+
+@pytest.mark.parametrize('low_bound', [0, None])
+def test_select_bounded_solution_with_equal_variable_names(low_bound):
+    # PuLP gives both variables the name weight_Staff_cost. a <= 1 and
+    # a + b >= 3 leave b between 2 and 9 when a is largest
+    lp_model = pulp.LpProblem('equal_names', pulp.LpMaximize)
+    a, b = lp_model.add_variable_dicts(
+        'weight', ['Staff cost', 'Staff_cost'], low_bound).values()
+    assert a.name == b.name
+    lp_model += a
+    lp_model += (a <= 1, 'largest_a')
+    lp_model += (a + b >= 3, 'smallest_sum')
+    lp_model += (b <= 9, 'largest_b')
+    dea_utils.solve_lp(lp_model)
+    z_star, scale, _ = certified_dual_bound(lp_model)
+    a.varValue, b.varValue = 1, 9
+    assert select_bounded_solution(lp_model, z_star, scale, {})
+    assert (a.varValue, b.varValue) == pytest.approx((1, 2))
