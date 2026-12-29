@@ -636,11 +636,12 @@ The solver works with fixed tolerances, so *pyDEA* divides each input and output
 power of 2 close to its largest value before it solves the models, and converts
 the results back. All results are shown in the units of the data.
 
-If the largest value of an input or output is more than 10,000 times its smallest
-one, *pyDEA* scales by the values of each DMU itself instead of the largest values.
-Such runs take longer. These values don't count here: zeros, missing values,
-values of about 1e-14 times the largest one or less, and a value about a billion
-times smaller or more than the size of its DMU in the other columns suggests.
+If the largest value of an input or output is more than 10,000 times its
+smallest one, *pyDEA* scales by the values of each DMU itself instead of the
+largest values. Such runs take longer. These values don't count here: zeros,
+missing values, values of about 1e-14 times the largest one or less, and a
+value at least about a billion times smaller than the DMU's other values
+suggest.
 
 If DMU sizes differ by 10 million times or more, a score in the multiplier form
 can very rarely be wrong (less rarely if a very large DMU has missing values), so
