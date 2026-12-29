@@ -18,6 +18,9 @@ DMU name that is a number is written without them (*2019*), and stays a
 number in the Excel file. Excel itself shows *001* in a CSV file as 1;
 the Excel results file does not have this limit.
 
+In Excel files, text is always stored as text, also in saved input data: a
+name such as *=1+1* is not run as a formula.
+
 -  *Efficiency Scores – always first sheet*: Lists efficiency scores of
    all DMUs on sheet *EfficiencyScores* and slacks on sheet *Slacks*.
 

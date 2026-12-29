@@ -28,6 +28,8 @@ class XlsxSheet(object):
 
     def write(self, row, col, value):
         ''' Writes given value to a cell with specified row and column.
+            Text is stored as text, also if it looks like a formula
+            (=1+1) or an Excel error (#N/A).
 
             Args:
                 row (int): row index.
@@ -37,6 +39,8 @@ class XlsxSheet(object):
         # +1 because openpyxl needs rows and cols to start from 1, not from 0
         cell = self.worksheet.cell(row=row+1, column=col+1)
         cell.value = value
+        if isinstance(value, str) and value:
+            cell.data_type = 's'
 
     def write_name(self, row, col, name):
         ''' Writes a DMU name (see write): a name that is a number stays a
