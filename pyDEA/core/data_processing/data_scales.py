@@ -10,7 +10,9 @@
 
     - an absolute bound on the weight of A, multiplied by a;
     - a virtual bound as it is;
-    - a bound on the price ratio A/B, multiplied by a / b;
+    - a bound on the price ratio A/B, multiplied by a / b (the whole
+      restriction is then multiplied by a number that keeps its coefficients
+      in the solver's range, see get_ratio_multiplier);
     - the multiplier tolerance of A's weight, multiplied by a;
     - the slack of A in the second phase of two phase counted a times (all
       then divided by the same number), so that the sum of slacks in the
@@ -53,6 +55,14 @@ SMALLEST_UNSCALED_VALUE = 1e-9
 # HiGHS takes matrix entries of 1e-9 or less as 0, and this keeps that value
 # at about 1e-8 or more after scaling
 LARGEST_OWN_SCALE_RATIO = 2.0 ** 26
+
+# a price ratio restriction is used as it is if its converted bound is at most
+# this and at least 1 / this. The larger coefficient of any other is about this
+LARGEST_RATIO_COEFFICIENT = 2.0 ** 20
+
+# the smaller coefficient of a price ratio restriction is never below this,
+# because HiGHS takes matrix entries of 1e-9 or less as 0
+SMALLEST_RATIO_COEFFICIENT = 2.0 ** -29
 
 
 def nearest_power_of_two(largest):
@@ -221,6 +231,86 @@ def scaled_bounds(scales, bounds):
             factor = scales.of(key)
         converted.append((key, (_times(lower_bound, factor),
                                 _times(upper_bound, factor))))
+    return converted
+
+
+def get_ratio_multiplier(bound):
+    ''' Returns the number that a price ratio restriction is multiplied by.
+        A restriction A/B <= bound has the coefficients 1 and bound. If the
+        units of A and B are very different, the converted bound can be so
+        large that HiGHS refuses it, or so small that HiGHS takes it as 0,
+        which would change the restriction. Multiplying both coefficients by
+        the same power of 2 changes nothing else.
+
+        Args:
+            bound (double): bound for scaled data.
+
+        Returns:
+            double: power of 2, 1 for bounds that need no change; None if one
+                of the coefficients would be below SMALLEST_RATIO_COEFFICIENT.
+
+        Example:
+            >>> get_ratio_multiplier(2.0 ** 40)
+            9.5367431640625e-07
+    '''
+    size = abs(bound)
+    if (size == 0 or 1 / LARGEST_RATIO_COEFFICIENT <= size <=
+            LARGEST_RATIO_COEFFICIENT):
+        return 1.0
+    if math.isinf(size):
+        return None
+    multiplier = LARGEST_RATIO_COEFFICIENT / max(
+        1.0, nearest_power_of_two(size))
+    if multiplier * min(1.0, size) < SMALLEST_RATIO_COEFFICIENT:
+        return None
+    return multiplier
+
+
+def get_ratio_coefficients(scales, bounds, texts):
+    ''' Converts the bounds of price ratio restrictions to the coefficients of
+        the restrictions on the weights of scaled data. A restriction
+        A/B <= bound is used as m * wA <= c * wB, where wA and wB are the
+        weights, and in the same way for >=.
+
+        Args:
+            scales (DataScales): scales of the data.
+            bounds (list): pairs of a price ratio and its (lower, upper)
+                bounds, as in the items of what get_restriction_bounds
+                returns.
+            texts (dict): the restrictions as the user wrote them, see
+                get_ratio_texts. One that is not there is described.
+
+        Returns:
+            list: pairs of a price ratio and its (lower, upper) coefficients,
+                in the same order. Each is the pair (m, c), None for a bound
+                that is not set.
+
+        Raises:
+            ValueError: if a restriction cannot be used, because the scales
+                of A and B are too far apart for its bound.
+    '''
+    converted = []
+    for (ratio, original), (_, scaled) in zip(bounds,
+                                              scaled_bounds(scales, bounds)):
+        coefficients = []
+        for is_lower, old, bound in zip((True, False), original, scaled):
+            if bound is None:
+                coefficients.append(None)
+                continue
+            multiplier = get_ratio_multiplier(bound)
+            # a bound can also become 0 only because it is so small
+            if multiplier is None or (bound == 0 and old != 0):
+                text = texts.get((ratio, is_lower, old)) or (
+                    '{0}/{1} {2} {3:g}'.format(
+                        *ratio, '>=' if is_lower else '<=', old))
+                raise ValueError(
+                    "Price ratio restriction <{0}> can't be used, because "
+                    'the units of {1} and {2} are too far apart for this '
+                    'bound. Give one of them in other units (for example in '
+                    'thousands instead of units) and change the bound to '
+                    'match.'.format(text, *ratio))
+            coefficients.append((multiplier, multiplier * bound))
+        converted.append((ratio, tuple(coefficients)))
     return converted
 
 

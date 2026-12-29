@@ -10,7 +10,7 @@ import pulp
 import pytest
 
 from pyDEA.core.data_processing.data_scales import (
-    DataScales, nearest_power_of_two, scaled_bounds)
+    DataScales, get_ratio_multiplier, nearest_power_of_two, scaled_bounds)
 from pyDEA.core.data_processing.input_data import InputData
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
@@ -332,10 +332,14 @@ def _score_from_weights(result, dmu):
     return weighted_output / weighted_input
 
 
-@pytest.mark.parametrize('name', OPTIONS)
-def test_units_do_not_matter(name):
+@pytest.mark.parametrize('name, factors', [(name, FACTORS) for name in OPTIONS] + [
+    (name, factors) for name, options in OPTIONS.items()
+    if 'PRICE_RATIO_RESTRICTIONS' in options
+    for factors in ({'I1': 1e12, 'I2': 1e-8, 'O1': 1, 'O2': 1},
+                    {'I1': 1e-8, 'I2': 1e11, 'O1': 1, 'O2': 1})])
+def test_units_do_not_matter(name, factors):
     options = OPTIONS[name]
-    plain, changed = _run_options(options), _run_options(options, FACTORS)
+    plain, changed = _run_options(options), _run_options(options, factors)
     assert LP_STATUS_OPTIMAL in plain.status.values()
     for dmu in DATA:
         assert changed.status[dmu] == plain.status[dmu]
@@ -969,3 +973,194 @@ def test_ordinary_data_creates_one_lp(monkeypatch):
     assert len(created) == 1
     _run(_with_sizes(DATA), {})
     assert len(created) == 1 + len(DATA)
+
+
+# -------------------------- price ratios of columns in very different units
+
+@pytest.mark.parametrize('bound, exponent', [
+    (0, 0), (1, 0), (2.0 ** 20, 0), (2.0 ** -20, 0), (-2.0 ** 20, 0),
+    (2.0 ** 21, -1), (-2.0 ** 21, -1), (1.4 * 2.0 ** 21, -1),
+    (1.5 * 2.0 ** 21, -2), (2.0 ** 49, -29), (1.4 * 2.0 ** 49, -29),
+    (2.0 ** -21, 20), (-2.0 ** -21, 20), (2.0 ** -49, 20)])
+def test_ratio_multiplier(bound, exponent):
+    assert get_ratio_multiplier(bound) == 2.0 ** exponent
+
+
+@pytest.mark.parametrize('bound', [
+    1.5 * 2.0 ** 49, 2.0 ** 50, -2.0 ** 50, 2.0 ** 70, float('inf'),
+    0.99 * 2.0 ** -49, -2.0 ** -50, 2.0 ** -70])
+def test_ratio_multiplier_beyond_the_limit(bound):
+    assert get_ratio_multiplier(bound) is None
+
+
+FREE = (11 / 14, 1, 1, 1)  # scores without restrictions
+ONLY_A = (3 / 8, 1 / 2, 1, 3 / 7)
+ONLY_B = (1 / 2, 5 / 9, 2 / 9, 1)
+
+both_forms = pytest.mark.parametrize('dea_form', ['env', 'multi'])
+both_orientations = pytest.mark.parametrize('orientation',
+                                            ['input', 'output'])
+
+
+def _ratio_rows(a_unit, b_unit, extra=()):
+    values = [(4, 2, 3), (5, 3, 5), *extra, (2, 6, 4), (7, 2, 6)]
+    return {'D{0}'.format(count): {
+        'A': None if a is None else a * a_unit,
+        'B': None if b is None else b * b_unit, 'O': output}
+            for count, (a, b, output) in enumerate(values)}
+
+
+def _run_ratios(rows, restrictions, dea_form, orientation, **options):
+    result = _run(rows, dict(
+        options, DEA_FORM=dea_form, ORIENTATION=orientation,
+        PRICE_RATIO_RESTRICTIONS=restrictions), ['A', 'B'], ['O'])
+    return tuple(result.scores.values())
+
+
+def _ratio_message(restriction):
+    return ("Price ratio restriction <{0}> can't be used, because the units "
+            'of A and B are too far apart for this bound. Give one of them '
+            'in other units (for example in thousands instead of units) and '
+            'change the bound to match.'.format(restriction))
+
+
+def _assert_stops(restriction, *args, **options):
+    with pytest.raises(ValueError) as error:
+        _run_ratios(*args, **options)
+    assert str(error.value) == _ratio_message(restriction)
+
+
+# The scales of A and B are 8 times their units. So with units that are powers
+# of 2, a bound of 1 becomes the first unit divided by the second one. The
+# units are so far apart that this bound makes one of the inputs worthless or
+# has no effect
+FAR = 2.0 ** 24, 2.0 ** -25  # just inside the limit
+FAR_REVERSED = FAR[1], FAR[0]
+TOO_FAR = 2.0 ** 25, 2.0 ** -25  # just outside
+TOO_FAR_REVERSED = TOO_FAR[1], TOO_FAR[0]
+
+
+@both_orientations
+@both_forms
+@pytest.mark.parametrize('units, restrictions, expected', [
+    (FAR, 'A/B <= 1', FREE), (FAR, 'A/B >= 1', ONLY_A),
+    (FAR, 'A/B >= 1; A/B <= 1.2', ONLY_A),
+    (FAR_REVERSED, 'A/B >= 1', FREE), (FAR_REVERSED, 'A/B <= 1', ONLY_B),
+    (FAR_REVERSED, 'A/B >= 1; A/B <= 1.2', ONLY_B),
+    ((1e9, 1e-3), 'A/B >= 5', ONLY_A), ((1, 1e10), 'A/B <= 5', ONLY_B)])
+def test_price_ratios_of_very_different_units(units, restrictions, expected,
+                                              dea_form, orientation):
+    assert _run_ratios(_ratio_rows(*units), restrictions, dea_form,
+                       orientation) == pytest.approx(expected, abs=1e-6)
+
+
+@both_orientations
+@both_forms
+@pytest.mark.parametrize('units, restriction', [
+    (TOO_FAR, 'A/B <= 1'), (TOO_FAR, 'A/B >= 1'), (TOO_FAR, '1 >= A/B'),
+    (TOO_FAR_REVERSED, 'A/B <= 1'), (TOO_FAR_REVERSED, 'A/B >= 1'),
+    ((1e12, 1e-4), 'A/B <= 5'), ((1e12, 1e-4), 'A/B >= 5'),
+    ((1e-4, 1e12), 'A/B <= 5'), ((1e200, 1e-200), 'A/B <= 5'),
+    ((1e-200, 1e200), 'A/B <= 5')])
+def test_price_ratio_of_units_too_far_apart_stops_the_run(
+        units, restriction, dea_form, orientation):
+    _assert_stops(restriction, _ratio_rows(*units), restriction, dea_form,
+                  orientation)
+
+
+@both_orientations
+@both_forms
+def test_further_price_ratios_of_very_different_units(dea_form, orientation):
+    # B's weight is free in sign, and the bounds make it 0 or more
+    options = {'WEAKLY_DISPOSAL_CATEGORIES': 'B'}
+    assert _run_ratios(
+        _ratio_rows(*FAR), 'A/B <= 1; A/B <= 0.5', dea_form, orientation,
+        **options) == pytest.approx(FREE, abs=1e-6)
+    # only the further bound is beyond the limit
+    _assert_stops('A/B <= 2', _ratio_rows(*FAR), 'A/B <= 2; A/B <= 1',
+                  dea_form, orientation, **options)
+    _assert_stops('A/B >= 0.5', _ratio_rows(*FAR_REVERSED),
+                  'A/B >= 1; A/B >= 0.5', dea_form, orientation, **options)
+
+
+@both_orientations
+@both_forms
+@pytest.mark.parametrize('units, too_far, restriction, expected', [
+    (FAR, TOO_FAR, 'A/B >= 1', ONLY_A), (FAR, TOO_FAR, 'A/B <= 1', FREE),
+    (FAR_REVERSED, TOO_FAR_REVERSED, 'A/B <= 1', ONLY_B)])
+def test_price_ratios_of_different_units_and_sizes(
+        units, too_far, restriction, expected, dea_form, orientation):
+    # D1 is made 2 ** 17 times larger, which changes no score with CRS, but
+    # gives each DMU its own scales. Its A is 2 times its B in these units,
+    # and D2's is about 1/4 times, so the limit is reached earlier
+    def rows(a_unit, b_unit):
+        data = _ratio_rows(a_unit, b_unit)
+        data['D1'] = {category: value * 2.0 ** 17
+                      for category, value in data['D1'].items()}
+        return data
+    near = [unit * (1 / 8 if unit > 1 else 1) for unit in units]
+    assert _run_ratios(rows(*near), restriction, dea_form,
+                       orientation) == pytest.approx(expected, abs=1e-6)
+    _assert_stops(restriction, rows(*[unit * (8 if unit > 1 else 1)
+                                      for unit in too_far]),
+                  restriction, dea_form, orientation)
+
+
+@both_forms
+def test_one_dmu_with_values_too_far_apart_for_a_price_ratio(dea_form):
+    # the units are the same, but D1's own scales are 2 ** 50 times apart
+    rows = _ratio_rows(1, 1)
+    rows['D1'] = {'A': 2.0 ** 27, 'B': 2.0 ** -23, 'O': 3}
+    _assert_stops('A/B <= 1', rows, 'A/B <= 1', dea_form, 'input')
+    # B is worth at least as much as A, so the others can't compete with D1
+    rows['D1']['B'] = 2.0 ** -22
+    scores = _run_ratios(rows, 'A/B <= 1', dea_form, 'input')
+    assert scores == pytest.approx((0.75, 1, 0.75, 1), abs=1e-6)
+
+
+@both_orientations
+@both_forms
+@pytest.mark.parametrize('units, too_far, restriction, expected', [
+    (FAR, TOO_FAR, 'A/B >= 1', ONLY_A),
+    (FAR_REVERSED, TOO_FAR_REVERSED, 'A/B <= 1', ONLY_B)])
+def test_price_ratios_of_very_different_units_with_a_gap(
+        units, too_far, restriction, expected, dea_form, orientation):
+    # D2 has no value for A, so its restriction is relaxed, and put back for
+    # the DMUs after it. Its score is 5 / 4 over 6 / 2
+    gap = [(None, 4, 5)]
+    scores = _run_ratios(_ratio_rows(*units, extra=gap), restriction,
+                         dea_form, orientation)
+    assert scores == pytest.approx(
+        expected[:2] + (5 / 12,) + expected[2:], abs=1e-6)
+    _assert_stops(restriction, _ratio_rows(*too_far, extra=gap), restriction,
+                  dea_form, orientation)
+
+
+@both_forms
+def test_price_ratio_with_a_zero_and_a_large_unit(dea_form):
+    # D1 has no B, so it can only use A, and B is worth at least twice as much
+    # as A. The others have no use for A
+    rows = _ratio_rows(1, 1e9)
+    rows['D1']['B'] = 0
+    assert _run_ratios(rows, 'A/B <= 0.5', dea_form,
+                       'input') == pytest.approx((0, 1, 0, 0), abs=1e-6)
+
+
+@both_orientations
+def test_two_phase_with_price_ratios_of_very_different_units(orientation):
+    # B is worth almost nothing, so D4, which is D2 with more B, has score 1
+    # too, and the second phase must solve every DMU
+    def run(units):
+        rows = _ratio_rows(*units)
+        rows['D4'] = dict(rows['D2'], B=rows['D2']['B'] * 1.25)
+        return _run(rows, {
+            'MAXIMIZE_SLACKS': 'yes', 'ORIENTATION': orientation,
+            'PRICE_RATIO_RESTRICTIONS': 'A/B >= 1'}, ['A', 'B'], ['O'])
+    # closer to the limit, slacks can be too large for the solver
+    result = run((2.0 ** 20, 2.0 ** -20))
+    assert result.scores['D4'] == pytest.approx(1, abs=1e-6)
+    second = result.second_solution
+    assert set(second.lp_status.values()) == {LP_STATUS_OPTIMAL}
+    with pytest.raises(ValueError) as error:
+        run(TOO_FAR)
+    assert str(error.value) == _ratio_message('A/B >= 1')

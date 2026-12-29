@@ -11,7 +11,8 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       set_expression_coefficient)
 
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
-from pyDEA.core.data_processing.data_scales import scaled_bounds
+from pyDEA.core.data_processing.data_scales import (get_ratio_coefficients,
+                                                   scaled_bounds)
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
@@ -663,6 +664,8 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                 of str, str to tuple of double, double).
             further_bounds (list): bounds that are used as well, see
                 further_ratio_bounds.
+            restriction_texts (dict): the restrictions as the user wrote them,
+                see get_ratio_texts.
 
         Args:
             model_to_decorate (MultiplierModelBase): multiplier model.
@@ -671,14 +674,18 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                 of str, str to tuple of double, double).
             further_bounds (list, optional): bounds that are used as well, see
                 further_ratio_bounds. Defaults to none.
+            restriction_texts (dict, optional): the restrictions as the user
+                wrote them, for messages, see get_ratio_texts.
     '''
-    def __init__(self, model_to_decorate, bounds, further_bounds=()):
+    def __init__(self, model_to_decorate, bounds, further_bounds=(),
+                 restriction_texts=None):
         self._model_to_decorate = model_to_decorate
         self.bounds = bounds
         self.further_bounds = further_bounds
-        # (constraint name, category in numerator, its variable, category
-        # in denominator, its variable, bound for scaled data) of each
-        # restriction
+        self.restriction_texts = restriction_texts or dict()
+        # (constraint name, category in numerator, its variable and
+        # coefficient, category in denominator, its variable and coefficient)
+        # of each restriction
         self._restrictions = []
 
     def __getattr__(self, name):
@@ -690,13 +697,14 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
         self._restrictions = []
-        scales = self.input_data.scales
-        restrictions = [*scaled_bounds(scales, self.bounds).items(),
-                        *scaled_bounds(scales, self.further_bounds)]
+        restrictions = get_ratio_coefficients(
+            self.input_data.scales,
+            [*self.bounds.items(), *self.further_bounds],
+            self.restriction_texts)
         # constraints are named by number, as in
         # MultiplierModelWithWeigthRestrictionsBase
         for count, ((category_in_nom, category_in_denom),
-                    (lower_bound, upper_bound)) in enumerate(restrictions):
+                    (lower, upper)) in enumerate(restrictions):
 
             variable_in_nom = self._model_to_decorate._input_variables.get(
                 category_in_nom, None)
@@ -710,20 +718,22 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
                 variable_in_denom = self._model_to_decorate._output_variables[
                     category_in_denom]
 
-            if lower_bound is not None:
+            if lower is not None:
+                multiplier, lower_bound = lower
                 name = 'Price_ratio_lower_bound_constraint_{0}'.format(count)
-                self.lp_model += (variable_in_nom >= variable_in_denom *
-                                  lower_bound, name)
+                self.lp_model += (multiplier * variable_in_nom >=
+                                  variable_in_denom * lower_bound, name)
                 self._restrictions.append(
-                    (name, category_in_nom, variable_in_nom,
-                     category_in_denom, variable_in_denom, lower_bound))
-            if upper_bound is not None:
+                    (name, category_in_nom, variable_in_nom, multiplier,
+                     category_in_denom, variable_in_denom, -lower_bound))
+            if upper is not None:
+                multiplier, upper_bound = upper
                 name = 'Price_ratio_upper_bound_constraint_{0}'.format(count)
-                self.lp_model += (variable_in_nom <= variable_in_denom *
-                                  upper_bound, name)
+                self.lp_model += (multiplier * variable_in_nom <=
+                                  variable_in_denom * upper_bound, name)
                 self._restrictions.append(
-                    (name, category_in_nom, variable_in_nom,
-                     category_in_denom, variable_in_denom, upper_bound))
+                    (name, category_in_nom, variable_in_nom, multiplier,
+                     category_in_denom, variable_in_denom, -upper_bound))
 
     def _update_lp(self, dmu_code):
         ''' Updates existing linear program with coefficients corresponding
@@ -737,16 +747,17 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         self._model_to_decorate._update_lp(dmu_code)
         if not self.input_data.missing_values:
             return  # no restriction is ever relaxed
-        for (name, category_in_nom, variable_in_nom, category_in_denom,
-             variable_in_denom, bound) in self._restrictions:
+        for (name, category_in_nom, variable_in_nom, nom_coefficient,
+             category_in_denom, variable_in_denom,
+             denom_coefficient) in self._restrictions:
             relaxed = is_restriction_relaxed(
                 self.input_data, dmu_code,
                 [category_in_nom, category_in_denom])
             constraint = get_constraint(self.lp_model, name)
             set_constraint_coefficient(constraint, variable_in_nom,
-                                       0 if relaxed else 1)
+                                       0 if relaxed else nom_coefficient)
             set_constraint_coefficient(constraint, variable_in_denom,
-                                       0 if relaxed else -bound)
+                                       0 if relaxed else denom_coefficient)
 
     def _create_solution(self):
         ''' Creates solution object.

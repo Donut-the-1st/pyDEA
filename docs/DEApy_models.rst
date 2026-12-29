@@ -414,6 +414,12 @@ which specifies that the price ratio of :math:`\mu` and :math:`\nu` must not gre
 Note that the ratio can be made to involve multiple inputs and/or outputs by 
 putting more than one non-zero entries in :math:`R^O_{kj}, j \in O` and/or :math:`R^I_{ki},i \in I`.
 
+The units of the two categories A and B of a bound on A/B can't be too far apart. If the bound times
+the largest value of A, divided by the largest value of B, is more than about 5e14 or less than about
+2e-15 (a bound of 0 is allowed), *pyDEA* stops the run with a message. Then give A or B in other units,
+for example in thousands instead of units, and change the bound to match. If DMU sizes differ greatly
+(see Units of the Data), this holds for the values of each DMU.
+
 Categorical Analysis
 --------------------
 
