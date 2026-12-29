@@ -610,10 +610,12 @@ def test_the_order_of_further_ratio_bounds_is_the_order_typed(hash_seed):
     assert result.returncode == 0, result.stderr
     scores, rows = ast.literal_eval(result.stdout)
     assert scores == [pytest.approx({'A': 1, 'B': 1 / 2, 'C': 5 / 9})] * 2
-    # the strictest bound of each ratio comes first, then the others
+    # the strictest bound of each ratio comes first, then the others. The
+    # rows are for scaled data: I1 is divided by 4, I2 and I3 by 8, so a
+    # bound on I1/I2 is halved
     assert len(rows) == 6
     assert [row.partition(':')[2].split() for row in rows[2:]] == [
         '- 0.5 eta_I2 + eta_I3 <= 0'.split(),
-        'eta_I1 - 9 eta_I2 <= 0'.split(),
+        'eta_I1 - 4.5 eta_I2 <= 0'.split(),
         '- 3 eta_I2 + eta_I3 <= 0'.split(),
-        'eta_I1 - 7 eta_I2 <= 0'.split()]
+        'eta_I1 - 3.5 eta_I2 <= 0'.split()]

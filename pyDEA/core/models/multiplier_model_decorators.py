@@ -11,6 +11,7 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       set_expression_coefficient)
 
 from pyDEA.core.models.multiplier_model_base import MultiplierModelBase
+from pyDEA.core.data_processing.data_scales import scaled_bounds
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
@@ -459,7 +460,8 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
     def __init__(self, model_to_decorate, bounds):
         self._model_to_decorate = model_to_decorate
         self.bounds = bounds
-        # (category, constraint name, variable, bound) of each restriction
+        # (category, constraint name, variable, bound for scaled data) of
+        # each restriction
         self._restrictions = []
 
     def __getattr__(self, name):
@@ -479,7 +481,7 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         # a name, such as spaces, and would not find a constraint named
         # after a category again
         for count, (category, (lower_bound, upper_bound)) in enumerate(
-                self.bounds.items()):
+                self._get_model_bounds().items()):
 
             multiplier = self._get_multiplier(dmu_code, category)
             variable = self._model_to_decorate._input_variables.get(category,
@@ -578,6 +580,14 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         '''
         raise NotImplementedError()
 
+    def _get_model_bounds(self):
+        ''' Returns the bounds for scaled data (see data_scales).
+
+            Returns:
+                dict of str to tuple of double, double: bounds.
+        '''
+        raise NotImplementedError()
+
     def _get_constraint_prefix_name(self):
         ''' Returns prefix of a constraint name.
 
@@ -595,6 +605,11 @@ class MultiplierModelWithAbsoluteWeightRestrictions(
         ''' See base class.
         '''
         return 1
+
+    def _get_model_bounds(self):
+        ''' See base class.
+        '''
+        return scaled_bounds(self.input_data.scales, self.bounds)
 
     def _get_constraint_prefix_name(self):
         ''' See base class.
@@ -617,6 +632,11 @@ class MultiplierModelWithVirtualWeightRestrictions(
         '''
         return self._model_to_decorate.input_data.own_value(
             dmu_code, category)
+
+    def _get_model_bounds(self):
+        ''' See base class. Scales do not change a virtual weight.
+        '''
+        return self.bounds
 
     def _get_constraint_prefix_name(self):
         ''' See base class.
@@ -661,7 +681,8 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         self.bounds = bounds
         self.further_bounds = further_bounds
         # (constraint name, category in numerator, its variable, category
-        # in denominator, its variable, bound) of each restriction
+        # in denominator, its variable, bound for scaled data) of each
+        # restriction
         self._restrictions = []
 
     def __getattr__(self, name):
@@ -673,11 +694,13 @@ class MultiplierModelWithPriceRatioConstraints(MultiplierModelBase):
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
         self._restrictions = []
+        scales = self.input_data.scales
+        restrictions = [*scaled_bounds(scales, self.bounds).items(),
+                        *scaled_bounds(scales, self.further_bounds)]
         # constraints are named by number, as in
         # MultiplierModelWithWeigthRestrictionsBase
         for count, ((category_in_nom, category_in_denom),
-                    (lower_bound, upper_bound)) in enumerate(
-                        [*self.bounds.items(), *self.further_bounds]):
+                    (lower_bound, upper_bound)) in enumerate(restrictions):
 
             variable_in_nom = self._model_to_decorate._input_variables.get(
                 category_in_nom, None)

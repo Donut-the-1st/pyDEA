@@ -130,8 +130,8 @@ class EnvelopmentModelBase(ModelBase):
             output_coeff = self._concrete_model.get_output_variable_coefficient(
                 obj_variable, output_category)
             sum_all_outputs = pulp.lpSum([variables[dmu] *
-                                         self.input_data.coefficients
-                                         [(dmu, output_category)]
+                                         self.input_data.model_value(
+                                             dmu, output_category)
                                          for dmu in self.input_data.DMU_codes])
             name = 'constraint_output_{count}'.format(count=count)
             self.lp_model += (self._constraint_creator.create(
@@ -158,8 +158,8 @@ class EnvelopmentModelBase(ModelBase):
             input_coeff = self._concrete_model.get_input_variable_coefficient(
                 obj_variable, input_category)
             sum_all_inputs = pulp.lpSum([variables[dmu] *
-                                        self.input_data.coefficients
-                                        [(dmu, input_category)]
+                                        self.input_data.model_value(
+                                            dmu, input_category)
                                         for dmu in
                                         self.input_data.DMU_codes])
             name = 'constraint_input_{count}'.format(count=count)
@@ -203,7 +203,9 @@ class EnvelopmentModelBase(ModelBase):
 
     def _process_duals(self, dmu_code, categories, func):
         ''' Helper function that adds duals to solution using given method func.
-            Helps to avoid code duplication.
+            Helps to avoid code duplication. The duals are weights of scaled
+            data, so they are converted to the user's units (see
+            data_scales).
 
             Args:
                 dmu_code (str): DMU code under consideration.
@@ -216,4 +218,5 @@ class EnvelopmentModelBase(ModelBase):
             constraint_name = self._constraints[category]
             dual = self._concrete_model.process_dual_value(
                 get_constraint(self.lp_model, constraint_name).pi)
-            func(dmu_code, category, dual)
+            func(dmu_code, category,
+                 dual / self.input_data.scales.of(category))
