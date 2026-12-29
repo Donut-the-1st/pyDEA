@@ -99,11 +99,7 @@ class ModelWithCategoricalDMUs(ModelBase):
             self.input_data.DMU_codes = dmu_fixed_category.union(
                 self.input_data.DMU_codes)
             if len(self.input_data.DMU_codes) > 0:
-                self._create_lp()
-                # a fixed order, see ModelBase.run
-                for dmu_code in sorted(dmu_fixed_category):
-                    self.run_for_one_DMU(dmu_code, model_solution)
-                    self.update_dmu_str_var()
+                self._run_dmus(dmu_fixed_category, model_solution)
 
         self.input_data.DMU_codes = copy_of_dmu_codes
         return model_solution

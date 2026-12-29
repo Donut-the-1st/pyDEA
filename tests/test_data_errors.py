@@ -473,3 +473,26 @@ def test_a_category_is_named_once_in_the_ending():
         'DMU <D> has <x> for category <I1>, which is not a number. '
         'DMU <D> has <y> for category <I1>, which is not a number. '
         'Correct them, or stop using I1.')
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('rows', [
+    'A,4e12,2e-4,3\nB,5e12,3e-4,5\n',
+    # DMU sizes differ greatly. A is solved first and B stops the run
+    'A,4,2,3\nB,134217728,1e-7,5\n'])
+def test_command_line_stops_for_units_too_far_apart_for_a_price_ratio(
+        tmp_path, capsys, rows, dea_form):
+    params = _params(_csv(tmp_path, 'DMU,I1,I2,O1\n' + rows), inputs='I1;I2')
+    params.update_parameter('DEA_FORM', dea_form)
+    params.update_parameter('MULTIPLIER_MODEL_TOLERANCE', '0')
+    params.update_parameter('PRICE_RATIO_RESTRICTIONS', '1 >= I1/I2')
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert output.endswith(
+        "Price ratio restriction <1 >= I1/I2> can't be used, because its "
+        'bound is far too large or far too small for the values of I1 and '
+        'I2. Check that the bound is in the units of the data, then correct '
+        'it or remove the restriction.\n')
+    assert not list(out_dir.iterdir())

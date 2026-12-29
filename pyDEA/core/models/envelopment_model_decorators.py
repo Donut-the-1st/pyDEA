@@ -9,7 +9,8 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       set_objective_coefficient)
 
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
-from pyDEA.core.data_processing.data_scales import scaled_bounds
+from pyDEA.core.data_processing.data_scales import (get_ratio_coefficients,
+                                                   scaled_bounds)
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
@@ -224,9 +225,7 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         self.new_vars_lb.clear()
         self.new_vars_ub.clear()
         self._model_bounds = self._get_model_bounds()
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
 
         if self._concrete_model.get_orientation() == 'input': 
             self._multiplier = 1
@@ -466,6 +465,8 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
                 of str, str to tuple of double, double).
             further_bounds (list): bounds that are used as well, see
                 further_ratio_bounds.
+            restriction_texts (dict): the restrictions as the user wrote them,
+                see get_ratio_texts.
 
         Args:
             model_to_decorate (EnvelopmentModelBase): envelopment model.
@@ -474,11 +475,15 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
                 of str, str to tuple of double, double).
             further_bounds (list, optional): bounds that are used as well, see
                 further_ratio_bounds. Defaults to none.
+            restriction_texts (dict, optional): the restrictions as the user
+                wrote them, for messages, see get_ratio_texts.
     '''
-    def __init__(self, model_to_decorate, bounds, further_bounds=()):
+    def __init__(self, model_to_decorate, bounds, further_bounds=(),
+                 restriction_texts=None):
         self.model = model_to_decorate
         self.bounds = bounds
         self.further_bounds = further_bounds
+        self.restriction_texts = restriction_texts or dict()
         # (variable, category in numerator, its coefficient, category in
         # denominator, its coefficient) of each restriction
         self._restriction_columns = []
@@ -498,44 +503,48 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         self._variables['obj_var'].upBound = None
 
         # create variables. Those of further_bounds end in a number, so that
-        # each name is used once
-        scales = self.input_data.scales
-        restrictions = [(ratio, bounds, '') for ratio, bounds in
-                        scaled_bounds(scales, self.bounds).items()]
-        restrictions += [(ratio, bounds, '_{0}'.format(count))
-                         for count, (ratio, bounds) in enumerate(
-                             scaled_bounds(scales, self.further_bounds), 1)]
-        for ((category_in_nom, category_in_denom),
-             (lower_bound, upper_bound), suffix) in restrictions:
-            if lower_bound is not None:
+        # each name is used once. Their values are not used, so it does not
+        # matter that their coefficients can be multiplied by a number
+        suffixes = [''] * len(self.bounds) + [
+            '_{0}'.format(count)
+            for count in range(1, len(self.further_bounds) + 1)]
+        restrictions = get_ratio_coefficients(
+            self.input_data.scales,
+            [*self.bounds.items(), *self.further_bounds],
+            self.restriction_texts)
+        for (((category_in_nom, category_in_denom), (lower, upper)),
+             suffix) in zip(restrictions, suffixes):
+            if lower is not None:
+                multiplier, lower_bound = lower
                 variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_lb{2}'.format(
                         category_in_nom, category_in_denom, suffix),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
                 add_to_constraint(get_constraint(self.lp_model, name),
-                                  -variable)
+                                  -multiplier * variable)
                 name = self.model._constraints[category_in_denom]
                 add_to_constraint(get_constraint(self.lp_model, name),
                                   lower_bound * variable)
                 self._restriction_columns.append(
-                    (variable, category_in_nom, -1, category_in_denom,
-                     lower_bound))
+                    (variable, category_in_nom, -multiplier,
+                     category_in_denom, lower_bound))
 
-            if upper_bound is not None:
+            if upper is not None:
+                multiplier, upper_bound = upper
                 variable = self.lp_model.add_variable(
                     'price_ratio_category_{0}_{1}_ub{2}'.format(
                         category_in_nom, category_in_denom, suffix),
                     0, None, pulp.LpContinuous)
                 name = self.model._constraints[category_in_nom]
                 add_to_constraint(get_constraint(self.lp_model, name),
-                                  variable)
+                                  multiplier * variable)
                 name = self.model._constraints[category_in_denom]
                 add_to_constraint(get_constraint(self.lp_model, name),
                                   -upper_bound * variable)
                 self._restriction_columns.append(
-                    (variable, category_in_nom, 1, category_in_denom,
-                     -upper_bound))
+                    (variable, category_in_nom, multiplier,
+                     category_in_denom, -upper_bound))
 
     def _create_solution(self):
         ''' See base class.

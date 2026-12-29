@@ -164,8 +164,10 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             'output_slack', self.strongly_disposal_output_categories,
             0, None, pulp.LpContinuous)
         lp_phase_two.sense = pulp.LpMaximize
+        # the scale of a missing category must not change the other shares
         scales = {category: self.input_data.scales.of(category)
-                  for category in [*input_slacks, *output_slacks]}
+                  for category in [*input_slacks, *output_slacks]
+                  if not self.input_data.is_missing(dmu_code, category)}
         largest = max(scales.values(), default=1)
         shares = {category: max(scale / largest, SMALLEST_SLACK_SHARE)
                   for category, scale in scales.items()}
@@ -174,7 +176,7 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             [shares[category] / smallest * slack
              for category, slack in
              list(input_slacks.items()) + list(output_slacks.items())
-             if not self.input_data.is_missing(dmu_code, category)])
+             if category in shares])
 
         # constraints of both inputs and outputs have the form expr >= 0,
         # the slack is the surplus: expr - slack = 0

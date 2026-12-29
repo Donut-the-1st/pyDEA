@@ -414,6 +414,15 @@ which specifies that the price ratio of :math:`\mu` and :math:`\nu` must not gre
 Note that the ratio can be made to involve multiple inputs and/or outputs by 
 putting more than one non-zero entries in :math:`R^O_{kj}, j \in O` and/or :math:`R^I_{ki},i \in I`.
 
+A bound on A/B can't be far too large or far too small for the values of A and B. If the bound times
+the largest value of A, divided by the largest value of B, is more than about 5e14 or less than about
+2e-15 (a bound of 0 is allowed), *pyDEA* stops the run with a message. Then check that the bound is in
+the units of the data, and correct it or remove the restriction. If DMU sizes differ greatly
+(see Units of the Data), this holds for the values of each DMU. A DMU with a missing value
+can then stop the run through a restriction that isn't used for it. Long before these limits (from
+about 1e9 or 1e-9), the second phase of the two phase procedure can have no solution. The DMU then
+shows a status instead of second-phase results.
+
 Categorical Analysis
 --------------------
 
@@ -604,6 +613,11 @@ With *dummy values*:
 -  A DMU with no value for any discretionary input, or for any discretionary
    output, is left out of the run.
 
+-  A DMU that lacks an input, and whose other discretionary inputs are all 0,
+   has nothing left to reduce, just like a DMU whose inputs are all 0. In input
+   orientation it gets a score of 0 in the envelopment form and is infeasible in
+   the multiplier form.
+
 -  The categorical variable and weakly disposable categories cannot have
    missing values. The run stops and names the DMU.
 
@@ -636,9 +650,23 @@ The solver works with fixed tolerances, so *pyDEA* divides each input and output
 power of 2 close to its largest value before it solves the models, and converts
 the results back. All results are shown in the units of the data.
 
+If the largest value of an input or output is more than 10,000 times its
+smallest one, *pyDEA* scales by the values of each DMU itself instead of the
+largest values. Such runs take longer. These values don't count here: zeros,
+missing values, values of about 1e-14 times the largest one or less, and a
+value of 1e-9 or less that is also at least about a billion times smaller than
+the DMU's other values suggest.
+
+If DMU sizes differ by 10 million times or more, a score in the multiplier form
+can very rarely be wrong (less rarely if a very large DMU has missing values), so
+check such data with the envelopment form. From about 10 billion times, both forms
+can be wrong.
+
 -  Scores do not depend on the units. The bounds of absolute weight restrictions
    and price ratios, and the multiplier tolerance, are in the units of the data,
-   so they must be converted when the units change.
+   so they must be converted when the units change. There is one exception: the
+   1e-9 above is in the units of the data, so if a column has one very large
+   value, scores can depend on the units.
 
 -  Two phase maximises the sum of the slacks in the units of the data, so its
    peers and targets can depend on the units. Where the largest values of
