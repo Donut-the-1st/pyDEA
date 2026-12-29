@@ -94,11 +94,11 @@ class MultiplierModelBase(ModelBase):
 
         self._dmu_constraint_names.clear()
         for dmu in self.input_data.DMU_codes:
-            output_sum = pulp.lpSum([self.input_data.coefficients[
-                dmu, category] * self._output_variables[category]
+            output_sum = pulp.lpSum([self.input_data.model_value(
+                dmu, category) * self._output_variables[category]
                 for category in self.input_data.output_categories])
-            input_sum = pulp.lpSum([self.input_data.coefficients[
-                dmu, category] * self._input_variables[category]
+            input_sum = pulp.lpSum([self.input_data.model_value(
+                dmu, category) * self._input_variables[category]
                 for category in self.input_data.input_categories])
             name = 'DMU_constraint_{count}'.format(count=dmu)
             self.lp_model += (output_sum - input_sum <= 0, name)
@@ -303,7 +303,7 @@ class MultiplierModelBase(ModelBase):
         categories = (list(self._input_variables.items()) +
                       list(self._output_variables.items()))
         for category, var in categories:
-            values = [abs(self.input_data.coefficients[dmu, category])
+            values = [abs(self.input_data.model_value(dmu, category))
                       for dmu in self.input_data.DMU_codes]
             mean_value = sum(values) / len(values) if values else 0
             scales[var] = mean_value if mean_value > 0 else 1.0

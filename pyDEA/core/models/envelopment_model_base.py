@@ -130,8 +130,8 @@ class EnvelopmentModelBase(ModelBase):
             output_coeff = self._concrete_model.get_output_variable_coefficient(
                 obj_variable, output_category)
             sum_all_outputs = pulp.lpSum([variables[dmu] *
-                                         self.input_data.coefficients
-                                         [(dmu, output_category)]
+                                         self.input_data.model_value(
+                                             dmu, output_category)
                                          for dmu in self.input_data.DMU_codes])
             name = 'constraint_output_{count}'.format(count=count)
             self.lp_model += (self._constraint_creator.create(
@@ -158,8 +158,8 @@ class EnvelopmentModelBase(ModelBase):
             input_coeff = self._concrete_model.get_input_variable_coefficient(
                 obj_variable, input_category)
             sum_all_inputs = pulp.lpSum([variables[dmu] *
-                                        self.input_data.coefficients
-                                        [(dmu, input_category)]
+                                        self.input_data.model_value(
+                                            dmu, input_category)
                                         for dmu in
                                         self.input_data.DMU_codes])
             name = 'constraint_input_{count}'.format(count=count)

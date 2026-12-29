@@ -109,6 +109,19 @@ class InputData:
         '''
         return (dmu_code, category_name) in self.missing_values
 
+    def model_value(self, dmu_code, category_name):
+        ''' Returns the value of a given DMU and category as the models use
+            it. The models read all data through this method and own_value.
+
+            Args:
+                dmu_code (str): DMU code.
+                category_name (str): category name.
+
+            Returns:
+                float: value.
+        '''
+        return self.coefficients[dmu_code, category_name]
+
     def own_value(self, dmu_code, category_name):
         ''' Returns the value that a model puts in for the DMU that is
             being scored: 0 if it is missing, so that the category does not
@@ -123,7 +136,7 @@ class InputData:
         '''
         if self.is_missing(dmu_code, category_name):
             return 0
-        return self.coefficients[dmu_code, category_name]
+        return self.model_value(dmu_code, category_name)
 
     def _generate_next_DMU_code(self):
         ''' Generates a code for new DMU in the following format: {dmu_number}.

@@ -197,7 +197,7 @@ class SBMModel(ModelBase):
         for count, category in enumerate(self.input_data.input_categories):
             expression = -pulp.lpSum(
                 lambda_variables[dmu] *
-                self.input_data.coefficients[dmu, category]
+                self.input_data.model_value(dmu, category)
                 for dmu in self.input_data.DMU_codes) + 0 * t_var
             if category in input_slacks:
                 expression -= input_slacks[category]
@@ -208,7 +208,7 @@ class SBMModel(ModelBase):
         for count, category in enumerate(self.input_data.output_categories):
             expression = pulp.lpSum(
                 lambda_variables[dmu] *
-                self.input_data.coefficients[dmu, category]
+                self.input_data.model_value(dmu, category)
                 for dmu in self.input_data.DMU_codes) + 0 * t_var
             if category in output_slacks:
                 expression -= output_slacks[category]
