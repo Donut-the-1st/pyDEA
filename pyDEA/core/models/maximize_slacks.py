@@ -70,7 +70,8 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             and the phase-2 LP status and lambda variables.
 
             Note:
-                With weight restrictions, their extra variables stay in the
+                With price ratio restrictions (absolute and virtual weight
+                restrictions are refused), their extra variables stay in the
                 copied constraints and only restrict feasibility in phase 2.
         '''
         self.model.run_for_one_DMU(dmu_code, model_solution)

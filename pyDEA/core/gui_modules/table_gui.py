@@ -818,6 +818,11 @@ class TableFrameWithInputOutputBox(TableFrame):
             return
         self._recheck_columns()
         self.mark_chosen_columns()
+        # a mark on a weight restriction can be untrue now; a table can be
+        # used without a weights editor
+        weight_tab = getattr(self.params_frame, 'weight_tab', None)
+        if weight_tab is not None:
+            weight_tab.check_lines(marked_only=True)
 
     def _recheck_columns(self):
         ''' Gives a column its heading as its name once no other column needs

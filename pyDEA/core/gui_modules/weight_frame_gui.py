@@ -207,11 +207,16 @@ class WeightFrame(Frame):
         self.store_typed_lines()
         self.check_lines()
 
-    def check_lines(self):
+    def check_lines(self, marked_only=False):
         ''' Marks the lines that cannot be used in all text widgets, and
             displays an error if there are any.
+
+            Args:
+                marked_only (bool, optional): True to check only the lines
+                    that carry a mark. Defaults to False.
         '''
-        weights_present = [text_widget.check_lines()
+        weights_present = [text_widget.check_marked_lines() if marked_only
+                           else text_widget.check_lines()
                            for text_widget in self._text_widgets()]
         if any(text_widget.error_tag_exists
                for text_widget in self._text_widgets()):
