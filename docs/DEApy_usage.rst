@@ -98,15 +98,13 @@ file only - multiple worksheets in Excel file is now supported in
 After you have clicked *OK*, the data is displayed in a spreadsheet
 style format with the selected filename displayed at the top, see Figure :ref:`fig-after-file-select`.
 
-Note that *pyDEA* will not use any data columns that contain empty
-cells and such columns will be disabled (greyed out). Also note that DEA
-models are not capable of completing an analysis with negative numbers.
-Hence, all numbers must be non-negative and preferably strictly positive
-(no zero values). *pyDEA* disables data columns with negative
-value(s). the negative value(s) is(are) highlighted in red for users to
-address it. While zero values are not preferred and are highlighted in
-orange, *pyDEA* can still analyse the data with zero values, see
-Figure :ref:`fig-after-file-select`.
+Note that *pyDEA* cannot use a value that is not a number or is negative.
+Such values are highlighted in red, and a column that has one cannot be
+selected as an input or output (its checkboxes are greyed out). All numbers
+must be non-negative and preferably strictly positive (no zero values). While
+zero values are not preferred and are highlighted in orange, *pyDEA* can still
+analyse the data with zero values, see Figure :ref:`fig-after-file-select`. For
+empty cells, see the missing values option.
 
 .. _fig-after-file-select:
 
@@ -145,6 +143,10 @@ under the *Parameters* tab on the left part of the main window.
 Similarly, names can be removed from the *Input categories* or *Output
 categories* by deselecting the *Input* or *Output* checkboxes above the
 conrresponding data columns.
+
+A selected column stays selected if one of its values or its heading can no
+longer be used. Its heading is marked, and *Run* says what is wrong instead of
+solving. Correct it, or deselect the column.
 
 .. _section-run:
 

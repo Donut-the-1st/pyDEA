@@ -4,12 +4,15 @@
     missing value is not an error: the DMU is left out of the run, with a
     warning.
 '''
+import datetime
+
 import openpyxl
 import pytest
 
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
-    convert_to_dictionary, describe_name_problems, find_data_error,
+    convert_to_dictionary, describe_bad_cells, describe_name_problems,
+    find_data_error,
     leave_out_missing_values)
 from pyDEA.core.utils.run_routine import RunMethodTerminal
 from pyDEA.main import main
@@ -392,3 +395,81 @@ def test_command_line_stops_for_a_title(tmp_path, capsys, text):
     # after the list of parameters there is only the message
     assert output[:-len(message)].splitlines()[-1].startswith('<')
     assert list(out_dir.iterdir()) == []
+
+
+def test_describe_bad_cells():
+    rows = [['A', 2, 5], ['D', 3, '8,5']]
+    assert describe_bad_cells(['I1', 'I2'], rows, {'I1', 'I2'}) == (
+        'DMU <D> has <8,5> for category <I2>, which is not a number. '
+        'Correct it, or stop using I2.')
+    assert describe_bad_cells(['I1', 'I2'], rows, {'I1'}) is None
+
+
+@pytest.mark.parametrize('value, sentence', [
+    (-5.0, 'the value -5.0 for category <I>. Values must not be negative.'),
+    (-5, 'the value -5.0 for category <I>. Values must not be negative.'),
+    ('-5', 'the value -5 for category <I>. Values must not be negative.'),
+    (float('nan'), 'the value nan for category <I>. Values must be finite '
+                   'numbers.'),
+    ('inf', 'the value inf for category <I>. Values must be finite numbers.'),
+    (datetime.datetime(2025, 3, 1), '<2025-03-01> for category <I>, which '
+                                    'is not a number.'),
+    ('a\n b', '<a b> for category <I>, which is not a number.'),
+    ('x' * 200, '<' + 'x' * 79 + '\u2026> for category <I>, which is not a '
+                'number.'),
+])
+def test_bad_value_is_shown_as_typed(value, sentence):
+    assert describe_bad_cells(['I'], [['D', value]], {'I'}) == (
+        'DMU <D> has ' + sentence + ' Correct it, or stop using I.')
+
+
+@pytest.mark.parametrize('value', [0, '0', 5, 2.5, '1e3', ' 5 ', True, '', None,
+                                   '  '])
+def test_values_that_are_not_bad(value):
+    assert describe_bad_cells(['I'], [['D', value]], {'I'}) is None
+
+
+def test_five_bad_cells():
+    rows = [['A', 'x', 1], ['B', 1, -1], ['C', 'y', 'z'], ['D', 2, 'w'], ['E']]
+    assert describe_bad_cells(['I2', 'I3'], rows, {'I2', 'I3'}) == (
+        'DMU <A> has <x> for category <I2>, which is not a number. '
+        'DMU <B> has the value -1.0 for category <I3>. Values must not be '
+        'negative. '
+        'DMU <C> has <y> for category <I2>, which is not a number. '
+        'There are 2 more like this. Correct them, or stop using I2, I3.')
+    assert describe_bad_cells(['I2', 'I3'], rows[:3], {'I2', 'I3'}) == (
+        'DMU <A> has <x> for category <I2>, which is not a number. '
+        'DMU <B> has the value -1.0 for category <I3>. Values must not be '
+        'negative. '
+        'DMU <C> has <y> for category <I2>, which is not a number. '
+        'There is 1 more like this. Correct them, or stop using I2, I3.')
+
+
+@pytest.mark.parametrize('bad', ['abc', '-1', 'nan', 'inf'])
+def test_command_line_ignores_bad_values_in_columns_not_chosen(tmp_path,
+                                                              capsys, bad):
+    (tmp_path / 'with').mkdir()
+    (tmp_path / 'without').mkdir()
+    output, written = _run(tmp_path / 'with', capsys, _csv(
+        tmp_path / 'with',
+        'DMU,I1,X,O1\nA,2,{0},3\nB,1,4,4\nC,3,,5\n'.format(bad)))
+    assert 'Successfully solved given DEA models.' in output
+    _, expected = _run(tmp_path / 'without', capsys, _csv(
+        tmp_path / 'without', 'DMU,I1,O1\nA,2,3\nB,1,4\nC,3,5\n'))
+    assert _scores(written) == _scores(expected)
+
+
+def test_command_line_stops_before_missing_values(tmp_path, capsys):
+    # A would be left out for its missing I1, but its O1 cannot be used
+    output, written = _run(tmp_path, capsys, _csv(
+        tmp_path, 'DMU,I1,O1\nA,,x\nB,1,4\n'))
+    assert output == ('DMU <A> has <x> for category <O1>, which is not a '
+                      'number. Correct it, or stop using O1.\n')
+    assert written == []
+
+
+def test_a_category_is_named_once_in_the_ending():
+    assert describe_bad_cells(['I1', 'I1'], [['D', 'x', 'y']], {'I1'}) == (
+        'DMU <D> has <x> for category <I1>, which is not a number. '
+        'DMU <D> has <y> for category <I1>, which is not a number. '
+        'Correct them, or stop using I1.')

@@ -1,4 +1,5 @@
 import datetime
+from itertools import permutations
 from random import Random
 from tkinter import StringVar, Tk
 from tkinter.ttk import Frame, Style
@@ -10,9 +11,10 @@ import pytest
 
 from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
 from pyDEA.core.gui_modules.table_gui import (
-    UNNAMED_CELL_COLOUR, UNNAMED_CELL_STYLE)
+    MARKED_CELL_COLOUR, MARKED_CELL_STYLE)
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
 from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.utils import run_routine
 from pyDEA.core.utils.run_routine import RunMethodGUI
 from pyDEA.core.gui_modules import (
     data_tab_frame_gui, options_frame_gui, params_frame_gui)
@@ -367,7 +369,7 @@ def _marked_rows(data_tab):
     marked = []
     for row, cells in enumerate(data_tab.table.cells):
         for col, cell in enumerate(cells):
-            if str(cell.cget('style')) == UNNAMED_CELL_STYLE:
+            if str(cell.cget('style')) == MARKED_CELL_STYLE:
                 assert col == 0
                 marked.append(row)
     return marked
@@ -389,7 +391,7 @@ def test_empty_name_of_a_row_with_values_is_marked(data_tab, tmp_path):
     assert _marked_rows(data_tab) == [2]
     # a red background: red text shows nothing in an empty cell
     assert str(Style(data_tab).lookup(
-        UNNAMED_CELL_STYLE, 'fieldbackground')) == UNNAMED_CELL_COLOUR
+        MARKED_CELL_STYLE, 'fieldbackground')) == MARKED_CELL_COLOUR
 
 
 def test_mark_goes_with_a_name_and_comes_back_without(data_tab, tmp_path):
@@ -1237,9 +1239,10 @@ def _number(value):
     return value if value == '' else float(value)
 
 
-def _check_table(data_tab, expected, start=0):
+def _check_table(data_tab, expected, start=0, kept=None):
     """ Compares the table with rows of text, the headings first: what is
         shown from data row start on, and the data a run and a save use.
+        kept is the name that each chosen column keeps, '' for the others.
     """
     table = data_tab.table
     headings, rows = expected[0], expected[1:]
@@ -1270,13 +1273,16 @@ def _check_table(data_tab, expected, start=0):
             for row in data_tab.data] == [
                 [row[0]] + [_number(value) for value in row[1:]]
                 for row in rows]
-    # a column is used if it has a heading and a value
-    used = [col for col in range(1, nb_cols) if headings[col] and
+    # a chosen column whose heading is emptied keeps its name
+    names = [heading or (kept[col] if kept else '')
+             for col, heading in enumerate(headings)]
+    # a column is used if it has a name and a value
+    used = [col for col in range(1, nb_cols) if names[col] and
             any(row[col] for row in rows)]
     categories = table.current_categories
     assert len(categories) <= nb_cols - 1
     categories = categories + [''] * (nb_cols - 1 - len(categories))
-    assert categories == [headings[col] if col in used else ''
+    assert categories == [names[col] if col in used else ''
                           for col in range(1, nb_cols)]
     for col in range(1, nb_cols):
         assert _box_states(data_tab, col) == (
@@ -1357,6 +1363,7 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
     one_page = nb_dmus < per_page
     assert one_page == (nb_dmus == 6)
     ticked = [None] * len(model[0])  # 0 input, 1 output, per column
+    kept = [''] * len(model[0])  # names of the ticked columns
     start = 0
     new_heading = 0
     for _ in range(60):
@@ -1376,13 +1383,14 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
                 table.cells[row_index + 1][nb_cols].text_value.set(value)
                 row.append(value)
             ticked.append(None)
+            kept.append('')
         elif action == 'value':
             shown = min(per_page, len(model) - 1 - start)
             row = random.randrange(shown)
             value = str(random.randint(1, 999))
             name = 'Category{0}'.format(col - 1)
             if not model[0][col]:
-                if name in model[0]:
+                if name in model[0] or name in kept[:col] + kept[col + 1:]:
                     continue  # the made-up heading would be repeated
                 model[0][col] = name
             table.cells[row + 1][col].text_value.set(value)
@@ -1402,14 +1410,17 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
             for row in model:
                 del row[col]
             del ticked[col]
+            del kept[col]
         elif action == 'page':
             page = random.randrange((len(model) - 2) // per_page + 1)
             navigation.current_page_str.set(page + 1)
             navigation.on_page_change()
             start = page * per_page
-        _check_table(data_tab, model, start)
-        chosen = [sorted(model[0][col] for col in range(1, len(model[0]))
-                         if ticked[col] == kind and model[0][col])
+        kept = [(heading or name) if box is not None else ''
+                for heading, name, box in zip(model[0], kept, ticked)]
+        _check_table(data_tab, model, start, kept)
+        chosen = [sorted(kept[col] for col in range(1, len(model[0]))
+                         if ticked[col] == kind)
                   for kind in (0, 1)]
         assert [[box.var.get() for box in table.get_check_boxes(col - 1)]
                 for col in range(1, len(model[0]))] == [
@@ -1419,3 +1430,1086 @@ def test_random_edits_removals_and_page_turns(app, tmp_path, nb_dmus, seed):
                                       app.params_frame.output_categories_frame
                                       )):
             assert sorted(frame.category_objects) == chosen[kind]
+
+
+def _run_window(app, monkeypatch):
+    ''' Presses Run and returns the errors shown.
+    '''
+    errors = []
+    monkeypatch.setattr(run_routine, 'showerror',
+                        lambda title, message: errors.append(message))
+    monkeypatch.setattr(run_routine, 'showwarning',
+                        lambda title, message: pytest.fail(message))
+    app.run()
+    return errors
+
+
+def _open(app, tmp_path, text, name='data.csv'):
+    data_file = tmp_path / name
+    data_file.write_text(text)
+    app.data_frame.data_tab.show_loaded_data(str(data_file))
+    return app.data_frame.data_tab.table
+
+
+def _tick(table, column, output=False):
+    table.get_check_boxes(column - 1)[int(output)].invoke()
+
+
+def _ticked(table, column):
+    return [box.var.get() for box in table.get_check_boxes(column - 1)]
+
+
+def _states(table, column):
+    return [str(box.cget('state'))
+            for box in table.get_check_boxes(column - 1)]
+
+
+def _is_marked(table, column):
+    return str(table.cells[0][column].cget('style')) == MARKED_CELL_STYLE
+
+
+def _solved(app):
+    return '*' in app.data_frame.tab(1, option='text')
+
+
+def _choices(app):
+    ''' Everything that a run is told about the columns.
+    '''
+    params = app.params_frame.params
+    frames = (app.params_frame.input_categories_frame,
+              app.params_frame.output_categories_frame)
+    names = ['INPUT_CATEGORIES', 'OUTPUT_CATEGORIES',
+             'NON_DISCRETIONARY_CATEGORIES', 'WEAKLY_DISPOSAL_CATEGORIES',
+             'CATEGORICAL_CATEGORY', 'ABS_WEIGHT_RESTRICTIONS']
+    return ({name: params.get_set_of_parameters(name) for name in names},
+            [{category: [var.get() for var in options[:2]]
+              for category, options in frame.options.items()}
+             for frame in frames],
+            app.params_frame.weight_tab.abs_weights.text.get('1.0', 'end')
+            .split())
+
+
+GOOD = 'DMU,I1,I2,O1\nA,2,5,1\nB,4,2,1\nC,3,3,1\n'
+
+
+def _choose_all(app, table):
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    frame = app.params_frame.input_categories_frame
+    frame.category_objects['I1'][1].invoke()  # non-discretionary
+    frame.category_objects['I2'][2].invoke()  # weakly disposable
+    weights = app.params_frame.weight_tab
+    weights.abs_weights.text.insert('1.0', 'I2 <= 5')
+    weights.on_validate_weights()
+
+
+def _remove_rows(app, *rows):
+    """Ticks rows and clicks Remove row(s)."""
+    modifier = app.data_frame.data_tab.table_modifier_frame
+    for row in rows:
+        modifier.table.row_checkboxes[row][1].set(1)
+    modifier.remove_rows()
+
+
+@pytest.mark.parametrize('bad, message', [
+    ('8,5', 'DMU <B> has <8,5> for category <I2>, which is not a number. '
+            'Correct it, or stop using I2.'),
+    ('-5', 'DMU <B> has the value -5 for category <I2>. Values must not be '
+           'negative. Correct it, or stop using I2.'),
+])
+def test_chosen_column_with_a_bad_cell_stays_chosen(app, tmp_path,
+                                                    monkeypatch, bad,
+                                                    message):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    before = _choices(app)
+    table.cells[2][2].text_value.set(bad)
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert not _is_marked(table, 1)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == [message]
+    assert not _solved(app)
+    table.cells[2][2].text_value.set('2')
+    assert not _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == []
+    assert _solved(app)
+
+
+def test_bad_column_can_be_unticked(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    # I1 will be the only input: it must be discretionary
+    app.params_frame.input_categories_frame.category_objects['I1'][1].invoke()
+    table.cells[2][2].text_value.set('x')
+    _tick(table, 2)
+    assert _ticked(table, 2) == [0, 0]
+    assert _states(table, 2) == ['disabled', 'disabled']
+    assert not _is_marked(table, 2)
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1'}
+    app.params_frame.weight_tab.abs_weights.delete_weights()
+    assert _run_window(app, monkeypatch) == []
+
+
+@pytest.mark.parametrize('heading, message', [
+    ('', 'Column C is chosen, but it has no heading.'),
+    ('I1', 'Column C is chosen, but its heading <I1> can\'t be used.'),
+    ('1.5', 'Column C is chosen, but its heading <1.5> can\'t be used.'),
+    ('a;b', 'Column C is chosen, but its heading <a;b> can\'t be used.'),
+])
+def test_chosen_column_keeps_its_choice_under_a_bad_heading(
+        app, tmp_path, monkeypatch, heading, message):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    before = _choices(app)
+    table.cells[0][2].text_value.set(heading)
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == [message]
+    table.cells[0][2].text_value.set('I2')
+    assert not _is_marked(table, 2)
+    assert _choices(app) == before
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_parameters_follow_a_heading_typed_again(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    # one key at a time, as a user would
+    for heading in ['I', '', 'N', 'Ne', 'New']:
+        table.cells[0][2].text_value.set(heading)
+    params, frames, weights = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'I1', 'New'}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {'New'}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {'I1'}
+    assert params['ABS_WEIGHT_RESTRICTIONS'] == {'New <= 5'}
+    assert frames[0] == {'I1': [1, 0], 'New': [0, 1]}
+    assert weights == ['New', '<=', '5']
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_categorical_column_stays_chosen(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,I1,O1,G\nA,2,1,1\nB,4,1,2\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    table.cells[1][3].text_value.set('x')
+    assert choice.get() == 'G'
+    assert _is_marked(table, 3)
+    assert _run_window(app, monkeypatch) == [
+        'DMU <A> has <x> for category <G>, which is not a number. Correct it, '
+        'or stop using G.']
+    table.cells[0][3].text_value.set('')
+    assert choice.get() == 'G'
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading.']
+    table.cells[0][3].text_value.set('Group')
+    assert choice.get() == 'Group'
+    choice.set('')
+    assert not _is_marked(table, 3)
+    assert _states(table, 3) == ['disabled', 'disabled']
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_second_of_two_same_headings_can_be_chosen_after_removing_the_first(
+        app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,A,H,H\nx,1,2,3\ny,2,2,4\n')
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _states(table, 3) == ['disabled', 'disabled']
+    table.remove_column(2)
+    assert _states(table, 2) == ['normal', 'normal']
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_removing_the_categorical_column_unchooses_it(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,G\nA,2,1\nB,4,2\n')
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    table.remove_column(2)
+    assert choice.get() == ''
+
+
+def test_clear_all_unchooses_everything(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    app.data_frame.data_tab.clear_all()
+    for column in (1, 2, 3):
+        assert _ticked(table, column) == [0, 0]
+        assert _states(table, column) == ['disabled', 'disabled']
+        assert not _is_marked(table, column)
+    assert app.current_categories == []
+
+
+def test_parameters_naming_a_bad_column_keep_it_chosen(app, tmp_path,
+                                                       monkeypatch):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,I2,O1\nA,2,x,1\nB,4,2,1\n')
+    _load_params_naming(app, tmp_path, str(data_file), 'I1;I2', 'O1')
+    table = app.data_frame.data_tab.table
+    assert warnings == [
+        'DMU <A> has <x> for category <I2>, which is not a number. Correct '
+        'it, or stop using I2.']
+    assert _ticked(table, 2) == [1, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _is_marked(table, 2)
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1', 'I2'}
+    assert _run_window(app, monkeypatch) == warnings
+
+
+def test_parameters_naming_a_column_that_is_not_there(app, tmp_path):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    _load_params(app, tmp_path, 'data', GOOD, 'I1;I9', 'O1')
+    assert warnings == [
+        'The parameters name <I9>, which is not in the data.']
+    assert app.params_frame.params.get_set_of_parameters(
+        'INPUT_CATEGORIES') == {'I1'}
+
+
+def test_unticking_frees_its_name_for_an_earlier_column(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('')
+    table.cells[0][1].text_value.set('I2')  # still the name of column C
+    assert _states(table, 1) == ['disabled', 'disabled']
+    _tick(table, 2)
+    assert _states(table, 1) == ['normal', 'normal']
+    assert app.current_categories == ['I2', '', 'O1']
+
+
+def test_parameters_naming_a_bad_categorical_column(app, tmp_path,
+                                                    monkeypatch):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,O1,G\nA,2,1,x\nB,4,1,2\n')
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{I1}}\n'
+        '<OUTPUT_CATEGORIES> {{O1}}\n<CATEGORICAL_CATEGORY> {{G}}\n'
+        '<DEA_FORM> {{env}}\n<ORIENTATION> {{input}}\n'
+        '<RETURN_TO_SCALE> {{CRS}}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {{0}}\n'.format(data_file))
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    table = app.data_frame.data_tab.table
+    assert app.params_frame.options_frame.combobox_text_var.get() == 'G'
+    assert _is_marked(table, 3)
+    assert warnings == [
+        'DMU <A> has <x> for category <G>, which is not a number. Correct '
+        'it, or stop using G.']
+    assert _run_window(app, monkeypatch) == warnings
+
+
+def _marks_to_load(app, tmp_path, monkeypatch, nb_columns):
+    ''' Loads data with the given number of columns and returns how often a
+        column was marked or unmarked.
+    '''
+    table = app.data_frame.data_tab.table
+    calls = []
+    mark = type(table)._mark_column
+
+    def counted(table, col):
+        calls.append(col)
+        mark(table, col)
+
+    monkeypatch.setattr(type(table), '_mark_column', counted)
+    headings = ['H{0}'.format(col) for col in range(nb_columns)]
+    _open(app, tmp_path, 'DMU,{0}\nA,{1}\n'.format(
+        ','.join(headings), ','.join(['1'] * nb_columns)),
+        'wide{0}.csv'.format(nb_columns))
+    assert app.current_categories == headings
+    return len(calls)
+
+
+def test_marking_does_not_grow_with_the_square_of_the_columns(app, tmp_path,
+                                                             monkeypatch):
+    narrow = _marks_to_load(app, tmp_path, monkeypatch, 20)
+    wide = _marks_to_load(app, tmp_path, monkeypatch, 40)
+    # twice the columns, so about twice the marks, not four times
+    assert wide < 2.5 * narrow
+
+
+@pytest.mark.parametrize('first, second, last', [(1, 2, 3), (3, 2, 1)])
+def test_a_chain_of_waiting_headings_is_all_taken(app, tmp_path, monkeypatch,
+                                                  first, second, last):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    names = {column: table.cells[0][column].get() for column in (1, 2, 3)}
+    # second waits for the name of last, and first for that of second
+    table.cells[0][second].text_value.set(names[last])
+    table.cells[0][first].text_value.set(names[second])
+    table.cells[0][last].text_value.set('Z')
+    headings = [table.cells[0][column].get() for column in (1, 2, 3)]
+    assert app.current_categories == headings
+    assert not any(_is_marked(table, column) for column in (1, 2, 3))
+    assert _run_window(app, monkeypatch) == []
+
+
+def _type_headings(table, headings, order):
+    ''' Types the headings, given by column, in the given order of columns.
+    '''
+    for column in order:
+        table.cells[0][column].text_value.set(headings[column])
+
+
+@pytest.mark.parametrize('first, second', [(1, 2), (2, 1)])
+def test_swapped_headings_rename_both_columns(app, tmp_path, monkeypatch,
+                                              first, second):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\nB,4,3\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    before = _choices(app)
+    headings = {1: 'O1', 2: 'I1'}
+    _type_headings(table, headings, [first])
+    # repeated: nothing changes yet
+    assert app.current_categories == ['I1', 'O1']
+    assert _is_marked(table, first)
+    assert _choices(app) == before
+    _type_headings(table, headings, [second])
+    assert app.current_categories == ['O1', 'I1']
+    assert _ticked(table, 1) == [1, 0]
+    assert _ticked(table, 2) == [0, 1]
+    params, frames, _ = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'O1'}
+    assert params['OUTPUT_CATEGORIES'] == {'I1'}
+    assert frames == [{'O1': [0, 0]}, {'I1': [0, 0]}]
+    for column in (1, 2):
+        assert not _is_marked(table, column)
+        assert _states(table, column) == ['normal', 'normal']
+        assert str(table.cells[0][column].cget('foreground')) == 'black'
+    assert _run_window(app, monkeypatch) == []
+    assert _solved(app)
+
+
+@pytest.mark.parametrize('order', list(permutations((1, 2, 3))))
+@pytest.mark.parametrize('names', [('I2', 'O1', 'I1'), ('O1', 'I1', 'I2')])
+def test_a_circle_of_three_headings_is_all_taken(app, tmp_path, monkeypatch,
+                                                 names, order):
+    table = _open(app, tmp_path, GOOD)
+    _choose_all(app, table)
+    _type_headings(table, dict(enumerate(names, 1)), order)
+    assert app.current_categories == list(names)
+    params, frames, weights = _choices(app)
+    assert params['INPUT_CATEGORIES'] == set(names[:2])
+    assert params['OUTPUT_CATEGORIES'] == {names[2]}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {names[0]}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {names[1]}
+    assert frames == [{names[0]: [1, 0], names[1]: [0, 1]},
+                      {names[2]: [0, 0]}]
+    assert weights == [names[1], '<=', '5']
+    assert not any(_is_marked(table, column) for column in (1, 2, 3))
+    assert _run_window(app, monkeypatch) == []
+
+
+@pytest.mark.parametrize('order', [(1, 2), (2, 1)])
+def test_swap_with_a_column_that_is_not_chosen(app, tmp_path, monkeypatch,
+                                               order):
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+    _type_headings(table, {1: 'I2', 2: 'I1'}, order)
+    assert app.current_categories == ['I2', 'I1', 'O1']
+    assert _ticked(table, 1) == [1, 0]
+    assert _ticked(table, 2) == [0, 0]
+    assert _states(table, 2) == ['normal', 'normal']
+    assert _choices(app)[0]['INPUT_CATEGORIES'] == {'I2'}
+    assert not _is_marked(table, 1)
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_a_swap_beside_another_repeated_heading(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1,H,H\nA,2,1,1,1\nB,4,3,2,2\n')
+    _tick(table, 1)
+    _tick(table, 2, output=True)
+    _type_headings(table, {1: 'O1', 2: 'I1'}, (1, 2))
+    assert app.current_categories == ['O1', 'I1', 'H', '']
+
+
+def test_a_repeated_heading_in_an_empty_column_is_no_error(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\n')
+    errors = _callback_errors(app.data_frame.data_tab)
+    table.cells[0][3].text_value.set('I1')
+    assert errors == []
+    assert app.current_categories == ['I1', 'O1']
+
+
+def test_marks_and_restrictions_follow_swapped_headings(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,I2,O1,G\nA,2,5,1,1\nB,4,2,1,2\n')
+    _tick(table, 1)
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('G')
+    frame = app.params_frame.input_categories_frame
+    frame.category_objects['I1'][1].invoke()  # non-discretionary
+    frame.category_objects['I2'][2].invoke()  # weakly disposable
+    weights = app.params_frame.weight_tab
+    texts = {'ABS_WEIGHT_RESTRICTIONS':
+                 (weights.abs_weights, 'I1 <= 5\n0.1 <= O1\n'),
+             'VIRTUAL_WEIGHT_RESTRICTIONS':
+                 (weights.virtual_weights, 'I2 >= 0.1\nI1 >= 0.2\n'),
+             'PRICE_RATIO_RESTRICTIONS':
+                 (weights.price_ratio_weights, 'I1/I2 >= 2\n')}
+    for widget, text in texts.values():
+        widget.text.insert('1.0', text)
+    weights.on_validate_weights()
+    # I1 and I2 are swapped, and O1 and the categorical G
+    _type_headings(table, {1: 'I2', 2: 'I1', 3: 'G', 4: 'O1'}, (1, 3, 2, 4))
+    assert app.current_categories == ['I2', 'I1', 'G', 'O1']
+    assert choice.get() == 'O1'
+    params, frames, _ = _choices(app)
+    assert params['INPUT_CATEGORIES'] == {'I2', 'I1'}
+    assert params['OUTPUT_CATEGORIES'] == {'G'}
+    assert params['CATEGORICAL_CATEGORY'] == {'O1'}
+    assert params['NON_DISCRETIONARY_CATEGORIES'] == {'I2'}
+    assert params['WEAKLY_DISPOSAL_CATEGORIES'] == {'I1'}
+    assert frames == [{'I2': [1, 0], 'I1': [0, 1]}, {'G': [0, 0]}]
+    expected = {'ABS_WEIGHT_RESTRICTIONS': {'I2 <= 5', '0.1 <= G'},
+                'VIRTUAL_WEIGHT_RESTRICTIONS': {'I1 >= 0.1', 'I2 >= 0.2'},
+                'PRICE_RATIO_RESTRICTIONS': {'I2/I1 >= 2'}}
+    for name, (widget, _) in texts.items():
+        assert app.params_frame.params.get_set_of_parameters(
+            name) == expected[name]
+        assert set(widget.text.get('1.0', 'end').split('\n')) - {
+            ''} == expected[name]
+    # the labels too, which the marks are read from when clicked
+    frame.category_objects['I2'][1].invoke()
+    assert _choices(app)[0]['NON_DISCRETIONARY_CATEGORIES'] == set()
+    assert not any(_is_marked(table, column) for column in (1, 2, 3, 4))
+
+
+def test_scores_after_a_swap_are_those_of_a_file_with_the_headings(
+        app, tmp_path):
+    rows = 'A,2,5,1\nB,4,2,3\nC,3,3,2\nD,5,6,2\n'
+    table = _open(app, tmp_path, 'DMU,I1,I2,O1\n' + rows)
+    before = _solve(app, ['I1', 'I2'], ['O1'])
+    _type_headings(table, {1: 'O1', 3: 'I1'}, (1, 3))
+    swapped = _scores(app)
+    app.data_frame.data_tab.clear_all()
+    _open(app, tmp_path, 'DMU,O1,I2,I1\n' + rows, 'swapped.csv')
+    assert swapped == _solve(app, ['O1', 'I2'], ['I1'])
+    assert swapped == before
+    assert len(set(swapped.values())) > 1
+
+
+@pytest.mark.parametrize('swaps', [False, True])
+@pytest.mark.parametrize('seed', range(10))
+def test_a_fresh_recheck_changes_nothing(app, tmp_path, seed, swaps):
+    random = Random(seed)
+    table = _open(app, tmp_path, 'DMU,H1,H2,H3,H4\nA,1,2,3,4\nB,4,3,2,1\n'
+                  'C,,2,,4\nD,1,,3,\n')
+
+    def state():
+        columns = range(1, table.nb_cols)
+        return (list(app.current_categories), _choices(app)[:2],
+                [_ticked(table, column) for column in columns],
+                [_states(table, column) for column in columns])
+
+    def check_names():
+        ''' If no heading is repeated or empty, compares the names with
+            those that the table alone gives, and returns the ticks and marks
+            of each column, in the boxes and in the parameters, None
+            otherwise.
+        '''
+        headings = [cell.get() for cell in table.cells[0][1:]]
+        if '' in headings or len(set(headings)) < len(headings):
+            return None
+        ticks = [_ticked(table, column) for column in range(1, table.nb_cols)]
+        names = []
+        for column, heading in enumerate(headings, 1):
+            values = [row[column] for row in table.data if row[column] != '']
+            usable = values and 'x' not in values
+            names.append(heading if usable or any(ticks[column - 1]) else '')
+        assert app.current_categories == names
+        params, frames, _ = _choices(app)
+        for kind, name in enumerate(('INPUT_CATEGORIES',
+                                     'OUTPUT_CATEGORIES')):
+            chosen = {heading for heading, tick in zip(headings, ticks)
+                      if tick[kind]}
+            assert params[name] == set(frames[kind]) == chosen
+        marks = {**frames[0], **frames[1]}
+        return [(tick, marks.get(heading),
+                 heading in params['NON_DISCRETIONARY_CATEGORIES'],
+                 heading in params['WEAKLY_DISPOSAL_CATEGORIES'])
+                for heading, tick in zip(headings, ticks)]
+
+    nb_swaps = 0
+    for column in range(1, table.nb_cols):
+        if random.random() < 0.5:
+            _tick(table, column)
+    for _ in range(60):
+        if swaps and random.random() < 0.5:
+            marked = [objects for frame in (
+                app.params_frame.input_categories_frame,
+                app.params_frame.output_categories_frame)
+                      for _, objects in sorted(frame.category_objects.items())]
+            if marked:
+                random.choice(marked)[random.randrange(1, 3)].invoke()
+            kept = check_names()
+            columns = random.sample(range(1, table.nb_cols),
+                                    random.randrange(2, table.nb_cols))
+            headings = [table.cells[0][column].get() for column in columns]
+            _type_headings(table, dict(zip(columns, headings[1:] +
+                                           headings[:1])), columns)
+            assert check_names() == kept
+            nb_swaps += kept is not None
+        column = random.randrange(1, table.nb_cols)
+        action = random.random()
+        if action > 0.97:
+            _remove_rows(app, random.randrange(1, 3))
+        elif action < 0.1:
+            _tick(table, column, output=random.random() < 0.5)
+        elif action < 0.5:
+            table.cells[random.randrange(1, 5)][column].text_value.set(
+                random.choice(['1', 'x', '']))
+        else:
+            table.cells[0][column].text_value.set(
+                random.choice(['', 'H1', 'H2', 'H3', 'H4', 'N'] +
+                              ['J', 'K', 'L', 'M', 'P'] * swaps))
+        check_names()
+        before = state()
+        table.on_choice_change()
+        assert state() == before
+    assert nb_swaps > 0 or not swaps
+
+
+def test_heading_of_an_empty_table_is_not_left_red(app, tmp_path):
+    table = _open(app, tmp_path, 'DMU,I1,O1\nA,2,1\n')
+    _tick(table, 1)
+    table.remove_row(1)
+    table.cells[0][2].text_value.set('I1')
+    assert str(table.cells[0][2].cget('foreground')) == 'red'
+    table.cells[0][1].text_value.set('Z')
+    assert str(table.cells[0][2].cget('foreground')) == 'black'
+
+
+@pytest.mark.parametrize('values', [['x'], ['', '']])
+def test_a_value_that_frees_a_name_passes_it_on(app, tmp_path, monkeypatch,
+                                                values):
+    table = _open(app, tmp_path, 'DMU,H1,H2,O1\nA,2,5,1\nB,4,2,1\n')
+    _tick(table, 2)
+    _tick(table, 3, output=True)
+    table.cells[0][2].text_value.set('H1')
+    assert _is_marked(table, 2)
+    for row, value in enumerate(values, 1):
+        table.cells[row][1].text_value.set(value)
+    assert app.current_categories == ['', 'H1', 'O1']
+    assert not _is_marked(table, 2)
+    assert _run_window(app, monkeypatch) == []
+    # the name stays with the ticked column when the values are good again
+    for row, value in enumerate(['2', '4'], 1):
+        table.cells[row][1].text_value.set(value)
+    assert app.current_categories == ['', 'H1', 'O1']
+    assert not _is_marked(table, 2)
+    assert _run_window(app, monkeypatch) == []
+
+
+def test_removed_rows_that_free_a_name_pass_it_on(app, tmp_path, monkeypatch):
+    table = _open(app, tmp_path, 'DMU,H1,H2\nA,2,5\nB,3,4\nC,,2\n')
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('H1')
+    assert _is_marked(table, 2)
+    calls = []
+    recheck = table.on_choice_change
+    monkeypatch.setattr(table, 'on_choice_change',
+                        lambda *args: calls.append(args) or recheck())
+    _remove_rows(app, 1, 2)
+    assert len(calls) == 1  # once for the click, not for each row
+    assert app.current_categories == ['', 'H1']
+    assert not _is_marked(table, 2)
+
+
+SWAP_DATA = [[2, 5, 1, 9], [4, 2, 3, 4], [3, 3, 2, 7], [6, 1, 4, 2]]
+WEIGHT_PARAMS = ('ABS_WEIGHT_RESTRICTIONS', 'VIRTUAL_WEIGHT_RESTRICTIONS',
+                 'PRICE_RATIO_RESTRICTIONS')
+
+
+def _open_swap_data(app, tmp_path, headings):
+    app.data_frame.data_tab.clear_all()
+    return _open(app, tmp_path, 'DMU,' + ','.join(headings) + '\n' + ''.join(
+        'D{0},{1}\n'.format(i, ','.join(map(str, row)))
+        for i, row in enumerate(SWAP_DATA)))
+
+
+def _chosen(app, tmp_path, headings, absolute=(), ratios=()):
+    """Three inputs and an output, with restrictions typed and validated."""
+    table = _open_swap_data(app, tmp_path, headings)
+    for column in (1, 2, 3):
+        _tick(table, column)
+    _tick(table, 4, output=True)
+    weights = app.params_frame.weight_tab
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        for line in lines:
+            text.text.insert('end', line + '\n')
+    weights.on_validate_weights()
+    assert not weights.weights_status_str.get()
+    return table
+
+
+def _renamed_window(app):
+    """Validates the weights, as Run does, and returns everything that
+        follows the names of the columns, and the scores.
+    """
+    frame = app.params_frame
+    weights = frame.weight_tab
+    weights.on_validate_weights()
+    table = app.data_frame.data_tab.table
+    params = frame.params
+    for name, value in (('DEA_FORM', 'multi'), ('RETURN_TO_SCALE', 'CRS'),
+                        ('ORIENTATION', 'input'),
+                        ('MULTIPLIER_MODEL_TOLERANCE', '0')):
+        params.update_parameter(name, value)
+    run = SolvingRunMethodGUIMock(app.data_frame.data_tab)
+    run.frame.construct_categories = app.construct_categories
+    run.run(params)
+    assert run.errors == []
+    solution = run.solutions[0]
+    scores = {solution._input_data.get_dmu_user_name(dmu): round(score, 6)
+              for dmu, score in solution.efficiency_scores.items()}
+    columns = range(1, table.nb_cols)
+    return (
+        [sorted(params.get_set_of_parameters(name)) for name in (
+            'INPUT_CATEGORIES', 'OUTPUT_CATEGORIES',
+            'NON_DISCRETIONARY_CATEGORIES', 'CATEGORICAL_CATEGORY')
+         + WEIGHT_PARAMS],
+        [sorted(text.text.get('1.0', 'end').split('\n')) for text in (
+            weights.abs_weights, weights.price_ratio_weights)],
+        list(app.current_categories),
+        [sorted((name, objects[0].cget('text'))
+                for name, objects in categories.category_objects.items())
+         for categories in (frame.input_categories_frame,
+                            frame.output_categories_frame)],
+        [_ticked(table, column) for column in columns],
+        [_is_marked(table, column) for column in columns],
+        scores)
+
+
+def _retype(table, headings):
+    for column, heading in headings:
+        table.cells[0][column].text_value.set(heading)
+
+
+@pytest.mark.parametrize('retyped', [
+    [(2, 'I3'), (3, 'I2')],  # a swap
+    [(2, 'X'), (3, 'I2'), (2, 'I3')],  # one name after the other
+])
+def test_an_unreadable_ratio_does_not_stop_a_rename(app, tmp_path, retyped):
+    _chosen(app, tmp_path, ['Cost/unit', 'I3', 'I2', 'O1'], ['I3 <= 0.01'])
+    expected = _renamed_window(app)
+    table = _chosen(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], ['I2 <= 0.01'],
+                    ['I1/I3 >= 2'])
+    _retype(table, [(1, 'Cost/unit')] + retyped)
+    assert app.params_frame.params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    assert _renamed_window(app) == expected
+
+
+def test_an_unreadable_restriction_from_a_file_does_not_stop_a_swap(
+        app, tmp_path):
+    _chosen(app, tmp_path, ['I2', 'I1', 'I3', 'O1'], ['I1 <= 0.01'])
+    expected = _renamed_window(app)
+    table = _open_swap_data(app, tmp_path, ['I1', 'I2', 'I3', 'O1'])
+    data_file = str(tmp_path / 'data.csv')
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {%s}\n<INPUT_CATEGORIES> {I1;I2;I3}\n'
+        '<OUTPUT_CATEGORIES> {O1}\n<DEA_FORM> {multi}\n'
+        '<ORIENTATION> {input}\n<RETURN_TO_SCALE> {CRS}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {0}\n'
+        '<ABS_WEIGHT_RESTRICTIONS> {0.1 <= I3 <= 5; I2 <= 0.01}\n'
+        % data_file)
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    _retype(table, [(1, 'I2'), (2, 'I1')])
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'0.1 <= I3 <= 5', 'I1 <= 0.01'}
+    assert _renamed_window(app) == expected
+
+
+def test_a_swap_that_makes_a_ratio_unreadable_can_be_undone(app, tmp_path):
+    def choose(*ratios):
+        table = _chosen(app, tmp_path, ['I1', 'Cost/unit', 'I3', 'O1'],
+                        ['I3 <= 0.01'], ratios)
+        frame = app.params_frame.input_categories_frame
+        frame.category_objects['I1'][1].invoke()  # non-discretionary
+        return table
+
+    # a ratio that cannot be read is dropped when the weights are validated
+    choose()
+    expected = _renamed_window(app)
+    table = choose('I1/I3 >= 2')
+    params = app.params_frame.params
+    _retype(table, [(1, 'Cost/unit'), (2, 'I1')])
+    assert app.current_categories == ['Cost/unit', 'I1', 'I3', 'O1']
+    assert params.get_set_of_parameters(
+        'NON_DISCRETIONARY_CATEGORIES') == {'Cost/unit'}
+    _retype(table, [(1, 'I1'), (2, 'Cost/unit')])
+    assert params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'Cost/unit/I3 >= 2'}
+    assert _renamed_window(app) == expected
+
+
+@pytest.mark.parametrize('seed', range(10))
+def test_random_renames_with_restrictions_that_can_and_cannot_be_read(
+        app, tmp_path, seed):
+    random = Random(seed)
+    headings = ['I1', 'I2', 'I3']
+    table = _chosen(app, tmp_path, headings + ['O1'])
+    # by parameter: restrictions on columns, and those no rename can read
+    on_columns = {'ABS_WEIGHT_RESTRICTIONS': ['{0} <= 9', '0.5 <= {1}'],
+                  'VIRTUAL_WEIGHT_RESTRICTIONS': ['{2} >= 0.1'],
+                  'PRICE_RATIO_RESTRICTIONS': ['{0}/{1} >= 2',
+                                               '{2}/{0} <= 7']}
+    unreadable = {'ABS_WEIGHT_RESTRICTIONS': {'0.1 <= I3 <= 5', 'I1 = 3'},
+                  'VIRTUAL_WEIGHT_RESTRICTIONS': {'I2'},
+                  'PRICE_RATIO_RESTRICTIONS': {'a/b/I1 >= 2', 'I2 >= 3'}}
+    restrictions = {
+        name: [(template, template.format(*headings))
+               for template in templates]
+        for name, templates in on_columns.items()}
+    params = app.params_frame.params
+    for name in WEIGHT_PARAMS:
+        params.update_parameter(name, '; '.join(
+            [value for _, value in restrictions[name]]
+            + sorted(unreadable[name])))
+
+    for _ in range(12):
+        columns = random.sample([0, 1, 2], random.choice([1, 2, 3]))
+        if len(columns) == 1:
+            new = [random.choice(
+                [name for name in ['I1', 'I2', 'I3', 'N', 'a/b']
+                 if name not in headings])]
+        else:
+            new = [headings[column] for column in columns[1:] + columns[:1]]
+        for column, name in zip(columns, new):
+            headings[column] = name
+        _retype(table, [(column + 1, headings[column]) for column in columns])
+        assert app.current_categories == headings + ['O1']
+        assert params.get_set_of_parameters('INPUT_CATEGORIES') == set(
+            headings)
+        for name, values in restrictions.items():
+            for i, (template, value) in enumerate(values):
+                # a ratio with a / too many is left as it is from then on
+                if template is None:
+                    continue
+                value = template.format(*headings)
+                if name == 'PRICE_RATIO_RESTRICTIONS' and value.count('/') != 1:
+                    template = None
+                values[i] = (template, value)
+            assert params.get_set_of_parameters(name) == unreadable[name] | {
+                value for _, value in values}
+
+
+def test_a_column_named_like_a_ratio_leaves_the_ratio_alone(app, tmp_path):
+    _chosen(app, tmp_path, ['I1', 'I2', 'O1/I2', 'O1'], (), ['I1/I2 >= 3'])
+    expected = _renamed_window(app)
+    table = _chosen(app, tmp_path, ['I1', 'I2', 'I1/I2', 'O1'], (),
+                    ['I1/I2 >= 3'])
+    _retype(table, [(3, 'O1/I2')])
+    assert _renamed_window(app) == expected
+
+
+LEFT_OUT = ('The weight restriction <{0}> was left out, because column {1} is '
+            'now called {2}. Write it again if it is meant for this column.')
+LEFT_OUT_SEVERAL = (
+    'The weight restrictions {0} were left out, because column {1} is now '
+    'called {2}. Write them again if they are meant for this column.')
+
+
+def _rename_warnings(app, monkeypatch):
+    """Returns the list that gets each warning, with the window as it was
+        when the warning was shown.
+    """
+    shown = []
+
+    def show(title, message):
+        params = app.params_frame.params
+        shown.append((message, list(app.current_categories),
+                      params.get_set_of_parameters('INPUT_CATEGORIES'),
+                      sorted(app.params_frame.input_categories_frame
+                             .category_objects),
+                      params.get_set_of_parameters('ABS_WEIGHT_RESTRICTIONS'),
+                      app.params_frame.weight_tab.abs_weights.text.get(
+                          '1.0', 'end').split('\n')))
+    monkeypatch.setattr(params_frame_gui, 'showwarning', show)
+    return shown
+
+
+def _messages(app, shown):
+    app.update_idletasks()
+    return [warning[0] for warning in shown]
+
+
+def _choose(app, tmp_path, headings, inputs, absolute=(), ratios=()):
+    """Ticks the given columns as inputs and the last column as output, and
+        types and validates restrictions.
+    """
+    table = _open_swap_data(app, tmp_path, headings)
+    for column in inputs:
+        _tick(table, column)
+    _tick(table, len(headings), output=True)
+    weights = app.params_frame.weight_tab
+    for text, lines in ((weights.abs_weights, absolute),
+                        (weights.price_ratio_weights, ratios)):
+        for line in lines:
+            text.text.insert('end', line + '\n')
+    weights.on_validate_weights()
+    assert not weights.weights_status_str.get()
+    return table
+
+
+@pytest.mark.parametrize('retyped', [
+    [(2, 'I3'), (3, 'I2')],
+    [(2, 'I3'), (3, ''), (3, 'I2')],
+    [(3, ''), (2, 'I3'), (3, 'I2')],
+])
+def test_a_restriction_of_another_column_is_left_out(app, tmp_path,
+                                                     monkeypatch, retyped):
+    _choose(app, tmp_path, ['I1', 'I3', 'I2', 'O1'], (1, 2))
+    expected = _renamed_window(app)
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, retyped)
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I3 <= 0.01', 'C', 'I3')]
+    # shown once everything had its new name
+    assert shown[0][1:] == (['I1', 'I3', 'I2', 'O1'], {'I1', 'I3'},
+                            ['I1', 'I3'], set(), [''] * len(shown[0][5]))
+    assert _renamed_window(app) == expected
+
+
+def test_a_restriction_of_an_unticked_column_is_left_out(app, tmp_path,
+                                                         monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I1 <= 5', 'I2 <= 0.01'])
+    _tick(table, 2)  # untick
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(1, 'I2'), (2, 'I1')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I2 <= 0.01', 'B', 'I2')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I2 <= 5'}
+
+
+def test_a_plain_rename_leaves_out_a_restriction_of_another_column(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 3),
+                    ['I2 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(2, 'X'), (1, 'I2')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I2 <= 0.01', 'B', 'I2')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == set()
+
+
+def test_restrictions_left_out_together_are_listed_in_one_warning(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01', 'I3 >= 0.001', 'I1 <= 5'],
+                    ['I3/I1 >= 2', 'I1/I2 >= 3'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [LEFT_OUT_SEVERAL.format(
+        '<I3 <= 0.01>, <I3 >= 0.001>, <I3/I1 >= 2>', 'C', 'I3')]
+    params = app.params_frame.params
+    assert params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I1 <= 5'}
+    assert params.get_set_of_parameters(
+        'PRICE_RATIO_RESTRICTIONS') == {'I1/I3 >= 3'}
+
+
+def test_each_column_has_its_own_sentence_in_one_warning(app, tmp_path,
+                                                        monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'], ['O1/I3 >= 2', 'I3/I2 >= 3'])
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    params = app.params_frame.params
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'N <= 5')
+    _retype(table, [(1, 'N')])
+    assert _messages(app, shown) == [
+        LEFT_OUT_SEVERAL.format(
+            '<I3 <= 0.01>, <I3/I2 >= 3>, <O1/I3 >= 2>', 'C', 'I3')
+        + '\n' + LEFT_OUT.format('N <= 5', 'B', 'N')]
+
+
+def test_correcting_a_typo_says_which_restriction_to_write_again(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['Stafff', 'I2', 'I3', 'O1'], (1, 2))
+    # written for the column with the typo, for example in a parameters file
+    params = app.params_frame.params
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'Staff <= 0.01')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(1, 'Staff')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('Staff <= 0.01', 'B', 'Staff')]
+    assert params.get_set_of_parameters('ABS_WEIGHT_RESTRICTIONS') == set()
+
+
+def test_a_heading_that_only_passes_another_name_leaves_nothing_out(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I1 <= 5', 'I2 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    # I1 is held by the first column on the way to I10
+    _retype(table, [(2, 'I'), (2, 'I1'), (2, 'I10')])
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I1 <= 5', 'I10 <= 0.01'}
+
+
+def test_ticking_a_column_keeps_the_restrictions_under_its_name(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1, 2),
+                    ['I3 <= 0.01'])
+    shown = _rename_warnings(app, monkeypatch)
+    _tick(table, 3)
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I3 <= 0.01'}
+
+
+def test_the_categorical_column_keeps_its_own_and_no_other_restrictions(
+        app, tmp_path, monkeypatch):
+    table = _choose(app, tmp_path, ['I1', 'I2', 'I3', 'O1'], (1,),
+                    ['I2 <= 5', 'I3 <= 0.01'])
+    options = app.params_frame.options_frame
+    options.change_categorical_box()
+    options.combobox_text_var.set('I2')
+    shown = _rename_warnings(app, monkeypatch)
+    _retype(table, [(2, 'C')])
+    assert _messages(app, shown) == []
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'C <= 5', 'I3 <= 0.01'}
+    _retype(table, [(3, 'X'), (2, 'I3')])
+    assert _messages(app, shown) == [
+        LEFT_OUT.format('I3 <= 0.01', 'C', 'I3')]
+    assert app.params_frame.params.get_set_of_parameters(
+        'ABS_WEIGHT_RESTRICTIONS') == {'I3 <= 5'}
+    assert options.combobox_text_var.get() == 'I3'
+
+
+def test_messages_name_the_column_by_its_letter_in_the_file(app, tmp_path,
+                                                           monkeypatch):
+    table = _open(app, tmp_path, ',DMU,I,,O\n,A,2,5,1\n,B,4,1,3\n')
+    table.cells[0][2].text_value.set('J')
+    _tick(table, 2)
+    table.cells[0][2].text_value.set('')
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading.']
+
+
+def test_letters_stay_with_their_columns(app, tmp_path, monkeypatch):
+    # enough rows for a second page, the DMU names in column B
+    text = ''.join(',D{0},2,5,1,4\n'.format(i) for i in range(30))
+    table = _open(app, tmp_path, ',DMU,I,,J,O\n' + text)
+    app.data_frame.data_tab.navigation_frame.show_next_page()
+    app.data_frame.data_tab.navigation_frame.show_prev_page()
+    table.remove_column(1)  # C: the others keep D, E and F
+    table.cells[0][1].text_value.set('K')
+    _tick(table, 1)
+    _tick(table, 2)
+    table.cells[0][1].text_value.set('')
+    table.cells[0][2].text_value.set('a;b')
+    assert _run_window(app, monkeypatch) == [
+        'Column D is chosen, but it has no heading. '
+        'Column E is chosen, but its heading <a;b> can\'t be used.']
+
+
+def test_a_column_added_by_the_user_gets_the_next_letter(app, tmp_path,
+                                                         monkeypatch):
+    table = _open(app, tmp_path, ',DMU,I,J,K,L\n,A,2,5,1,4\n')
+    table.add_column()  # G, after L in column F
+    column = table.nb_cols - 1
+    table.cells[0][column].text_value.set('M')
+    table.cells[1][column].text_value.set('1')
+    _tick(table, column)
+    table.cells[0][column].text_value.set('')
+    table.remove_column(1)
+    table.add_column()
+    assert _run_window(app, monkeypatch) == [
+        'Column G is chosen, but it has no heading.']
+    table.cells[0][table.nb_cols - 1].text_value.set('N')
+    table.cells[1][table.nb_cols - 1].text_value.set('1')
+    _tick(table, table.nb_cols - 1)
+    table.cells[0][table.nb_cols - 1].text_value.set('')
+    assert _run_window(app, monkeypatch) == [
+        'Column G is chosen, but it has no heading. '
+        'Column H is chosen, but it has no heading.']
+
+
+def test_a_left_out_restriction_names_the_letter_in_the_file(app, tmp_path,
+                                                             monkeypatch):
+    table = _open(app, tmp_path,
+                  ',DMU,I1,,I2,O1\n,A,2,,5,1\n,B,4,,1,3\n')
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+    app.params_frame.params.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                                             'X <= 1')
+    shown = _rename_warnings(app, monkeypatch)
+    table.cells[0][1].text_value.set('X')
+    assert _messages(app, shown) == [LEFT_OUT.format('X <= 1', 'C', 'X')]
+    _tick(table, 2)  # the empty column of the file is not in the table
+    app.params_frame.params.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                                             'Y <= 1')
+    table.cells[0][2].text_value.set('Y')
+    assert _messages(app, shown)[1] == LEFT_OUT.format('Y <= 1', 'E', 'Y')
+
+
+def _load_warnings(app, tmp_path, monkeypatch, data_text, inputs,
+                   outputs='O1'):
+    shown = []
+    monkeypatch.setattr(app.params_frame, 'show_load_warning', shown.append)
+    _load_params(app, tmp_path, 'data', data_text, inputs, outputs)
+    return shown
+
+
+@pytest.mark.parametrize('data_text, message', [
+    ('DMU,I1,O1,I1\nA,2,1,3\nB,4,3,1\n',
+     'Columns B and D are both called I1. Column B is used.'),
+    ('DMU,I1,O1,I1,I1\nA,2,1,3,1\nB,4,3,1,1\n',
+     'Columns B, D and E are all called I1. Column B is used.'),
+    (',DMU,I1,,O1,I1\n,A,2,,1,3\n,B,4,,3,1\n',
+     'Columns C and F are both called I1. Column C is used.'),
+])
+def test_parameters_naming_a_repeated_heading_say_which_column(
+        app, tmp_path, monkeypatch, data_text, message):
+    assert _load_warnings(app, tmp_path, monkeypatch, data_text,
+                          'I1') == [message]
+    table = app.data_frame.data_tab.table
+    assert _ticked(table, 1) == [1, 0]
+
+
+def test_a_repeated_heading_that_cannot_be_used_names_no_used_column(
+        app, tmp_path, monkeypatch):
+    shown = _load_warnings(app, tmp_path, monkeypatch,
+                           'DMU,I1,O1,I1\nA,x,1,-1\nB,4,3,y\n', 'I1')
+    assert len(shown) == 1
+    lines = shown[0].split('\n')
+    assert lines[0] == 'Columns B and D are both called I1.'
+    assert lines[1:] == [
+        'DMU <A> has <x> for category <I1>, which is not a number. Correct it, '
+        'or stop using I1.']
+
+
+def test_a_repeated_heading_that_no_parameter_names_is_not_mentioned(
+        app, tmp_path, monkeypatch):
+    assert _load_warnings(app, tmp_path, monkeypatch,
+                          'DMU,I1,O1,I2,I2\nA,2,1,3,1\nB,4,3,1,1\n',
+                          'I1') == []

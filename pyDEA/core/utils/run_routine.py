@@ -8,10 +8,10 @@ from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
-    category_text, code_missing_values, describe_blank_headings,
-    describe_left_out_dmus, describe_missing_values, describe_name_problems,
-    describe_title, find_data_error, is_blank_row, leave_out_missing_values,
-    without_blank_headings)
+    category_text, code_missing_values, describe_bad_cells,
+    describe_blank_headings, describe_left_out_dmus, describe_missing_values,
+    describe_name_problems, describe_title, find_data_error, is_bad_value,
+    is_blank_row, leave_out_missing_values, without_blank_headings)
 from pyDEA.core.utils.dea_utils import (MISSING_DUMMY_VALUES,
                                        parse_missing_values)
 from pyDEA.core.data_processing.read_data import (
@@ -53,17 +53,21 @@ class RunMethodBase(object):
             # the header of an xlsx file
             categories = [category_text(category)
                           for category in self.get_categories()]
-            # before the values: a dictionary by name would merge the DMUs
-            name_problems = self._find_name_problems()
-            if name_problems is None:
+            # before the values: a dictionary by name would merge the DMUs,
+            # and a value that is not a number cannot be read. Before the
+            # weight restrictions too, which a bad column does not lose.
+            problem = (self._find_name_problems() or
+                       self.find_chosen_column_problem() or
+                       self._find_bad_cells(params))
+            if problem is None:
                 coefficients, has_same_dmus = self.get_coefficients()
         except Exception as excinfo:
             # for example a text cell in the data file
             logger.exception('Cannot read the data')
             self.show_error(describe_run_error(excinfo))
             return
-        if name_problems is not None:
-            self.show_error(name_problems)
+        if problem is not None:
+            self.show_error(problem)
             return
         result = self._handle_missing_values(params, categories,
                                              coefficients)
@@ -218,6 +222,13 @@ class RunMethodBase(object):
         return describe_name_problems([name for name, _ in dmus],
                                       [number for _, number in dmus])
 
+    def _find_bad_cells(self, params):
+        ''' Describes the values that cannot be used in the categories the
+            model uses (see describe_bad_cells), None if there are none.
+        '''
+        return describe_bad_cells(self.get_headings(), self.get_data_rows(),
+                                  _used_categories(params))
+
     def _handle_missing_values(self, params, categories, coefficients):
         ''' Applies parameter MISSING_VALUES to the data: DMUs with a
             missing value in a used category are left out (see
@@ -243,6 +254,7 @@ class RunMethodBase(object):
         inputs = params.get_set_of_parameters('INPUT_CATEGORIES')
         outputs = params.get_set_of_parameters('OUTPUT_CATEGORIES')
         categorical = params.get_set_of_parameters('CATEGORICAL_CATEGORY')
+        used_categories = _used_categories(params)
         non_discretionary = params.get_set_of_parameters(
             'NON_DISCRETIONARY_CATEGORIES')
         try:
@@ -258,7 +270,7 @@ class RunMethodBase(object):
             else:
                 categories, coefficients, left_out_dmus = (
                     leave_out_missing_values(categories, coefficients,
-                                             inputs | outputs | categorical))
+                                             used_categories))
                 missing_values = []
         except ValueError as excinfo:
             logger.error(str(excinfo))
@@ -319,6 +331,28 @@ class RunMethodBase(object):
                     of the columns that have a heading.
         '''
         return []
+
+    def get_headings(self):
+        ''' Returns the category of each column of values of get_data_rows,
+            to check the values. Can be redefined by child classes; by
+            default there are none, and get_coefficients reports the values
+            that are not numbers.
+
+            Returns:
+                list of str: the categories, '' for a column that cannot be
+                    used.
+        '''
+        return []
+
+    def find_chosen_column_problem(self):
+        ''' Describes the chosen columns that cannot be used because of
+            their headings. Can be redefined by child classes; only a window
+            has chosen columns apart from their names.
+
+            Returns:
+                str: description of the problems, or None.
+        '''
+        return None
 
     def get_row_numbers(self):
         ''' Returns the row number of each row of get_data_rows, as the user
@@ -432,6 +466,7 @@ class RunMethodTerminal(RunMethodBase):
         self.data = []
         self.row_numbers = None
         self.has_errors = False
+        self._unused_bad_categories = set()
 
     def get_categories(self):
         ''' See base class.
@@ -449,22 +484,39 @@ class RunMethodTerminal(RunMethodBase):
         for message in describe_blank_headings(table, in_window=False):
             get_logger().warning(message)
             self.show_warning(message)
+        # a column the model does not use must not stop the run: it is left
+        # out if it has a value that cannot be used
+        used_categories = _used_categories(self.params)
+        rows = self.get_data_rows()
+        self._unused_bad_categories = {
+            heading for column, heading in enumerate(self.get_headings(),
+                                                     start=1)
+            if heading not in used_categories and any(
+                column < len(row) and is_bad_value(row[column])
+                for row in rows)}
         # a column without a heading is not used
-        return [category for category in table.categories if category != '']
+        return [category for category in table.categories if category != ''
+                and category_text(category) not in self._unused_bad_categories]
 
     def get_coefficients(self):
         ''' See base class.
         '''
+        headings = self.get_headings()
         return convert_to_dictionary(
             [row for row in self.get_data_rows() if not is_blank_row(row)],
-            categories=[category for category in self._categories
-                        if category != ''],
-            allow_missing=True)
+            lambda count: headings[count] not in self._unused_bad_categories,
+            categories=headings, allow_missing=True)
 
     def get_data_rows(self):
         ''' See base class.
         '''
         return without_blank_headings(self.data, self._categories)
+
+    def get_headings(self):
+        ''' See base class.
+        '''
+        return [category_text(category) for category in self._categories
+                if category != '']
 
     def get_row_numbers(self):
         ''' See base class. These are the rows of the file.
@@ -585,6 +637,16 @@ class RunMethodGUI(RunMethodBase):
         '''
         return self.frame.data_frame.data_tab.table.headed_rows()
 
+    def get_headings(self):
+        ''' See base class.
+        '''
+        return self.frame.data_frame.data_tab.table.named_headings()
+
+    def find_chosen_column_problem(self):
+        ''' See base class.
+        '''
+        return self.frame.data_frame.data_tab.table.find_heading_problem()
+
     def get_row_numbers(self):
         ''' See base class. These are the rows of the table, the headings
             being row 1: rows can have been added or removed since the data
@@ -651,6 +713,15 @@ class RunMethodGUI(RunMethodBase):
                                                          
 
 RTS_ORIENTATIONS = ('input orientation', 'output orientation')
+
+
+def _used_categories(params):
+    ''' Returns the categories the model uses: the inputs, the outputs and
+        the categorical category.
+    '''
+    return (params.get_set_of_parameters('INPUT_CATEGORIES') |
+            params.get_set_of_parameters('OUTPUT_CATEGORIES') |
+            params.get_set_of_parameters('CATEGORICAL_CATEGORY'))
 
 
 def has_crs_and_vrs(params):

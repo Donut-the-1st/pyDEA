@@ -169,6 +169,22 @@ class CategoriesCheckBox(LabelFrame):
             self.options[new_name] = self.options.pop(old_name)
             self.params.change_category_name(old_name, new_name)
 
+    def change_category_names(self, new_names):
+        ''' Changes several category names at once, so that categories can
+            also swap their names. Parameters are not changed.
+
+            Args:
+                new_names (dict of str to str): new name of each category
+                    that changes, by its previous name.
+        '''
+        for by_name in (self.category_objects, self.options):
+            renamed = {new_names.get(name, name): value
+                       for name, value in by_name.items()}
+            by_name.clear()
+            by_name.update(renamed)
+        for name, objects in self.category_objects.items():
+            objects[0].config(text=name)
+
     def on_select_box(self, box, count):
         ''' This method is called when the user clicks on a Checkbutton.
             It updates corresponding parameters that must be changed

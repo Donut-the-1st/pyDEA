@@ -195,6 +195,23 @@ def test_change_category_name():
     assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'category'
 
 
+def test_change_category_names_at_once():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2; i3')
+    p.update_parameter('OUTPUT_CATEGORIES', 'o1')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'i1 <= 9; 0 <= o1; i3 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 2; o1 / i3 <= 7')
+    p.update_parameter('CATEGORICAL_CATEGORY', 'c')
+    p.change_category_names({'i1': 'i2', 'i2': 'c', 'c': 'o1', 'o1': 'i1'})
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i2', 'c', 'i3'}),
+            ('OUTPUT_CATEGORIES', {'i1'}),
+            ('ABS_WEIGHT_RESTRICTIONS', {'i2 <= 9', '0 <= i1', 'i3 >= 1'}),
+            ('PRICE_RATIO_RESTRICTIONS', {'i2/c >= 2', 'i1/i3 <= 7'}),
+            ('CATEGORICAL_CATEGORY', {'o1'})):
+        assert p.get_set_of_parameters(name) == values
+
+
 def test_model_type_round_trip_and_old_files():
     # MODEL_TYPE is saved and read back like any other parameter
     p = parameters.Parameters()
@@ -211,3 +228,71 @@ def test_model_type_round_trip_and_old_files():
     assert parameters.parse_parameters_from_file(filename).params[
         'MODEL_TYPE'] == ''
     os.remove(filename)
+
+
+def test_restrictions_that_cannot_be_split_are_left_as_they_are():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', '0.1 <= i1 <= 5; i1 <= 9')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', 'i1 = 3; i2 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS',
+                       'a/b/i1 >= 2; i1 >= 3; i2/i1 <= 7')
+    p.change_category_names({'i1': 'i2', 'i2': 'i1'})
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i1', 'i2'}),
+            ('ABS_WEIGHT_RESTRICTIONS', {'0.1 <= i1 <= 5', 'i2 <= 9'}),
+            ('VIRTUAL_WEIGHT_RESTRICTIONS', {'i1 = 3', 'i1 >= 1'}),
+            ('PRICE_RATIO_RESTRICTIONS',
+             {'a/b/i1 >= 2', 'i1 >= 3', 'i1/i2 <= 7'})):
+        assert p.get_set_of_parameters(name) == values
+
+
+def test_a_rename_that_fails_changes_no_parameter(monkeypatch):
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 2')
+    before = dict(p.params)
+
+    def fail(value):
+        raise RuntimeError
+    monkeypatch.setattr(parameters.dea_utils, 'get_price_ratio_categories',
+                        fail)
+    with pytest.raises(RuntimeError):
+        p.change_category_names({'i1': 'x'})
+    assert p.params == before
+
+
+def test_only_the_two_categories_of_a_price_ratio_are_renamed():
+    p = parameters.Parameters()
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'i1/i2 <= 9')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', '0.1 <= i1/i2')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS', 'i1/i2 >= 3')
+    # a category called like the ratio of two others
+    p.change_category_name('i1/i2', 'o1/i2')
+    assert p.get_parameter_value('PRICE_RATIO_RESTRICTIONS') == 'i1/i2 >= 3;'
+    assert p.get_parameter_value('ABS_WEIGHT_RESTRICTIONS') == 'o1/i2 <= 9;'
+    assert p.get_parameter_value(
+        'VIRTUAL_WEIGHT_RESTRICTIONS') == '0.1 <= o1/i2;'
+
+
+def test_leave_out_restrictions_that_name_a_category():
+    p = parameters.Parameters()
+    p.update_parameter('INPUT_CATEGORIES', 'i1; i2')
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                       'i1 <= 9; 2 <= i2; i2/i1 <= 4; 0.1 <= i2 <= 5')
+    p.update_parameter('VIRTUAL_WEIGHT_RESTRICTIONS', 'i2 >= 1')
+    p.update_parameter('PRICE_RATIO_RESTRICTIONS',
+                       'i1/i2 >= 2; 7 >= i2 / o1; i1/o1 <= 3')
+    left_out = p.leave_out_restrictions({'i2'})
+    assert sorted(left_out) == [
+        (restriction, 'i2') for restriction in (
+            '2 <= i2', '7 >= i2 / o1', 'i1/i2 >= 2', 'i2 >= 1')]
+    for name, values in (
+            ('INPUT_CATEGORIES', {'i1', 'i2'}),
+            # another category, and one that cannot be split
+            ('ABS_WEIGHT_RESTRICTIONS',
+             {'i1 <= 9', 'i2/i1 <= 4', '0.1 <= i2 <= 5'}),
+            ('VIRTUAL_WEIGHT_RESTRICTIONS', set()),
+            ('PRICE_RATIO_RESTRICTIONS', {'i1/o1 <= 3'})):
+        assert p.get_set_of_parameters(name) == values
+    assert p.leave_out_restrictions({'i2'}) == []
