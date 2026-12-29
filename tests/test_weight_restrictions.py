@@ -1,3 +1,8 @@
+import ast
+import os
+import subprocess
+import sys
+
 import pytest
 from openpyxl import Workbook
 from pyDEA.core.data_processing.xlsx_workbook import XlsxWorkbook
@@ -394,3 +399,34 @@ def test_an_upper_bound_of_0_when_the_first_dmu_has_the_value_0(dea_form):
     scores = _scores(dea_form, _changed('A', 'A', I1=0),
                      VIRTUAL_WEIGHT_RESTRICTIONS='I1 <= 0')
     assert scores == pytest.approx(dict(WITHOUT_I1, A=1))
+
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# prints the score of C for both forms and both orders of the restrictions
+REPEATED_BOUNDS_RUN = '''
+from tests.test_missing_values import _scores
+data = {'A': {'I1': 1, 'Out1': 1, 'Out2': 5},
+        'B': {'I1': 1, 'Out1': 4, 'Out2': 1},
+        'C': {'I1': 1, 'Out1': 2, 'Out2': 2}}
+print([_scores(data, ['I1'], ['Out1', 'Out2'], DEA_FORM=dea_form,
+               RETURN_TO_SCALE='CRS', ORIENTATION='input',
+               ABS_WEIGHT_RESTRICTIONS=restrictions)['C']
+       for dea_form in ('env', 'multi')
+       for restrictions in ('Out1 >= 0.22; Out1 >= 0.01',
+                            'Out1 >= 0.01; Out1 >= 0.22')])
+'''
+
+
+@pytest.mark.parametrize('hash_seed', range(5))
+def test_repeated_bounds_do_not_depend_on_the_hash_seed(hash_seed):
+    # restrictions are kept in a set, whose order follows the hash seed.
+    # C's score is the largest 2 * u1 + 2 * u2 with u1 >= 0.22 and
+    # 4 * u1 + u2 <= 1 (B): u2 = 0.12. With u1 >= 0.01 it is 0.736842
+    result = subprocess.run(
+        [sys.executable, '-c', REPEATED_BOUNDS_RUN], capture_output=True,
+        text=True, timeout=120,
+        env=dict(os.environ, PYTHONPATH=REPO_ROOT,
+                 PYTHONHASHSEED=str(hash_seed)))
+    assert result.returncode == 0, result.stderr
+    assert ast.literal_eval(result.stdout) == pytest.approx([0.68] * 4)

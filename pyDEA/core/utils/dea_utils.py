@@ -1251,7 +1251,29 @@ def describe_run_error(error):
     return text
 
 
-def parse_price_ratio(elem, value, constraint, categories, bounds):
+def add_bound(bounds, key, bound, stricter):
+    ''' Adds the bound of a weight restriction to bounds. If there is one
+        for the same key already, the stricter of the two is kept.
+
+        Args:
+            bounds (dict of str or tuple of str, str to double): lower or
+                upper bounds parsed so far.
+            key (str or tuple of str, str): category, or the two categories
+                of a price ratio.
+            bound (double): the bound.
+            stricter (function): max for lower bounds, min for upper bounds.
+
+        Example:
+            >>> bounds = {'I1': 5}
+            >>> add_bound(bounds, 'I1', 7, min)
+            >>> bounds
+            >>> {'I1': 5}
+    '''
+    bounds[key] = stricter(bounds.get(key, bound), bound)
+
+
+def parse_price_ratio(elem, value, constraint, categories, bounds,
+                      stricter=max):
     ''' Parses price ratio constraints and writes result to bounds.
         This function is internal utility function that is used for parsing
         weight restrictions in parse_constraint().
@@ -1265,6 +1287,8 @@ def parse_price_ratio(elem, value, constraint, categories, bounds):
             categories (set of str): set of current categories.
             bounds (dict of tuple of str, str to str or empty dictionary):
                 dictionary where parsed constraint will be written.
+            stricter (function, optional): max if bounds has lower bounds,
+                min if it has upper bounds, see add_bound. Defaults to max.
 
         Raises:
             ValueError: if constraint cannot be parsed.
@@ -1288,7 +1312,8 @@ def parse_price_ratio(elem, value, constraint, categories, bounds):
                          ' exist: {0}'.format(
                             constraint))
     key = two_categories[0], two_categories[1]
-    bounds[key] = parse_restriction_bound(value, constraint)
+    add_bound(bounds, key, parse_restriction_bound(value, constraint),
+              stricter)
 
 
 def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
@@ -1343,17 +1368,19 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
 
         if elements[first].find('/') != -1:
             parse_price_ratio(elements[first], elements[1 - first],
-                              constraint, categories, new_bounds_ub)
+                              constraint, categories, new_bounds_ub, min)
         elif elements[1 - first].find('/') != -1:
             parse_price_ratio(elements[1 - first], elements[first],
-                              constraint, categories, new_bounds_lb)
+                              constraint, categories, new_bounds_lb, max)
         else:
             if elements[first] in categories:
-                new_bounds_ub[elements[first]] = parse_restriction_bound(
-                    elements[1 - first], constraint)
+                add_bound(new_bounds_ub, elements[first],
+                          parse_restriction_bound(elements[1 - first],
+                                                  constraint), min)
             elif elements[1 - first] in categories:
-                new_bounds_lb[elements[1 - first]] = parse_restriction_bound(
-                    elements[first], constraint)
+                add_bound(new_bounds_lb, elements[1 - first],
+                          parse_restriction_bound(elements[first],
+                                                  constraint), max)
             else:
                 raise ValueError('Incorrect constraint, category does not'
                                  ' exist: {0}'.format(
@@ -1362,7 +1389,10 @@ def parse_constraint(constraint, split_str, new_bounds_lb, new_bounds_ub,
 
 
 def create_bounds(constraints, categories):
-    ''' Creates proper data structures after parsing all constraints.
+    ''' Creates proper data structures after parsing all constraints. If
+        there are several lower or several upper bounds on the same category
+        or price ratio, the strictest is used: the largest lower bound and
+        the smallest upper bound.
 
         Args:
             constraints (list of str): list of constraints to parse.
