@@ -1,7 +1,6 @@
-''' Tests of parameter MISSING_VALUES = dummy values: missing values are
-    coded as in Kuosmanen ("Data envelopment analysis with missing data",
-    JORS 60, 2009) and the models build in the limit of a very large dummy
-    input (see pyDEA.core.models.missing_inputs).
+''' Tests of parameter MISSING_VALUES = dummy values: a missing output
+    counts as 0, and a missing input is left out of the model of the DMU
+    that lacks it (see pyDEA.core.models.missing_inputs).
 '''
 import random
 
@@ -57,11 +56,10 @@ def _scores(data, inputs, outputs, **options):
 
 
 def _limit_score(data, inputs, outputs, dmu, rts, orientation, ratios=()):
-    ''' Independent multiplier LP of Kuosmanen's model in the limit of a
-        very large dummy input, written from the definition: a DMU with no
-        value for an input that dmu has gives no constraint; the weight of
-        an input that dmu has no value for counts 1 for every DMU with no
-        value for it and 0 for the others; a missing output is 0. Ratio
+    ''' Independent multiplier LP with missing values, written from the
+        definition: a DMU with no value for an input that dmu has gives no
+        constraint; an input that dmu has no value for counts 0 for every
+        DMU, so it is left out; a missing output is 0. Ratio
         restrictions (a, b, lower bound) are left out if dmu has no value
         for a or b. Returns None if the LP has no optimal solution.
     '''
@@ -69,7 +67,7 @@ def _limit_score(data, inputs, outputs, dmu, rts, orientation, ratios=()):
 
     def x(other, category):
         if category in own_missing:
-            return 1.0 if data[other].get(category) is None else 0.0
+            return 0.0
         return data[other][category]
 
     lp = pulp.LpProblem('limit', pulp.LpMaximize if orientation == 'input'
@@ -217,17 +215,16 @@ DATA_WITH_ONE_INCOMPLETE_DMU = {
          VIRTUAL_WEIGHT_RESTRICTIONS='I1 >= 0.1; O2 >= 0.1'),
 ])
 def test_score_is_the_score_without_the_missing_values(missing, options):
-    ''' Theorem 1 of Kuosmanen (2009): when only DMU E has missing values,
-        its score is its score with those categories left out of the
-        data (the restrictions on them do not apply either).
+    ''' The score of a DMU with missing values is its score with those
+        categories left out of the data (the restrictions on them do not
+        apply either). It is Theorem 1 of Kuosmanen (2009) when only DMU E
+        has missing values, and it also holds when F lacks the same values.
     '''
-    data = {dmu: dict(values) for dmu, values in
-            DATA_WITH_ONE_INCOMPLETE_DMU.items()}
-    for category in missing:
-        data['E'][category] = None
     inputs = ['I1', 'I2']
     outputs = ['O1', 'O2']
-    with_gaps = _scores(data, inputs, outputs, **options)
+    incomplete_dmus = [['E']]
+    if 'USE_SUPER_EFFICIENCY' not in options:
+        incomplete_dmus.append(['E', 'F'])
 
     kept_inputs = [i for i in inputs if i not in missing]
     kept_outputs = [r for r in outputs if r not in missing]
@@ -242,9 +239,17 @@ def test_score_is_the_score_without_the_missing_values(missing, options):
             reduced_options[name] = ';'.join(kept)
     reduced = {dmu: {category: value for category, value in values.items()
                      if category not in missing}
-               for dmu, values in data.items()}
+               for dmu, values in DATA_WITH_ONE_INCOMPLETE_DMU.items()}
     without = _scores(reduced, kept_inputs, kept_outputs, **reduced_options)
-    assert with_gaps['E'] == pytest.approx(without['E'], abs=1e-9)
+    for incomplete in incomplete_dmus:
+        data = {dmu: dict(values) for dmu, values in
+                DATA_WITH_ONE_INCOMPLETE_DMU.items()}
+        for dmu in incomplete:
+            for category in missing:
+                data[dmu][category] = None
+        with_gaps = _scores(data, inputs, outputs, **options)
+        for dmu in incomplete:
+            assert with_gaps[dmu] == pytest.approx(without[dmu], abs=1e-9)
 
 
 @pytest.mark.parametrize('rts', ['CRS', 'VRS'])
@@ -253,9 +258,8 @@ def test_score_is_the_score_without_the_missing_values(missing, options):
 @pytest.mark.parametrize('seed, spread', [(3, 2), (7, 5)])
 def test_scores_match_the_limit_model(rts, orientation, dea_form, seed,
                                       spread):
-    ''' Scores agree with an independent LP of the limit model, also on
-        data whose first input spans five orders of magnitude, where no
-        finite dummy value is both large enough and safe for the solver.
+    ''' Scores agree with an independent LP (see _limit_score), also on
+        data whose first input spans five orders of magnitude.
     '''
     data = _random_data(seed, 30, spread, 0.15)
     ratios = (('I1', 'I2', 0.5),)
@@ -293,6 +297,57 @@ def test_dmu_without_an_input_is_no_peer_of_dmus_with_it():
         assert solution.get_efficiency_score(code['H']) == pytest.approx(
             _limit_score(data, ['I1', 'I2'], ['O1', 'O2'], 'H', 'CRS',
                          'input'))
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_a_gap_shared_with_another_dmu_does_not_count(dea_form):
+    data = {'D1': dict(I1=1, I2=None, O1=10), 'D2': dict(I1=2, I2=None, O1=4),
+            'D3': dict(I1=1, I2=5, O1=1)}
+    scores = _scores(data, ['I1', 'I2'], ['O1'], DEA_FORM=dea_form,
+                     RETURN_TO_SCALE='CRS', ORIENTATION='input')
+    assert scores == pytest.approx({'D1': 1, 'D2': 0.2, 'D3': 1})
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_example_2_of_kuosmanen(dea_form):
+    data = {'A': dict(x1=10, x2=None, y=1), 'B': dict(x1=20, x2=20, y=1),
+            'C': dict(x1=50, x2=10, y=1), 'D': dict(x1=30, x2=40, y=1),
+            'E': dict(x1=40, x2=None, y=1)}
+    scores = _scores(data, ['x1', 'x2'], ['y'], DEA_FORM=dea_form,
+                     RETURN_TO_SCALE='CRS', ORIENTATION='input')
+    assert scores == pytest.approx({'A': 1, 'B': 1, 'C': 1, 'D': 2 / 3, 'E': 0.25})
+
+
+def test_score_of_a_dmu_with_a_gap_with_a_tolerance():
+    results = []
+    for value in (40, 90, 200):
+        data = {'A': dict(I1=2, I2=5, O1=3, O2=1), 'B': dict(I1=None, I2=2, O1=4, O2=2),
+                'C': dict(I1=3, I2=2, O1=5, O2=2), 'D': dict(I1=value, I2=30, O1=20, O2=9)}
+        (solution,), input_data = _run_models(
+            data, ['I1', 'I2'], ['O1', 'O2'], DEA_FORM='multi', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', MULTIPLIER_MODEL_TOLERANCE='0.01')
+        code = input_data._DMU_user_name_to_code
+        results.append(solution.get_efficiency_score(code['B']))
+        assert solution.get_input_dual(code['B'], 'I1') == 0
+        # C comes after B: its weight has its lower bound again
+        assert solution.get_input_dual(code['C'], 'I1') >= 0.01 - 1e-9
+    assert results == pytest.approx([0.99] * 3)
+
+
+def test_non_discretionary_weight_after_a_dmu_with_a_gap():
+    ''' The lower bound of a non-discretionary weight is 0, not the
+        tolerance, also after B, which has no value for I2. D is compared
+        with C on I1 and O1, 1 to 2; any weight of I2 would lower its score.
+    '''
+    data = {'A': dict(I1=2, I2=5, O1=3), 'B': dict(I1=4, I2=None, O1=4),
+            'C': dict(I1=3, I2=50, O1=6), 'D': dict(I1=4, I2=60, O1=4)}
+    (solution,), input_data = _run_models(
+        data, ['I1', 'I2'], ['O1'], DEA_FORM='multi', RETURN_TO_SCALE='CRS',
+        ORIENTATION='input', NON_DISCRETIONARY_CATEGORIES='I2',
+        MULTIPLIER_MODEL_TOLERANCE='0.01')
+    code = input_data._DMU_user_name_to_code['D']
+    assert solution.get_efficiency_score(code) == pytest.approx(0.5)
+    assert solution.get_input_dual(code, 'I2') == pytest.approx(0, abs=1e-9)
 
 
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])

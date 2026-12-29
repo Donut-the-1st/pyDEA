@@ -259,8 +259,8 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
             break
         variables = self._get_variables()
         sum_vars = pulp.lpSum(
-            [var * self._model_to_decorate.input_data.coefficients[
-                dmu_code, category]
+            [var * self._model_to_decorate.input_data.own_value(
+                dmu_code, category)
                 for category, var in variables.items()
                 if category in self.categories])
         self.lp_model.objective += -sum_vars
@@ -294,8 +294,8 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
             if category in self.categories:
                 set_expression_coefficient(
                     objective, var,
-                    -self._model_to_decorate.input_data.coefficients[
-                        dmu_code, category])
+                    -self._model_to_decorate.input_data.own_value(
+                        dmu_code, category))
         # LpProblem.objective returns a copy
         self.lp_model.objective = objective
         self._update_missing_inputs(dmu_code)
@@ -615,8 +615,8 @@ class MultiplierModelWithVirtualWeightRestrictions(
     def _get_multiplier(self, dmu_code, category):
         ''' See base class.
         '''
-        return self._model_to_decorate.input_data.coefficients[
-            dmu_code, category]
+        return self._model_to_decorate.input_data.own_value(
+            dmu_code, category)
 
     def _get_constraint_prefix_name(self):
         ''' See base class.

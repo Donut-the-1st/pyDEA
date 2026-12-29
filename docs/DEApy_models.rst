@@ -575,6 +575,60 @@ that DMU), following Tone; its constraint stays, and a note on the
 therefore not counted for that DMU.
 
 
+Missing Values
+--------------
+
+A blank cell means "not recorded". The missing values option
+(``MISSING_VALUES`` in a parameters file) says what happens to a DMU that has
+no value for a category the model uses:
+
+-  *leave out* (the default): the DMU is left out of the run. It gets no score
+   and is no peer of the others.
+
+-  *dummy values*: the DMU stays in the run and is scored without the missing
+   value. A missing output counts as 0 [Kuosmanen09]_. A missing input is left
+   out of the model of the DMU that lacks it: its constraint is empty, or its
+   weight is 0 in the multiplier form, also with a tolerance above 0. Weight
+   restrictions on a missing value do not apply to that DMU [Kuosmanen02]_.
+
+With *dummy values*:
+
+-  A DMU that lacks an input is no peer of a DMU that has it. It can be a peer
+   of a DMU that lacks the same input. A DMU with a gap that would have been a
+   peer therefore no longer counts, which can raise the score of a DMU with
+   complete data.
+
+-  A DMU with a gap is scored on fewer inputs or outputs than the others, so
+   its score is not fully comparable with theirs.
+
+-  A DMU with no value for any discretionary input, or for any discretionary
+   output, is left out of the run.
+
+-  The categorical variable and weakly disposable categories cannot have
+   missing values. The run stops and names the DMU.
+
+Neither a blank nor a 0 is a full answer for an input that a DMU really does
+not have. With a blank, the DMU gets no credit for doing without the input,
+and it is no peer of the DMUs that use it. With a 0, only DMUs that also have
+a 0 can be its peers, so it can be efficient whatever its other values are.
+
+[Kuosmanen09]_ replaces a missing input by a very large number instead. When
+two DMUs lack the same input, that number is in the constraint for both, so
+the score of one depends on the other. *pyDEA* leaves the input out, so its
+scores differ from Table 2 of the article. In Example 2 (constant returns to
+scale, input orientation) DMUs A and E have no value for the second input:
+
+=====  =======  =======  ======  =======  =======
+DMU    Input 1  Input 2  Output  *pyDEA*  Table 2
+=====  =======  =======  ======  =======  =======
+D      30       40       1       0.67     0.64
+E      40                1       0.25     0.44
+=====  =======  =======  ======  =======  =======
+
+E is compared with A on the first input only: 10 / 40 = 0.25. D has no gap,
+so A and E are not its peers, and B gives it 20 / 30 = 0.67.
+
+
 Limits on models
 ----------------
 
@@ -612,3 +666,7 @@ References
 .. [WJ90] Y.-HB. Wong and J.E. Beasley. Restricting weight flexibility in data envelopment analysis. Journal of the Operational Research Society 41-9 pp. 829-835, 1990.
 
 .. [PBC13] V. V. Podinovski and T. Bouzdine-Chameeva. Weight restrictions and free production in data envelopment analysis. Operations Research, 61(2), pp. 426-437, 2013.
+
+.. [Kuosmanen02] T. Kuosmanen. Modeling blank data entries in data envelopment analysis. Working paper, EconWPA 0210001, 2002.
+
+.. [Kuosmanen09] T. Kuosmanen. Data envelopment analysis with missing data. Journal of the Operational Research Society, 60, 2009.

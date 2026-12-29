@@ -1,22 +1,29 @@
-''' This module contains the exact treatment of missing inputs coded by
-    dummy values (see read_data.code_missing_values).
+''' This module contains the treatment of missing inputs coded by dummy
+    values (see read_data.code_missing_values).
 
-    Kuosmanen ("Data envelopment analysis with missing data", JORS 60,
-    2009) codes a missing input by a "sufficiently large" number M. What a
-    model gives as M grows without bound does not depend on M, and it is
-    what MissingInputs builds into the LP of each DMU k:
+    The LP of a DMU k leaves out every input that DMU k has no value for,
+    and compares DMU k only with DMUs that have every input it has.
+    MissingInputs builds this into the LP of each DMU k:
 
     - a DMU that has no value for an input that DMU k has cannot be a peer
       of DMU k (in the envelopment form its lambda variable is fixed at 0,
       in the multiplier form its constraint is relaxed);
-    - in the row of an input that DMU k has no value for (in the
-      multiplier form: in the column of its weight), every observed value
-      is negligible next to M and becomes 0, and every dummy value,
-      including DMU k's own, is the same, so its size does not matter.
+    - the row of an input that DMU k has no value for is empty. In the
+      multiplier form the column of its weight is empty, and the weight is
+      fixed at 0, also if weights have a lower bound above 0. DMU k's own
+      value is 0 there (see InputData.own_value).
 
-    No finite M is large enough on data whose values differ by many
-    orders of magnitude, and a very large one makes the solver unreliable,
-    so the dummy value is only a placeholder of a sensible size.
+    Kuosmanen ("Data envelopment analysis with missing data", JORS 60,
+    2009) codes a missing input by a "sufficiently large" number M instead.
+    When only one DMU has no value for an input, that gives the same score
+    if M is large enough and weights have no lower bound above 0. When two
+    DMUs have no value for the same input, both have M in its row, so the
+    input still counts when one of them is scored, and the score depends on
+    the other. That is why the scores differ from the article's Table 2
+    (Example 2): DMU E gets 0.25 here, not 0.44.
+
+    The dummy value never counts, so it is only a placeholder of a
+    sensible size.
 '''
 from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       get_constraint_coefficient,
@@ -47,9 +54,11 @@ class MissingInputs(object):
                     dmu_code)
         self.dmus_with_missing_inputs = set().union(
             *self.missing_by_category.values())
-        # saved coefficients of the observed values of a category, while
-        # they are 0
+        # saved coefficients of a category, while they are 0
         self._saved = dict()
+        # lower and upper bound of the weight of each category with missing
+        # values, as they are when the LP is finished
+        self._weight_bounds = dict()
 
     def __bool__(self):
         return bool(self.missing_by_category)
@@ -70,29 +79,24 @@ class MissingInputs(object):
                 excluded |= dmus
         return excluded
 
-    def update_observed_coefficients(self, lp_model, dmu_code, category,
-                                     entries):
-        ''' Sets the coefficients of the observed values of a given input
-            category to 0 if a given DMU has no value for it, and back to
-            their values otherwise.
+    def update_coefficients(self, lp_model, dmu_code, category, entries):
+        ''' Sets the coefficients of a given input category to 0 if a given
+            DMU has no value for it, and back to their values otherwise.
 
             Args:
                 lp_model (pulp.LpProblem): linear program.
                 dmu_code (str): code of the DMU whose LP it is.
                 category (str): input category with missing values.
-                entries (list of tuple of str, pulp.LpVariable, str):
-                    constraint name, variable and DMU code of each
-                    coefficient that holds a value of the category.
+                entries (list of tuple of str, pulp.LpVariable): constraint
+                    name and variable of each coefficient that holds a value
+                    of the category.
         '''
-        missing = self.missing_by_category[category]
-        to_zero = dmu_code in missing
+        to_zero = dmu_code in self.missing_by_category[category]
         if to_zero == (category in self._saved):
             return
         if to_zero:
             saved = []
-            for name, variable, dmu in entries:
-                if dmu in missing:
-                    continue
+            for name, variable in entries:
                 constraint = get_constraint(lp_model, name)
                 saved.append((constraint, variable,
                               get_constraint_coefficient(constraint,
@@ -125,9 +129,9 @@ class MissingInputs(object):
         dmu_codes = self.input_data.DMU_codes
         for category in self.missing_by_category:
             name = constraint_names[category]
-            self.update_observed_coefficients(
+            self.update_coefficients(
                 lp_model, dmu_code, category,
-                [(name, lambda_variables[dmu], dmu) for dmu in dmu_codes
+                [(name, lambda_variables[dmu]) for dmu in dmu_codes
                  if dmu in lambda_variables])
 
     def update_multiplier(self, lp_model, dmu_code, input_variables,
@@ -153,10 +157,28 @@ class MissingInputs(object):
             variable.upBound = None if dmu in excluded else 0
         for category in self.missing_by_category:
             variable = input_variables[category]
-            self.update_observed_coefficients(
+            self._update_weight_bounds(dmu_code, category, variable)
+            self.update_coefficients(
                 lp_model, dmu_code, category,
-                [(name, variable, dmu) for name, dmu in
-                 dmu_constraint_names.items()])
+                [(name, variable) for name in dmu_constraint_names])
+
+    def _update_weight_bounds(self, dmu_code, category, variable):
+        ''' Fixes the weight of a given input category at 0 if a given DMU
+            has no value for it, and gives it back its bounds otherwise.
+            Both bounds are set for every DMU, whether they change or not.
+
+            Args:
+                dmu_code (str): code of the DMU whose LP it is.
+                category (str): input category with missing values.
+                variable (pulp.LpVariable): weight of the category.
+        '''
+        # the first update comes after every decorator has changed the LP
+        lower_bound, upper_bound = self._weight_bounds.setdefault(
+            category, (variable.lowBound, variable.upBound))
+        if dmu_code in self.missing_by_category[category]:
+            lower_bound, upper_bound = 0, 0
+        variable.lowBound = lower_bound
+        variable.upBound = upper_bound
 
     def add_relaxation_variables(self, lp_model, dmu_constraint_names):
         ''' Adds to the constraint (output sum - input sum <= 0) of each

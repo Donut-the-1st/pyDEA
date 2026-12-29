@@ -39,7 +39,7 @@ class MultiplierInputOrientedModel(InputOrientedModel):
             Returns:
                 pulp.LpSum: objective function.
         '''
-        return pulp.lpSum([input_data.coefficients[dmu_code, category] *
+        return pulp.lpSum([input_data.own_value(dmu_code, category) *
                           output_variables[category]
                           for category in input_data.output_categories])
 
@@ -62,7 +62,7 @@ class MultiplierInputOrientedModel(InputOrientedModel):
         for category in input_data.output_categories:
             set_expression_coefficient(
                 objective, output_variables[category],
-                input_data.coefficients[dmu_code, category])
+                input_data.own_value(dmu_code, category))
         # LpProblem.objective returns a copy
         lp_model.objective = objective
 
@@ -83,7 +83,7 @@ class MultiplierInputOrientedModel(InputOrientedModel):
             Returns:
                 pulp.LpConstraint: equality constraint.
         '''
-        return pulp.lpSum([input_data.coefficients[dmu_code, category] *
+        return pulp.lpSum([input_data.own_value(dmu_code, category) *
                           input_variables[category]
                           for category in input_data.input_categories]) == 1
 
@@ -104,8 +104,8 @@ class MultiplierInputOrientedModel(InputOrientedModel):
         '''
         constraint = get_constraint(lp_model, 'equality_constraint')
         for category, var in input_variables.items():
-            set_constraint_coefficient(constraint, var, input_data.coefficients[
-                dmu_code, category])
+            set_constraint_coefficient(
+                constraint, var, input_data.own_value(dmu_code, category))
 
 
 class MultiplierOutputOrientedModel(OutputOrientedModel):
@@ -137,7 +137,7 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
             Returns:
                 pulp.LpSum: objective function.
         '''
-        return pulp.lpSum([input_data.coefficients[dmu_code, category] *
+        return pulp.lpSum([input_data.own_value(dmu_code, category) *
                           input_variables[category]
                           for category in input_data.input_categories])
 
@@ -160,7 +160,7 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
         for category in input_data.input_categories:
             set_expression_coefficient(
                 objective, input_variables[category],
-                input_data.coefficients[dmu_code, category])
+                input_data.own_value(dmu_code, category))
         # LpProblem.objective returns a copy
         lp_model.objective = objective
 
@@ -181,7 +181,7 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
             Returns:
                 pulp.LpConstraint: equality constraint.
         '''
-        return pulp.lpSum([input_data.coefficients[dmu_code, category] *
+        return pulp.lpSum([input_data.own_value(dmu_code, category) *
                           output_variables[category]
                           for category in input_data.output_categories]) == 1
 
@@ -202,5 +202,5 @@ class MultiplierOutputOrientedModel(OutputOrientedModel):
         '''
         constraint = get_constraint(lp_model, 'equality_constraint')
         for category, var in output_variables.items():
-            set_constraint_coefficient(constraint, var, input_data.coefficients[
-                dmu_code, category])
+            set_constraint_coefficient(
+                constraint, var, input_data.own_value(dmu_code, category))

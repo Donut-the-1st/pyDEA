@@ -613,11 +613,11 @@ def code_missing_values(categories, coefficients, input_categories,
         envelopment analysis with missing data", JORS 60, 2009): 0 for an
         output, and a "sufficiently large" number for an input. The DMU's
         score is then its score without that value. The models do not use
-        the number for an input: they build in what Kuosmanen's model gives
-        as it grows without bound (see models.missing_inputs), so it is
-        only a placeholder of a sensible size, the largest value of the
-        input. The DMUs with missing values must be marked in the InputData
-        instance (see InputData.mark_missing).
+        the number for an input: they leave the input out for the DMU that
+        lacks it (see models.missing_inputs), so it is only a placeholder of
+        a sensible size, the largest value of the input. The DMUs with
+        missing values must be marked in the InputData instance (see
+        InputData.mark_missing).
 
         Categories the model does not use are left out if they have a
         missing value. A DMU with no value for any of the discretionary
