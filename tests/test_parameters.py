@@ -337,3 +337,55 @@ def test_change_category_names_keeps_a_categorical_name_whole():
     assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'a;b'
     p.change_category_names({'a;b': 'ab'})
     assert p.get_parameter_value('CATEGORICAL_CATEGORY') == 'ab'
+
+
+@pytest.mark.parametrize('line, result', [
+    ('<A> {# Doctors;Nurses}', '<A> {# Doctors;Nurses}'),
+    ('<A> {a#b} # note {c}', '<A> {a#b} '),
+    ('# <A> {x}', ''), ('<A>{v}#<B> {w}', '<A>{v}'),
+    ('<A> {x # note', '<A> {x ')])
+def test_a_comment_starts_outside_the_braces(line, result):
+    assert parameters.extract_comment(line) == result
+
+
+def test_values_with_the_comment_sign_read_back_as_saved(tmp_path):
+    values = {
+        'DATA_FILE': r'C:\runs #2\data#1.xlsx',
+        'OUTPUT_FILE': r'C:\runs #2\#result.xlsx',
+        'INPUT_CATEGORIES': '# Doctors;Nurses',
+        'OUTPUT_CATEGORIES': 'Patients #',
+        'CATEGORICAL_CATEGORY': 'a#b',
+        'ABS_WEIGHT_RESTRICTIONS': '# Doctors <= 5; Nurses <= 7 # note',
+        'PRICE_RATIO_RESTRICTIONS': '# Doctors/Nurses >= 2'}
+    params = parameters.Parameters()
+    for name, value in values.items():
+        params.update_parameter(name, value)
+    filename = str(tmp_path / 'params.txt')
+    parameters.write_parameters_to_file(params, filename)
+    read = parameters.parse_parameters_from_file(filename)
+    assert read.params == params.params
+
+
+def test_a_file_written_by_hand_with_comments(tmp_path):
+    lines = [
+        '# options for the run {all}',
+        '<DEA_FORM> {env} # or {multi}',
+        '',
+        '  # between the parameters: <ORIENTATION> {output}',
+        '<ORIENTATION> {input}# <ORIENTATION> {output}',
+        '<INPUT_CATEGORIES> {I1; I2} \t# the inputs, see {O1}',
+        '#<OUTPUT_CATEGORIES> {I1}',
+        '<OUTPUT_CATEGORIES> {O1} # }',
+        '<RETURN_TO_SCALE> {CRS} # {',
+        '<PEEL_THE_ONION> {} # {yes}',
+        '<MAXIMIZE_SLACKS> {yes # the brace is missing']
+    filename = tmp_path / 'params.txt'
+    filename.write_bytes('\r\n'.join(lines + ['']).encode('utf-8'))
+    read = parameters.parse_parameters_from_file(str(filename))
+    expected = parameters.Parameters()
+    for name, value in (('DEA_FORM', 'env'), ('ORIENTATION', 'input'),
+                        ('INPUT_CATEGORIES', 'I1; I2'),
+                        ('OUTPUT_CATEGORIES', 'O1'),
+                        ('RETURN_TO_SCALE', 'CRS')):
+        expected.update_parameter(name, value)
+    assert read.params == expected.params

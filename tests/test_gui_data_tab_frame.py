@@ -1,3 +1,4 @@
+import csv
 import datetime
 from itertools import permutations
 from random import Random
@@ -13,7 +14,8 @@ from pyDEA.core.gui_modules.data_tab_frame_gui import DataTabFrame
 from pyDEA.core.gui_modules.table_gui import (
     MARKED_CELL_COLOUR, MARKED_CELL_STYLE)
 from pyDEA.core.utils.dea_utils import TEXT_FOR_PANEL
-from pyDEA.core.data_processing.parameters import Parameters
+from pyDEA.core.data_processing.parameters import (
+    Parameters, write_parameters_to_file)
 from pyDEA.core.utils import run_routine
 from pyDEA.core.utils.run_routine import RunMethodGUI
 from pyDEA.core.gui_modules import (
@@ -3887,3 +3889,59 @@ def test_adding_and_removing_around_a_semicolon_heading(
     _remove_rows(app, 1)
     assert _states(table, 1) == ['disabled', 'disabled']
     assert app.current_categories[0] == 'a;b'
+
+
+def test_a_restriction_with_the_comment_sign_is_saved_and_loaded(
+        app, tmp_path, monkeypatch):
+    _open_issue_data(app, tmp_path)
+    _type_lines(app, 'I1 <= 5\nI2 <= 7 # note')
+    path = _write_params(tmp_path, _issue_file(tmp_path))
+    app.params_frame.params.update_parameter('DATA_FILE',
+                                             str(tmp_path / 'issue.csv'))
+    saved = tmp_path / 'saved.txt'
+    warnings = _save_params(app, saved)
+    assert len(warnings) == 1 and '<I2 <= 7 # note>' in warnings[0]
+    assert _file_value(saved) == 'I1 <= 5; I2 <= 7 # note'
+
+    app.data_frame.data_tab.clear_all()
+    [loaded] = _load_restrictions(app, saved)
+    assert '<I2 <= 7 # note>' in loaded
+    assert _lines(app) == 'I1 <= 5\nI2 <= 7 # note'
+    assert _marked_lines(app) == ['I2 <= 7 # note']
+    [error] = _run_window(app, monkeypatch)
+    assert error.startswith("1 weight restriction can't be used.")
+    assert '\nAbsolute <I2 <= 7 # note>: ' in error
+    assert _stored(app) == ['I1 <= 5', 'I2 <= 7 # note']
+
+
+def test_names_with_the_comment_sign_run_from_the_command_line_and_window(
+        app, tmp_path, monkeypatch):
+    folder = tmp_path / 'runs #2'
+    folder.mkdir()
+    data_file = folder / 'data #1.csv'
+    data_file.write_text('DMU,# Doctors,Nurses #,O#1,a#b\n'
+                         'A,2,5,1,1\nB,4,2,3,1\nC,3,3,2,2\nD,6,1,4,2\n')
+    params = Parameters()
+    for name, value in (
+            ('DATA_FILE', str(data_file)),
+            ('OUTPUT_FILE', str(folder / '#result.csv')),
+            ('INPUT_CATEGORIES', '# Doctors; Nurses #'),
+            ('OUTPUT_CATEGORIES', 'O#1'), ('CATEGORICAL_CATEGORY', 'a#b'),
+            ('DEA_FORM', 'multi'), ('RETURN_TO_SCALE', 'CRS'),
+            ('ORIENTATION', 'input'), ('MULTIPLIER_MODEL_TOLERANCE', '0'),
+            ('ABS_WEIGHT_RESTRICTIONS', '# Doctors <= 0.1')):
+        params.update_parameter(name, value)
+    params_file = folder / 'params #3.txt'
+    write_parameters_to_file(params, str(params_file))
+
+    assert main(str(params_file), 'csv') == 0
+    with open(folder / '#result' / 'EfficiencyScores.csv',
+              encoding='utf-8-sig', newline='') as stream:
+        rows = [row for row in csv.reader(stream) if row]
+    from_command_line = {row[0]: float(row[1]) for row in rows[2:6]}
+
+    assert _load_restrictions(app, params_file) == []
+    assert _lines(app) == '# Doctors <= 0.1'
+    from_window = _run_scores(app, monkeypatch)
+    assert set(from_command_line) == set('ABCD')
+    assert from_window == pytest.approx(from_command_line, abs=1e-6)
