@@ -337,16 +337,32 @@ class ParamsFrame(Notebook):
             self.weight_tab.add_weights()
         else:
             self._show_warning(norm_data_path)
+            if self._data_would_stay(data_file):
+                return False
             for param_name, value in params_to_restore.items():
                 self.params.update_parameter(param_name, value)
         return True
+
+    def _data_would_stay(self, data_file):
+        ''' Whether the loaded data would be used with the parameters of a
+            file that names a data file which is not there. If so, nothing
+            from the parameters file is applied.
+        '''
+        return bool(data_file and self.table is not None and self.table.data)
 
     def _show_warning(self, norm_data_path):
         ''' Shows warning that data cannot be loaded from file.
             This method is overridden in unit tests.
         '''
-        showwarning('Warning', 'Cannot load data file: ' + norm_data_path +
-                    '. Parameters will be loaded without data.')
+        if self._data_would_stay(self.params.get_parameter_value('DATA_FILE')):
+            outcome = ('. Nothing was changed. To use the options in this '
+                       'file with the data that is loaded, tick Load without '
+                       'data. The chosen columns and weight restrictions stay '
+                       'as they are.')
+        else:
+            outcome = '. Parameters will be loaded without data.'
+        showwarning('Warning',
+                    'Cannot load data file: ' + norm_data_path + outcome)
 
     def change_category_name(self, old_name, new_name):
         ''' Changes category name in parameters and all widgets to a new name.
