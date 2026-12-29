@@ -371,6 +371,7 @@ class RunMethodTerminal(RunMethodBase):
             output_format (str): file extension for solution files.
             data (list of str): list where the first element is DMU name, all
                 other elements are coefficients.
+            has_errors (bool): True once an error has been shown.
 
         Args:
             params (Parameters): parameters.
@@ -386,6 +387,7 @@ class RunMethodTerminal(RunMethodBase):
         self.output_dir = output_dir
         self.output_format = output_format
         self.data = []
+        self.has_errors = False
 
     def get_categories(self):
         ''' See base class.
@@ -406,6 +408,7 @@ class RunMethodTerminal(RunMethodBase):
     def show_error(self, message):
         ''' See base class.
         '''
+        self.has_errors = True
         logger = get_logger()
         logger.error(message)
         print(message)
