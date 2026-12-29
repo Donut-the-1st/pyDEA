@@ -212,7 +212,11 @@ There are five different categories to configure *pyDEA*:
    -  *Two phase*: A second phase model is run to maximise slacks. Note
       that this is only possible when the envelopment form is chosen, and
       not together with absolute or virtual weight restrictions (price
-      ratio restrictions are allowed).
+      ratio restrictions are allowed). If a slack can grow without
+      limit, the second phase is *Unbounded*. A price ratio restriction
+      can cause this, for example if a bound of 0 gives a category a
+      weight of 0; the *Targets* sheet then has a note. The scores of the
+      first phase are not affected.
 
    -  *Super efficiency*: Super efficiency model. If *CRS* and *VRS*
       are both checked, the returns-to-scale classification in the *Peers*
