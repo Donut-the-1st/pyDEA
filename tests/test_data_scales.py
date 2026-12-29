@@ -1002,8 +1002,8 @@ both_orientations = pytest.mark.parametrize('orientation',
                                             ['input', 'output'])
 
 
-def _ratio_rows(a_unit, b_unit, extra=()):
-    values = [(4, 2, 3), (5, 3, 5), *extra, (2, 6, 4), (7, 2, 6)]
+def _ratio_rows(a_unit, b_unit, first=()):
+    values = [*first, (4, 2, 3), (5, 3, 5), (2, 6, 4), (7, 2, 6)]
     return {'D{0}'.format(count): {
         'A': None if a is None else a * a_unit,
         'B': None if b is None else b * b_unit, 'O': output}
@@ -1125,14 +1125,15 @@ def test_one_dmu_with_values_too_far_apart_for_a_price_ratio(dea_form):
     (FAR_REVERSED, TOO_FAR_REVERSED, 'A/B <= 1', ONLY_B)])
 def test_price_ratios_of_very_different_units_with_a_gap(
         units, too_far, restriction, expected, dea_form, orientation):
-    # D2 has no value for A, so its restriction is relaxed, and put back for
-    # the DMUs after it. Its score is 5 / 4 over 6 / 2
+    # D0 is solved first. It has no value for A, so its restriction is
+    # relaxed, and must be put back for the other DMUs. Its score is 5 / 4
+    # over 6 / 2
     gap = [(None, 4, 5)]
-    scores = _run_ratios(_ratio_rows(*units, extra=gap), restriction,
+    scores = _run_ratios(_ratio_rows(*units, first=gap), restriction,
                          dea_form, orientation)
     assert scores == pytest.approx(
-        expected[:2] + (5 / 12,) + expected[2:], abs=1e-6)
-    _assert_stops(restriction, _ratio_rows(*too_far, extra=gap), restriction,
+        (5 / 12,) + expected, abs=1e-6)
+    _assert_stops(restriction, _ratio_rows(*too_far, first=gap), restriction,
                   dea_form, orientation)
 
 
