@@ -1059,9 +1059,10 @@ def is_negligible_value(input_data, dmu_code, category):
 def add_virtual_restriction_warnings(input_data, bounds, dmu_code,
                                      model_solution):
     ''' Explains why a DMU has no optimal solution under virtual weight
-        restrictions (nothing is added if it has one): a lower bound lower_bound <= x * w on the virtual
-        weight of a category cannot be met if the DMU's value x of that
-        category is 0 (or negligible, see is_negligible_value).
+        restrictions (nothing is added if it has one): a lower bound
+        lower_bound <= x * w above 0 on the virtual weight of a category
+        cannot be met if the DMU's value x of that category is 0 (or
+        negligible, see is_negligible_value).
 
         The warning is recorded in the solution and logged.
 
@@ -1077,7 +1078,8 @@ def add_virtual_restriction_warnings(input_data, bounds, dmu_code,
     for category, (lower_bound, _) in bounds.items():
         # the restriction of a missing value is relaxed (see
         # is_restriction_relaxed)
-        if (lower_bound and not input_data.is_missing(dmu_code, category) and
+        if (lower_bound is not None and lower_bound > 0 and
+                not input_data.is_missing(dmu_code, category) and
                 is_negligible_value(input_data, dmu_code, category)):
             message = ('Virtual weight restriction {0} >= {1} cannot be '
                        'met: the value of {0} is 0 or close to 0 for this '

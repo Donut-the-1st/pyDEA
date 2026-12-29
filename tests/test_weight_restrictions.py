@@ -26,6 +26,7 @@ from pyDEA.core.models.bound_generators import generate_upper_bound_for_efficien
 from pyDEA.core.models.envelopment_model_decorators import DefaultConstraintCreator
 
 import tests.utils_for_tests as utils_for_tests
+from tests.test_missing_values import _scores as scores_of
 from tests.utils_for_tests import DEA_example_data
 
 
@@ -292,3 +293,104 @@ def test_price_ratio_restrictions_medium_env_model():
                                                    0.93, 0.74, 0.929],
                                             model_solution, data, 1e-3)
     clean_up_pickled_files()
+
+
+DATA = {
+    'A': {'I1': 2, 'I2': 5, 'O1': 1},
+    'B': {'I1': 4, 'I2': 2, 'O1': 3},
+    'C': {'I1': 3, 'I2': 3, 'O1': 2},
+    'D': {'I1': 6, 'I2': 1, 'O1': 4},
+}
+# O1 / I2 of each DMU, divided by D's, the largest
+WITHOUT_I1 = {'A': 0.05, 'B': 0.375, 'C': 1 / 6, 'D': 1}
+
+KINDS = ['ABS_WEIGHT_RESTRICTIONS', 'VIRTUAL_WEIGHT_RESTRICTIONS',
+         'PRICE_RATIO_RESTRICTIONS']
+
+
+def _scores(dea_form, data=DATA, **options):
+    ''' Returns {DMU name: score or None if there is no valid score},
+        for CRS, input orientation and tolerance 0. None in the data is a
+        missing value, coded by a dummy value.
+    '''
+    inputs = [category for category in data['A'] if category != 'O1']
+    return scores_of(data, inputs, ['O1'], DEA_FORM=dea_form,
+                     RETURN_TO_SCALE='CRS', ORIENTATION='input', **options)
+
+
+def _changed(dmu, first=None, **values):
+    ''' Returns DATA with new values for one DMU. The order of the DMUs
+        starts with first, because the LP is created for the first DMU.
+    '''
+    names = sorted(DATA, key=lambda name: (name != first, name))
+    return {name: dict(DATA[name], **(values if name == dmu else {}))
+            for name in names}
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('name, restriction', [
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 0'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', '0 >= I1'),
+    ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 0')])
+def test_an_upper_bound_of_0_leaves_the_input_out(dea_form, name, restriction):
+    assert _scores(dea_form, **{name: restriction}) == pytest.approx(WITHOUT_I1)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('name, restriction', [
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 >= 0'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 >= 0'),
+    ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 >= 0')])
+def test_a_lower_bound_of_0_changes_nothing(dea_form, name, restriction):
+    assert _scores(dea_form, **{name: restriction}) == pytest.approx(
+        _scores(dea_form))
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('name', KINDS[:2])
+def test_upper_bounds_of_0_on_every_input_leave_no_valid_score(dea_form,
+                                                               name):
+    scores = _scores(dea_form, **{name: 'I1 <= 0; I2 <= 0'})
+    assert scores == dict.fromkeys(DATA)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('first', ['A', 'D'])
+@pytest.mark.parametrize('name, restriction, score_of_d', [
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 0', 0),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 <= 0', 0),
+    ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 0', 8 / 9)])
+def test_an_upper_bound_of_0_with_another_input_missing(
+        dea_form, first, name, restriction, score_of_d):
+    # D has no I2, so it is no peer of the others, and B has the largest
+    # O1 / I2, 1.5. D itself has only I1. Its weight is 0, except with the
+    # price ratio, which is relaxed for D: its O1 / I1 is 4 / 6, B's 3 / 4
+    expected = {'A': 2 / 15, 'B': 1, 'C': 4 / 9, 'D': score_of_d}
+    scores = _scores(dea_form, _changed('D', first, I2=None),
+                     **{name: restriction})
+    assert scores == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('first', ['A', 'D'])
+@pytest.mark.parametrize('name, restriction', [
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 0'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 <= 0'),
+    ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 0')])
+def test_an_upper_bound_of_0_is_relaxed_for_a_missing_value(
+        dea_form, first, name, restriction):
+    # D has no I1, so it is no peer of the others. D has the largest
+    # O1 / I2 itself, so its score is 1
+    expected = {'A': 2 / 15, 'B': 1, 'C': 4 / 9, 'D': 1}
+    scores = _scores(dea_form, _changed('D', first, I1=None),
+                     **{name: restriction})
+    assert scores == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_an_upper_bound_of_0_when_the_first_dmu_has_the_value_0(dea_form):
+    # the virtual weight of A's I1 is 0 at any weight, so the bound does
+    # not hold A back. For the other DMUs the weight of I1 is 0
+    scores = _scores(dea_form, _changed('A', 'A', I1=0),
+                     VIRTUAL_WEIGHT_RESTRICTIONS='I1 <= 0')
+    assert scores == pytest.approx(dict(WITHOUT_I1, A=1))
