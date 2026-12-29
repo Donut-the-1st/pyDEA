@@ -161,6 +161,44 @@ def test_max_slacks_creation(params, DEA_example_data):
     assert model.__class__.__name__ == 'MaximizeSlacksModel'
 
 
+TWO_PHASE_MESSAGE = (
+    "Two phase can't be used with absolute or virtual weight restrictions, "
+    'because its peers and targets would be wrong. Turn off two phase, or '
+    'remove the restrictions.')
+
+
+@pytest.mark.parametrize('name, value', [
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 2'),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 >= 0.1')])
+def test_two_phase_refuses_restrictions(params, DEA_example_data, name,
+                                        value):
+    params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+    params.update_parameter(name, value)
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError) as excinfo:
+        factory.create_model(params, DEA_example_data)
+    assert str(excinfo.value) == TWO_PHASE_MESSAGE
+
+
+def test_two_phase_allows_price_ratios(params, DEA_example_data):
+    params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+    params.update_parameter('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 5')
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    model = factory.create_model(params, DEA_example_data)
+    assert model.__class__.__name__ == 'MaximizeSlacksModel'
+
+
+def test_two_phase_multiplier_message_comes_first(params, DEA_example_data):
+    params.update_parameter('DEA_FORM', 'multi')
+    params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 2')
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError) as excinfo:
+        factory.create_model(params, DEA_example_data)
+    assert str(excinfo.value) == (
+        "Two phase model doesn't work with multiplier model")
+
+
 def test_super_efficiency_creation(params, DEA_example_data):
     params.update_parameter('USE_SUPER_EFFICIENCY', 'yes')
     model = factory.create_model(params, DEA_example_data)
@@ -224,6 +262,19 @@ def test_sbm_blocked_options(params, DEA_example_data, name, value, message):
             excinfo:
         factory.create_model(params, DEA_example_data)
     assert message in str(excinfo.value)
+
+
+def test_sbm_message_comes_before_two_phase_message(params,
+                                                    DEA_example_data):
+    params.update_parameter('MODEL_TYPE', 'SBM')
+    params.update_parameter('MAXIMIZE_SLACKS', 'yes')
+    params.update_parameter('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 2')
+    factory.add_input_and_output_categories(params, DEA_example_data)
+    with pytest.raises(ValueError) as excinfo:
+        factory.create_model(params, DEA_example_data)
+    assert str(excinfo.value) == (
+        'SBM cannot be combined with two phase (SBM already maximises the '
+        'slacks), weight restrictions')
 
 
 def test_sbm_blocked_options_named_together(params):

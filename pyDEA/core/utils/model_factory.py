@@ -124,6 +124,26 @@ def check_sbm_options(params):
                          ', '.join(problems))
 
 
+def check_two_phase_options(params):
+    ''' Checks that two phase is not combined with absolute or virtual
+        weight restrictions: the second phase does not take them into
+        account, so its peers and targets would be wrong.
+
+        Args:
+            params (Parameters): model parameters with two phase set.
+
+        Raises:
+            ValueError: if there are absolute or virtual weight
+                restrictions.
+    '''
+    if (params.get_set_of_parameters('ABS_WEIGHT_RESTRICTIONS') or
+            params.get_set_of_parameters('VIRTUAL_WEIGHT_RESTRICTIONS')):
+        raise ValueError(
+            "Two phase can't be used with absolute or virtual weight "
+            'restrictions, because its peers and targets would be wrong. '
+            'Turn off two phase, or remove the restrictions.')
+
+
 def add_input_and_output_categories(params, model_input):
     ''' Adds input and output categories specified in parameters
         to a given InputData object.
@@ -258,6 +278,7 @@ class ModelFactoryBase(object):
             if params.get_parameter_value('DEA_FORM') == 'multi':
                 raise ValueError(
                     "Two phase model doesn't work with multiplier model")
+            check_two_phase_options(params)
             model = MaximizeSlacksModel(model, weakly_disposal_categories,
                                         non_discr_categories)
 

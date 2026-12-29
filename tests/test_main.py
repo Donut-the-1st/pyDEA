@@ -241,6 +241,44 @@ def test_main_asks_for_inputs_and_outputs_before_restrictions(tmp_path,
         'Both input and output categories must be specified']
 
 
+TWO_INPUTS = 'DMU,I1,I2,O1\nA,1,4,1\nB,4,1,1\nC,4,4,1\nD,2,8,1\n'
+
+
+@pytest.mark.parametrize('restriction', [
+    {'ABS_WEIGHT_RESTRICTIONS': 'I1 <= 0.3'},
+    {'VIRTUAL_WEIGHT_RESTRICTIONS': 'I1 >= 0.2'}],
+    ids=['absolute', 'virtual'])
+def test_main_stops_two_phase_with_restrictions(tmp_path, capsys,
+                                                restriction):
+    params_file = _write_run(
+        tmp_path, TWO_INPUTS, INPUT_CATEGORIES='I1; I2',
+        OUTPUT_CATEGORIES='O1', MAXIMIZE_SLACKS='yes', **restriction)
+    assert main(params_file, 'csv') == 1
+    assert _shown_messages(capsys) == [
+        "Two phase can't be used with absolute or virtual weight "
+        'restrictions, because its peers and targets would be wrong. Turn '
+        'off two phase, or remove the restrictions.']
+    assert not (tmp_path / 'out').exists()
+
+
+def test_main_two_phase_with_price_ratio_keeps_first_phase(tmp_path):
+    scores = []
+    for two_phase in ('', 'yes'):
+        run_dir = tmp_path / ('two' if two_phase else 'one')
+        run_dir.mkdir()
+        params_file = _write_run(
+            run_dir, TWO_INPUTS, INPUT_CATEGORIES='I1; I2',
+            OUTPUT_CATEGORIES='O1', MAXIMIZE_SLACKS=two_phase,
+            PRICE_RATIO_RESTRICTIONS='I1/I2 <= 2')
+        assert main(params_file, 'csv') == 0
+        with open(run_dir / 'out' / 'EfficiencyScores.csv',
+                  encoding='utf-8-sig', newline='') as stream:
+            rows = [row for row in csv.reader(stream) if row]
+        scores.append({row[0]: float(row[1]) for row in rows[2:6]})
+    assert set(scores[0]) == set('ABCD')
+    assert scores[1] == pytest.approx(scores[0], abs=1e-6)
+
+
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])
 def test_contradicting_bounds_run_without_a_valid_score(tmp_path, dea_form):
     params_file = _write_run(

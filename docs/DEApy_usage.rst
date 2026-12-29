@@ -206,7 +206,9 @@ There are five different categories to configure *pyDEA*:
 #. *Others*
 
    -  *Two phase*: A second phase model is run to maximise slacks. Note
-      that this is only possible when the envelopment form is chosen.
+      that this is only possible when the envelopment form is chosen, and
+      not together with absolute or virtual weight restrictions (price
+      ratio restrictions are allowed).
 
    -  *Super efficiency*: Super efficiency model. If *CRS* and *VRS*
       are both checked, the returns-to-scale classification in the *Peers*
