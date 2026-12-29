@@ -244,6 +244,22 @@ def test_find_category_name_in_restrictions():
     assert category == 'I1/O2' and index == 0
 
 
+@pytest.mark.parametrize('val, names, expected', [
+    ('0.05 >= 1', ['1', '2'], ('1', 8)),
+    ('1 <= 0.05', ['1', '2'], ('1', 0)),
+    ('I1 >= 2020', ['I1', '2020'], ('I1', 0)),
+    ('2020 <= I1', ['I1', '2020'], ('I1', 8)),
+    ('I1/I2 >= 5', ['I1', 'I2', '5'], ('I1/I2', 0)),
+    # no side names a column: the side that isn't a number
+    ('0.05 >= Staf', ['1'], ('Staf', 8)),
+    ('Staf <= many', ['1'], ('Staf', 0))])
+def test_find_category_name_with_the_names_of_the_columns(capsys, val, names,
+                                                          expected):
+    assert dea_utils.find_category_name_in_restrictions(val,
+                                                        names) == expected
+    assert capsys.readouterr().out == ''
+
+
 def test_create_params_str():
     params = Parameters()
     params.update_parameter('ORIENTATION', 'input')

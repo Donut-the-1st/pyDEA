@@ -296,3 +296,34 @@ def test_leave_out_restrictions_that_name_a_category():
             ('PRICE_RATIO_RESTRICTIONS', {'i1/o1 <= 3'})):
         assert p.get_set_of_parameters(name) == values
     assert p.leave_out_restrictions({'i2'}) == []
+
+
+def test_change_category_names_keeps_the_order_of_restrictions():
+    p = parameters.Parameters()
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                       'z <= 1; i1 <= 9; bad; a >= 1; bad; i1 <= x')
+    p.change_category_name('i1', 'b')
+    assert p.get_list_of_parameters('ABS_WEIGHT_RESTRICTIONS') == [
+        'z <= 1', 'b <= 9', 'bad', 'a >= 1', 'bad', 'b <= x']
+
+
+def test_change_category_names_leaves_the_bound():
+    p = parameters.Parameters()
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                       '0.05 >= 1; 1 <= 0.05; i1 >= 1; 2 >= 1')
+    p.change_category_names({'1': 'Staff', 'i1': '1'}, ['1', 'i1', 'o1'])
+    assert p.get_list_of_parameters('ABS_WEIGHT_RESTRICTIONS') == [
+        '0.05 >= Staff', 'Staff <= 0.05', '1 >= 1', '2 >= Staff']
+
+
+def test_leave_out_restrictions_keeps_the_order_and_the_bounds():
+    p = parameters.Parameters()
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS',
+                       'z <= 1; 0.05 >= 1; i1 >= 1; a <= 1; z >= 0.1')
+    assert p.leave_out_restrictions({'1'}, ['z', 'i1', 'a']) == [
+        ('0.05 >= 1', '1')]
+    assert p.get_list_of_parameters('ABS_WEIGHT_RESTRICTIONS') == [
+        'z <= 1', 'i1 >= 1', 'a <= 1', 'z >= 0.1']
+    # 0.05 is the bound of the column called 1
+    p.update_parameter('ABS_WEIGHT_RESTRICTIONS', '1 >= 0.05')
+    assert p.leave_out_restrictions({'0.05'}, ['1']) == []

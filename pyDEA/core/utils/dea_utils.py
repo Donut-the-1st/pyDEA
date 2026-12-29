@@ -59,6 +59,7 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
                                       LP_STATUS_OPTIMAL,
                                       LP_STATUS_UNDEFINED)
 from pyDEA.core.utils.weight_restrictions import (Restriction, bounds_of,
+                                                  find_category_side,
                                                   parse_restriction_bound)
 
 LOG_FILE = 'logging_config.ini'
@@ -1422,11 +1423,14 @@ def get_price_ratio_categories(val):
     return elements[0], elements[1]
 
 
-def find_category_name_in_restrictions(val):
+def find_category_name_in_restrictions(val, names=()):
     ''' Finds category name in the given constraint.
 
         Args:
             val (str): string that contains one category name.
+            names (collection of str, optional): names of all columns of the
+                data. They tell a category that is called by a number from
+                the bound.
 
         Returns:
             tuple of str, int: category name and index. Index is 0 if
@@ -1448,6 +1452,8 @@ def find_category_name_in_restrictions(val):
             >>> ('I2', 13)
             >>> find_category_name_in_restrictions('I1/O2 >= 0.5')
             >>> ('I1/O2', 0)
+            >>> find_category_name_in_restrictions('0.05 >= 1', ['1', '2'])
+            >>> ('1', 8)
 
         Warning:
             It is assumed that given constraint is a valid constraint with
@@ -1455,18 +1461,13 @@ def find_category_name_in_restrictions(val):
             return incorrect value
 
     '''
-    split_val = '<='
-    if '>=' in val:
-        split_val = '>='
-    elements = [elem for elem in val.split(split_val)]
+    split_val, upper = ('<=', 0) if '<=' in val else ('>=', 1)
+    elements = val.split(split_val)
     assert len(elements) == 2
-    category = elements[0].strip()
+    sides = [elem.strip() for elem in elements]
+    side = find_category_side(sides, upper, None, names)
+    category = sides[side]
     index = 0
-    try:
-        float(elements[1])
-    except ValueError:
-        category = elements[1].strip()
-        print('category [{0}], after split [{1}]'.format(category, elements[1]))
-        print('index', elements[1].index(category))
-        index += len(elements[0]) + 2 + elements[1].index(category)
+    if side == 1:
+        index = len(elements[0]) + 2 + elements[1].index(category)
     return category, index
