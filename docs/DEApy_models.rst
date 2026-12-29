@@ -379,6 +379,10 @@ an efficiency score, so pyDEA does not report it as one. The DMU's efficiency is
 *No valid score: weight restrictions are inconsistent with the data*, the optimal value is written
 to the log, and all other DMUs are solved and written as usual. A zero score is reported as 0.
 
+Restrictions can also contradict the data so that no weights satisfy them, for example under
+constant returns to scale. The DMU's efficiency is then shown as *Infeasible* in the multiplier form and as
+*Unbounded* in the envelopment form. All of this also holds for price ratio constraints.
+
 Price Ratio Constraints
 ~~~~~~~~~~~~~~~~~~~~~~~
 

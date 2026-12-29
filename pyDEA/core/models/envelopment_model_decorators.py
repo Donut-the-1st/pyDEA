@@ -469,6 +469,10 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
         self.lp_model = self.model.lp_model
         self._restriction_columns = []
 
+        # make objective variable unrestricted
+        self._variables['obj_var'].lowBound = None
+        self._variables['obj_var'].upBound = None
+
         # create varibales
         for (category_in_nom, category_in_denom), (lower_bound, upper_bound) in self.bounds.items():
             if lower_bound:
