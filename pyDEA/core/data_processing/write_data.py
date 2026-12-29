@@ -35,6 +35,18 @@ def _write_dmu_name(work_sheet, row_index, column_index, name):
     write_name(row_index, column_index, name)
 
 
+def _missing_categories_by_dmu(input_data):
+    ''' Returns {DMU code: the categories it has no value for, sorted and
+        separated by commas} for the DMUs with dummy values (see
+        InputData.missing_values).
+    '''
+    by_dmu = {}
+    for dmu_code, category in getattr(input_data, 'missing_values', ()):
+        by_dmu.setdefault(dmu_code, []).append(category)
+    return {dmu_code: ', '.join(sorted(categories))
+            for dmu_code, categories in by_dmu.items()}
+
+
 class SheetWithParameters(object):
     ''' Writes parameters to a given output.
 
@@ -87,23 +99,19 @@ class SheetWithParameters(object):
             work_sheet.write(row_index, 1, param_value)
             row_index += 1
         input_data = getattr(solution, '_input_data', None)
-        missing_values = getattr(input_data, 'missing_values', None)
-        if missing_values:
+        missing_by_dmu = _missing_categories_by_dmu(input_data)
+        if missing_by_dmu:
             row_index += 1
             work_sheet.write(row_index, 0, 'Missing values replaced by '
                              'dummy values')
             work_sheet.write(row_index, 1, 'No value for')
             row_index += 1
-            by_dmu = {}
-            for dmu_code, category in missing_values:
-                by_dmu.setdefault(dmu_code, []).append(category)
             for dmu_code in input_data.DMU_codes_in_added_order:
-                if dmu_code in by_dmu:
+                if dmu_code in missing_by_dmu:
                     _write_dmu_name(
                         work_sheet, row_index, 0,
                         input_data.get_dmu_user_name(dmu_code))
-                    work_sheet.write(row_index, 1,
-                                     ', '.join(sorted(by_dmu[dmu_code])))
+                    work_sheet.write(row_index, 1, missing_by_dmu[dmu_code])
                     row_index += 1
         left_out_dmus = getattr(input_data, 'left_out_dmus', None)
         if left_out_dmus:
@@ -250,9 +258,16 @@ class SheetWithCategoricalVar(object):
         work_sheet.write(start_row_index, 0, params_str)
         work_sheet.write(start_row_index + 1, 0, 'DMU')
         work_sheet.write(start_row_index + 1, 1, 'Efficiency')
+        missing_column = 2
         if self.categorical is not None:
             work_sheet.write(start_row_index + 1, 2,
                              'Categorical: {0}'.format(self.categorical))
+            missing_column = 3
+        # a last column only if the run has dummy values
+        missing_by_dmu = _missing_categories_by_dmu(solution._input_data)
+        if missing_by_dmu:
+            work_sheet.write(start_row_index + 1, missing_column,
+                             'Missing values')
 
         ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
         row_index = 0
@@ -272,6 +287,9 @@ class SheetWithCategoricalVar(object):
                     row_index, 2,
                     int(solution._input_data.coefficients[
                         dmu_code, self.categorical]))
+            if dmu_code in missing_by_dmu:
+                work_sheet.write(row_index, missing_column,
+                                 'No value for ' + missing_by_dmu[dmu_code])
         return row_index
 
     def create_sheet_input_output_data_base(self, work_sheet, solution,

@@ -26,7 +26,10 @@ for, so that macrons and accents show correctly. Older versions of *pyDEA*
 may misread such files.
 
 -  *Efficiency Scores – always first sheet*: Lists efficiency scores of
-   all DMUs on sheet *EfficiencyScores* and slacks on sheet *Slacks*.
+   all DMUs on sheet *EfficiencyScores* and slacks on sheet *Slacks*. If
+   missing values were replaced by dummy values, the last column, *Missing
+   values*, says which categories a DMU has no value for (*No value for O1,
+   x2*). It is empty for the other DMUs.
 
 -  *Parameters – always last sheet*: Sheet *Parameters* lists all
    information of parameters selected for the results. This might be

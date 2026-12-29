@@ -6,6 +6,7 @@ import random
 
 import pulp
 import pytest
+from openpyxl import load_workbook
 
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.data_processing.read_data import (
@@ -561,3 +562,46 @@ def test_categorical_name_with_semicolon_and_a_gap_with_dummy_values(
     assert ('DMU <B> has no value for category <a;b>. Dummy values for '
             'missing data cannot be used for this category' in output)
     assert scores == {}
+
+
+DATA_WITH_GAPS = ('DMU,x1,x2,y,z,level\nA,10,,1,1,1\nB,20,20,1,1,1\n'
+                  'C,50,10,,2,1\nF,,,1,1,1\nG,30,,,3,1\n')
+
+
+def _run_workbook(tmp_path, name, **options):
+    ''' Runs the command line on DATA_WITH_GAPS and returns the xlsx
+        workbook it writes.
+    '''
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(DATA_WITH_GAPS)
+    params = Parameters()
+    for parameter, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='x1;x2',
+            OUTPUT_CATEGORIES='y;z', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='input', OUTPUT_FILE=str(tmp_path / name),
+            **options).items():
+        params.update_parameter(parameter, value)
+    RunMethodTerminal(params, '', 'xlsx', '').run(params)
+    return load_workbook(tmp_path / name)
+
+
+def test_efficiency_sheet_marks_dmus_with_gaps(tmp_path):
+    for name, options in (('plain.xlsx', {}),
+                          ('categorical.xlsx',
+                           {'CATEGORICAL_CATEGORY': 'level'})):
+        book = _run_workbook(tmp_path, name, MISSING_VALUES='dummy values',
+                             **options)
+        rows = list(book['EfficiencyScores'].values)
+        header = rows[1]
+        assert header[-1] == 'Missing values'
+        notes = {row[0]: row[-1] for row in rows[2:]}
+        assert notes == {'A': 'No value for x2', 'B': None,
+                         'C': 'No value for y', 'G': 'No value for x2, y'}
+        parameters_sheet_names = [row[0] for row in book['Parameters'].values]
+        assert 'F' in parameters_sheet_names
+
+
+def test_efficiency_sheet_without_dummy_values_has_no_extra_column(tmp_path):
+    book = _run_workbook(tmp_path, 'out.xlsx', MISSING_VALUES='leave out')
+    rows = list(book['EfficiencyScores'].values)
+    assert list(rows[1]) == ['DMU', 'Efficiency']
