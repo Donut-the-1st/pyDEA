@@ -133,9 +133,9 @@ class MultiplierModelBase(ModelBase):
         self._update_missing_inputs(dmu_code)
 
     def _update_missing_inputs(self, dmu_code):
-        ''' Changes the LP for missing inputs coded by dummy values (see
-            MissingInputs). Decorators that do not call _update_lp of the
-            model they decorate must call this method.
+        ''' Leaves the inputs that a given DMU has no value for out of its
+            LP (see MissingInputs). Decorators that do not call _update_lp
+            of the model they decorate must call this method.
 
             Args:
                 dmu_code (str): DMU code.

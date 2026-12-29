@@ -417,7 +417,7 @@ class EnvelopmentModelWithVirtualWeightRestrictions(
             Returns:
                 double: coefficient.
         '''
-        return self.model.input_data.coefficients[dmu_code, category]
+        return self.model.input_data.own_value(dmu_code, category)
 
     def _fill_solution(self, dmu_code, model_solution):
         ''' See base class. Also explains virtual weight restrictions that

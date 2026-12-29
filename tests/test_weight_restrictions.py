@@ -362,14 +362,15 @@ def test_upper_bounds_of_0_on_every_input_leave_no_valid_score(dea_form,
 @pytest.mark.parametrize('dea_form', ['env', 'multi'])
 @pytest.mark.parametrize('first', ['A', 'D'])
 @pytest.mark.parametrize('name, restriction, score_of_d', [
-    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 0', 0),
-    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 <= 0', 0),
+    ('ABS_WEIGHT_RESTRICTIONS', 'I1 <= 0', None),
+    ('VIRTUAL_WEIGHT_RESTRICTIONS', 'I1 <= 0', None),
     ('PRICE_RATIO_RESTRICTIONS', 'I1/I2 <= 0', 8 / 9)])
 def test_an_upper_bound_of_0_with_another_input_missing(
         dea_form, first, name, restriction, score_of_d):
     # D has no I2, so it is no peer of the others, and B has the largest
-    # O1 / I2, 1.5. D itself has only I1. Its weight is 0, except with the
-    # price ratio, which is relaxed for D: its O1 / I1 is 4 / 6, B's 3 / 4
+    # O1 / I2, 1.5. D itself has only I1. Its weight is 0, so no input is
+    # left and D has no valid score, except with the price ratio, which is
+    # relaxed for D: its O1 / I1 is 4 / 6, B's 3 / 4
     expected = {'A': 2 / 15, 'B': 1, 'C': 4 / 9, 'D': score_of_d}
     scores = _scores(dea_form, _changed('D', first, I2=None),
                      **{name: restriction})

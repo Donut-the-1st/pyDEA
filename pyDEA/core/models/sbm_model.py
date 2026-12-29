@@ -239,17 +239,17 @@ class SBMModel(ModelBase):
                 dmu_code (str): DMU code.
         '''
         t_var = self._variables['t']
-        coefficients = self.input_data.coefficients
+        own_value = self.input_data.own_value
         for category in self.input_data.input_categories:
             constraint = get_constraint(self.lp_model,
                                         self._constraints[category])
             set_constraint_coefficient(constraint, t_var,
-                                       coefficients[dmu_code, category])
+                                       own_value(dmu_code, category))
         for category in self.input_data.output_categories:
             constraint = get_constraint(self.lp_model,
                                         self._constraints[category])
             set_constraint_coefficient(constraint, t_var,
-                                       -coefficients[dmu_code, category])
+                                       -own_value(dmu_code, category))
 
         zero_categories = []
         averaged_inputs, zero = self._average_categories(
@@ -276,7 +276,7 @@ class SBMModel(ModelBase):
             value = 0
             if category in averaged_inputs:
                 value = -1 / (len(averaged_inputs) *
-                              coefficients[dmu_code, category])
+                              own_value(dmu_code, category))
             set_objective_coefficient(self.lp_model, slack, value)
 
         normalisation = get_constraint(self.lp_model,
@@ -288,7 +288,7 @@ class SBMModel(ModelBase):
             value = 0
             if category in averaged_outputs:
                 value = 1 / (len(averaged_outputs) *
-                             coefficients[dmu_code, category])
+                             own_value(dmu_code, category))
             set_constraint_coefficient(normalisation, slack, value)
         # missing inputs coded by dummy values (see MissingInputs)
         self._missing_inputs.update_envelopment(

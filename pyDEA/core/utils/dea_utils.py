@@ -1010,9 +1010,9 @@ def parse_missing_values(value):
         * 'leave out' (or empty, as in parameter files written before the
           parameter existed): the DMU is left out of the run (see
           read_data.leave_out_missing_values).
-        * 'dummy values': the DMU stays; its missing output is coded as 0
-          and its missing input as a very large number, so that the missing
-          value does not count (Kuosmanen 2009, see
+        * 'dummy values': the DMU stays; its missing output is coded as 0,
+          and its missing input is left out of its model, so that the
+          missing value does not count (after Kuosmanen 2009, see
           read_data.code_missing_values and models.missing_inputs).
 
         Args:
@@ -1096,8 +1096,10 @@ def is_restriction_relaxed(input_data, dmu_code, categories):
     ''' Checks if a weight restriction on given categories is relaxed for
         a given DMU: it is when the DMU has no value for one of them (a
         dummy value stands for it, see InputData.is_missing). Kuosmanen
-        (2009) relaxes the restriction for such a DMU, so that the dummy
-        value does not count, as without restrictions.
+        ("Modeling blank data entries in data envelopment analysis",
+        working paper, EconWPA 0210001, 2002) relaxes the restriction for
+        such a DMU, so that the missing value does not count, as without
+        restrictions.
 
         Args:
             input_data (InputData): input data.

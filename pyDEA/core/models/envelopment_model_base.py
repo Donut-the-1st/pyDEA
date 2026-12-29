@@ -93,15 +93,15 @@ class EnvelopmentModelBase(ModelBase):
         '''
         for output_category in self.input_data.output_categories:
             constraint_name = self._constraints[output_category]
-            current_output = self.input_data.coefficients[(dmu_code,
-                                                          output_category)]
+            current_output = self.input_data.own_value(dmu_code,
+                                                       output_category)
             constraint = get_constraint(self.lp_model, constraint_name)
             self._concrete_model.update_output_category_coefficient(
                 current_output, constraint, self._variables['obj_var'],
                 output_category)
         for input_category in self.input_data.input_categories:
-            current_input = self.input_data.coefficients[(dmu_code,
-                                                         input_category)]
+            current_input = self.input_data.own_value(dmu_code,
+                                                      input_category)
             constraint_name = self._constraints[input_category]
             constraint = get_constraint(self.lp_model, constraint_name)
             self._concrete_model.update_input_category_coefficient(
@@ -125,8 +125,8 @@ class EnvelopmentModelBase(ModelBase):
         '''
         for (count, output_category) in enumerate(
                 self.input_data.output_categories):
-            current_output = self.input_data.coefficients[(dmu_code,
-                                                          output_category)]
+            current_output = self.input_data.own_value(dmu_code,
+                                                       output_category)
             output_coeff = self._concrete_model.get_output_variable_coefficient(
                 obj_variable, output_category)
             sum_all_outputs = pulp.lpSum([variables[dmu] *
@@ -153,8 +153,8 @@ class EnvelopmentModelBase(ModelBase):
         '''
         for (count, input_category) in enumerate(
                 self.input_data.input_categories):
-            current_input = self.input_data.coefficients[(dmu_code,
-                                                         input_category)]
+            current_input = self.input_data.own_value(dmu_code,
+                                                      input_category)
             input_coeff = self._concrete_model.get_input_variable_coefficient(
                 obj_variable, input_category)
             sum_all_inputs = pulp.lpSum([variables[dmu] *
