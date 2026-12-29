@@ -549,6 +549,20 @@ def describe_chosen_heading(column_number, heading):
             'used.'.format(letter, _shown_text(heading)))
 
 
+def describe_semicolon_heading(column_number):
+    ''' Says why a column whose heading has a semicolon cannot be an input or
+        output: in the parameters, semicolons separate the names.
+
+        Args:
+            column_number (int): see describe_chosen_heading.
+
+        Returns:
+            str: the message.
+    '''
+    return ('Column {0} can\'t be an input or output, because its heading '
+            'contains a semicolon.'.format(column_letter(column_number)))
+
+
 def leave_out_missing_values(categories, coefficients, used_categories):
     ''' Leaves out of the data the DMUs that have a missing value (None,
         see convert_to_dictionary, or no value at the end of a short row)

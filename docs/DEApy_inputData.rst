@@ -97,6 +97,10 @@ analysis must have the following format, see Figure :ref:`fig-input-data`:
    but cannot be chosen (its boxes are greyed out). A column with some empty
    cells can be chosen: see missing values.
 
+-  A column whose heading contains a semicolon cannot be an input or output,
+   because semicolons separate the names in the parameters. Its boxes are
+   greyed out, and clicking one says why. It can be the categorical variable.
+
 -  A chosen column (an input, an output or the categorical category) stays
    chosen if one of its values is changed to one that cannot be used, or its
    heading is removed or made the same as another. Its heading cell gets a
