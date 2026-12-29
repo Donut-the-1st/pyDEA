@@ -614,9 +614,11 @@ With *dummy values*:
    output, is left out of the run.
 
 -  A DMU that lacks an input, and whose other discretionary inputs are all 0,
-   has nothing left to reduce, just like a DMU whose inputs are all 0. In input
-   orientation it gets a score of 0 in the envelopment form and is infeasible in
-   the multiplier form.
+   is left out of the run too, because nothing is left to reduce. The same goes
+   for a DMU that lacks an output, and whose other discretionary outputs are all
+   0. A warning names these DMUs. They are left out in both orientations, also
+   where they could get a score, so that every model of a run has the same DMUs.
+   A DMU whose inputs or outputs are all recorded as 0 stays in the run.
 
 -  The categorical variable and weakly disposable categories cannot have
    missing values. The run stops and names the DMU.
