@@ -6,6 +6,7 @@ import csv
 import io
 import math
 from collections import OrderedDict
+from dataclasses import dataclass
 
 from pyDEA.core.data_processing.file_format import (
     detect_file_format, load_xlsx_workbook, XLSX)
@@ -15,8 +16,34 @@ from pyDEA.core.data_processing.text_files import read_text
 from pyDEA.core.utils.dea_utils import is_valid_coeff, NOT_VALID_COEFF
 
 
+@dataclass
+class DataTable(object):
+    ''' The data of a file as a table.
+
+        Attributes:
+            categories (list of str): names of the categories, from the
+                first non-empty row.
+            rows (list of list): one list per DMU: its name, then its value
+                for each category, '' for an empty cell. A row of a csv file
+                can end early and have fewer values.
+            dmu_name (str): heading of the column of DMU names, '' if it has
+                none.
+            sheet_name (str): name of the sheet the data was read from.
+            row_numbers (list of int): row of the file, from 1, of each
+                entry of rows.
+            column_numbers (list of int): column of the file, from 1, of
+                each category.
+    '''
+    categories: list
+    rows: list
+    dmu_name: str
+    sheet_name: str
+    row_numbers: list
+    column_numbers: list
+
+
 def read_data(file_name, sheet_name=''):
-    ''' Reads data from a given file.
+    ''' Reads data from a given file, see read_data_table.
 
         Args:
             file_name (str): path to file with input data.
@@ -28,12 +55,37 @@ def read_data(file_name, sheet_name=''):
             tuple of list of str, list of str, str, str:
                 tuple with the following components:
 
-                * list of categories (first non-empty row is considered
-                  to be a list of categories);
+                * list of categories;
                 * list where the first element is DMU name, all other
                   elements are coefficients;
                 * name of all DMUs if specified;
                 * name of sheet where data was read from.
+
+        Raises:
+            ValueError: see read_data_table.
+    '''
+    table = read_data_table(file_name, sheet_name)
+    return table.categories, table.rows, table.dmu_name, table.sheet_name
+
+
+def read_data_table(file_name, sheet_name=''):
+    ''' Reads a given file as a table of DMUs and categories.
+
+        The first non-empty row has the categories. The DMU names are in the
+        column found by find_dmu_col. A cell with only spaces is empty. A
+        later row is a DMU if it has a name or a value for some category.
+        A cell left of the names that is alone in its row, such as a note
+        below the table, is taken as the name of a DMU without values, so
+        that a run says it was left out.
+
+        Args:
+            file_name (str): path to file with input data.
+            sheet_name (str, optional): name of the excel sheet
+                where data is stored. Defaults to empty string.
+                If it is not given, data is read from the first sheet.
+
+        Returns:
+            DataTable: the data, with its place in the file.
 
         Raises:
             ValueError: if the file format is not supported. Files with
@@ -49,36 +101,35 @@ def read_data(file_name, sheet_name=''):
     else:
         reader = CSVReader()
     reader.open_file(file_name, sheet_name)
+    all_rows = reader.get_rows()
+    dmu_col = find_dmu_col(reader, all_rows)
     categories = []
-    coefficients = []
-    first_non_empty_row = True
-    first_row_index = -1
-    col_to_return = -1
     col_indexes = []
-    for row_index, row in enumerate(reader.get_rows()):
-        if has_non_empty_cells(reader, row):
-            if first_non_empty_row:
-                categories, col_indexes = extract_categories(reader, row)
-                first_non_empty_row = False
-                first_row_index = row_index
-            else:
-                assert(col_indexes)
-                dmu, coeff_values, col = extract_coefficients(reader, row,
-                                                              col_indexes)
-                if col_to_return == -1:
-                    col_to_return = col
-                tmp = []
-                tmp.append(dmu)
-                tmp.extend(coeff_values)
-                coefficients.append(tmp)
+    rows = []
+    row_numbers = []
     dmu_name = ''
-    if col_to_return != -1:
-        # a file with only a header row has no DMU column to look at
-        dmu_name = reader.get_cell_value(first_row_index, col_to_return)
-    if dmu_name:
-        categories.pop(0)
+    header_found = False
+    for row_number, row in enumerate(all_rows, start=1):
+        if not has_non_empty_cells(reader, row):
+            continue
+        if not header_found:
+            header_found = True
+            categories, col_indexes = extract_categories(reader, row)
+            if col_indexes[0] == dmu_col:
+                dmu_name = categories.pop(0)
+                col_indexes.pop(0)
+        else:
+            # left of the DMU column there can only be a cell that is alone
+            # in its row (see find_dmu_col): it is taken as the name
+            name_col = min(dmu_col, find_first_non_empty_col(reader, row))
+            dmu, values, _ = extract_coefficients(reader, row, col_indexes,
+                                                  name_col)
+            if not is_blank_row([dmu] + values):
+                rows.append([dmu] + values)
+                row_numbers.append(row_number)
     reader.close_file()
-    return categories, coefficients, dmu_name, reader.get_sheet_name()
+    return DataTable(categories, rows, dmu_name, reader.get_sheet_name(),
+                     row_numbers, [col + 1 for col in col_indexes])
 
 
 def fake_fnc(count):
@@ -134,6 +185,62 @@ def is_missing_value(value):
     ''' Returns True if a data value is missing: None or empty text.
     '''
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def is_blank_row(row):
+    ''' Returns True if a row of data has no DMU name and no values: it is
+        not a DMU.
+
+        Args:
+            row (list): DMU name, then values.
+    '''
+    return all(is_missing_value(value) for value in row)
+
+
+def describe_name_problems(names, row_numbers):
+    ''' Describes the DMUs without a name and the names used more than once.
+        Names are compared as text, see category_text.
+
+        Args:
+            names (list of str, int or double): name of each DMU.
+            row_numbers (list of int): row of each DMU, as the user sees it.
+
+        Returns:
+            str: description of the problems, or None if every DMU has its
+                own name.
+    '''
+    unnamed = []
+    rows_by_name = OrderedDict()
+    for name, row_number in zip(names, row_numbers):
+        if is_missing_value(name):
+            unnamed.append(row_number)
+        else:
+            rows_by_name.setdefault(category_text(name), []).append(row_number)
+    problems = []
+    if unnamed:
+        template = ('Row {0} has no DMU name.' if len(unnamed) == 1 else
+                    'Rows {0} have no DMU name.')
+        problems.append(template.format(_list_row_numbers(unnamed)))
+    repeated = ['DMU <{0}> appears more than once, in rows {1}'.format(
+        name, _list_row_numbers(rows))
+        for name, rows in rows_by_name.items() if len(rows) > 1]
+    if repeated:
+        if len(repeated) > 3:
+            repeated[3:] = ['and {0} more'.format(len(repeated) - 3)]
+        problems.append('; '.join(repeated) + '.')
+    return ' '.join(problems) or None
+
+
+def _list_row_numbers(numbers):
+    ''' Lists row numbers in words, at most three of them: "5, 9 and 12",
+        or "5, 9, 12 and 4 more".
+    '''
+    shown = [str(number) for number in numbers[:3]]
+    if len(numbers) > 3:
+        shown.append('{0} more'.format(len(numbers) - 3))
+    if len(shown) == 1:
+        return shown[0]
+    return '{0} and {1}'.format(', '.join(shown[:-1]), shown[-1])
 
 
 def leave_out_missing_values(categories, coefficients, used_categories):
@@ -430,12 +537,26 @@ def has_non_empty_cells(reader, row):
             bool: true if at least one of the values in array contains
                 non-empty data, false otherwise.
     '''
-    for cell in row:
-        if (reader.cell_is_not_empty(cell) and
-                reader.cell_is_not_blank(cell) or
-                reader.is_valid_text(cell)):
-            return True
-    return False
+    return any(is_filled(reader, cell) for cell in row)
+
+
+def is_filled(reader, cell):
+    ''' Checks if a cell has something in it. A cell with only spaces, or
+        with an xlsx error, is empty.
+
+        Args:
+            reader (CSVReader or XLSXReader): object that implements
+                interface for reading input data.
+            cell: cell of a row of the reader.
+
+        Returns:
+            bool: True if the cell is not empty, False otherwise.
+    '''
+    if not (reader.cell_is_not_empty(cell) and
+            reader.cell_is_not_blank(cell)):
+        return False
+    return (not reader.cell_is_text(cell) or
+            bool(reader.get_cell_content(cell).strip()))
 
 
 def extract_categories(reader, row):
@@ -454,7 +575,7 @@ def extract_categories(reader, row):
     categories = []
     col_indexes = []
     for col, cell in enumerate(row):
-        if reader.cell_is_not_empty(cell) and reader.cell_is_not_blank(cell):
+        if is_filled(reader, cell):
             col_indexes.append(col)
             if reader.is_valid_text(cell):
                 categories.append(reader.get_cell_content(cell).strip())
@@ -482,7 +603,7 @@ def category_text(category):
     return str(category)
 
 
-def extract_coefficients(reader, row, col_indexes):
+def extract_coefficients(reader, row, col_indexes, dmu_col=None):
     ''' Parses row with coefficients.
 
         Args:
@@ -491,45 +612,64 @@ def extract_coefficients(reader, row, col_indexes):
             row (list of values): list of values stored in a row.
             col_indexes (list of int): list of column indexes where
                 categories were found.
+            dmu_col (int, optional): index of the column of DMU names.
+                Defaults to None, the first non-empty column of the row.
 
         Returns:
-            tuple of str, list of double, int: a tuple with DMU name,
-                list of corresponding coefficients and column index
-                of the first non-empty value.
+            tuple of str, list of double, int: a tuple with DMU name ('' if
+                the row has none), list of corresponding coefficients ('' for
+                an empty cell) and column index of the DMU name, -1 if the
+                row has none.
     '''
     dmu = ''
     coefficients = []
     col_to_return = -1
-    first_non_empty_col = find_first_non_empty_col(reader, row)
+    if dmu_col is None:
+        dmu_col = find_first_non_empty_col(reader, row)
 
     for col_index, cell in enumerate(row):
-
-        if col_index == first_non_empty_col:
-
-            if not reader.cell_is_text(cell):
-                dmu = reader.get_cell_content(cell)
+        if col_index != dmu_col and col_index not in col_indexes:
+            continue
+        content = ''
+        if is_filled(reader, cell):
+            content = reader.get_cell_content(cell)
+            if reader.cell_is_text(cell):
+                content = content.strip()
+        if col_index == dmu_col:
+            dmu = content
+            if content != '':
                 col_to_return = col_index
-            elif reader.is_valid_text(cell):
-                dmu = reader.get_cell_content(cell).strip()
-                col_to_return = col_index
-        elif col_index > first_non_empty_col:
-            if col_index in col_indexes:
-                if (reader.cell_is_not_empty(cell) and
-                        reader.cell_is_not_blank(cell)):
-                    if not reader.cell_is_text(cell):
-                        coefficients.append(reader.get_cell_content(cell))
-                    elif reader.is_valid_text(cell):
-                        # try to convert to number
-                        coeff = reader.get_cell_content(cell).strip()
-                        try:
-                            val = float(coeff)
-                        except ValueError:
-                            val = coeff
-                        coefficients.append(val)
-                else:
-                    coefficients.append('')
+        elif col_index > dmu_col:
+            if content != '' and reader.cell_is_text(cell):
+                # try to convert to number
+                try:
+                    content = float(content)
+                except ValueError:
+                    pass
+            coefficients.append(content)
 
     return dmu, coefficients, col_to_return
+
+
+def find_dmu_col(reader, rows):
+    ''' Finds the column of DMU names: the leftmost column with anything in
+        it, not counting a cell that is alone in its row, such as a note
+        beside the table. If no row has more than one cell with something in
+        it, every cell counts.
+
+        Args:
+            reader (CSVReader or XLSXReader): object that implements
+                interface for reading input data.
+            rows (list of list of values): all rows, the headings included.
+
+        Returns:
+            int: index of the column, None if every row is empty.
+    '''
+    filled_cols = [[col for col, cell in enumerate(row)
+                    if is_filled(reader, cell)] for row in rows]
+    first_cols = ([cols[0] for cols in filled_cols if len(cols) > 1] or
+                  [cols[0] for cols in filled_cols if cols])
+    return min(first_cols, default=None)
 
 
 def find_first_non_empty_col(reader, row):
@@ -541,10 +681,11 @@ def find_first_non_empty_col(reader, row):
             row (list of values): list of values stored in a row.
 
         Returns:
-            int: index of the first non-empty column.
+            int: index of the first non-empty column, None if the row is
+                empty.
     '''
     for col_index, cell in enumerate(row):
-        if reader.cell_is_not_empty(cell) and reader.cell_is_not_blank(cell):
+        if is_filled(reader, cell):
             return col_index
 
 
@@ -579,18 +720,6 @@ class XLSXReader(object):
                 str: sheet name.
         '''
         return self.open_sheet.title
-
-    def get_cell_value(self, row, column):
-        ''' Returns value of the cell with given row and column index.
-
-            Args:
-                row (int): row index (starting with 0).
-                column (int): column index (starting with 0).
-
-            Returns:
-                str: cell value.
-        '''
-        return self.open_sheet.cell(row+1, column+1).value
 
     def get_rows(self):
         ''' Returns a list of rows.
@@ -691,24 +820,6 @@ class CSVReader(object):
             Returns:
                 str: empty string.
         '''
-        return ''
-
-    def get_cell_value(self, row_index, column):
-        ''' Returns value of the cell with given row and column index.
-
-            Args:
-                row (int): row index.
-                column (int): column index.
-
-            Returns:
-                str: cell value.
-        '''
-        count = 0
-        for row in self.rows:
-            if count == row_index:
-                assert column < len(row)
-                return row[column]
-            count += 1
         return ''
 
     def get_rows(self):
