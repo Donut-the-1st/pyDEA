@@ -640,8 +640,8 @@ If the largest value of an input or output is more than 10,000 times its
 smallest one, *pyDEA* scales by the values of each DMU itself instead of the
 largest values. Such runs take longer. These values don't count here: zeros,
 missing values, values of about 1e-14 times the largest one or less, and a
-value at least about a billion times smaller than the DMU's other values
-suggest.
+value of 1e-9 or less that is also at least about a billion times smaller than
+the DMU's other values suggest.
 
 If DMU sizes differ by 10 million times or more, a score in the multiplier form
 can very rarely be wrong (less rarely if a very large DMU has missing values), so

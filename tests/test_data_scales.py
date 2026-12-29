@@ -643,6 +643,12 @@ def test_own_scales():
     assert _own_scales(input_data, 'C') == columns[:-1]
 
 
+@pytest.mark.parametrize('value, differ', [(0.9e-9, False), (1.1e-9, True)])
+def test_a_value_above_1e_minus_9_always_counts(value, differ):
+    # HiGHS would keep it without any scaling
+    assert _sized_data(value, 10, 20).scales.differ_greatly is differ
+
+
 def test_own_scales_are_limited_by_the_smallest_value():
     # so that the smallest value stays above 1e-9, which HiGHS takes as 0
     rows = {'A': {'x': 1, 'y': 1}, 'B': {'x': 3e7, 'y': 3e7},
@@ -678,6 +684,23 @@ def test_one_dmu_that_is_far_larger(dea_form, rts, expected, size):
         'ABCDZ', [(2, 3), (4, 3), (3, 5), (5, 4), (size, size)])}
     result = _run(rows, {'DEA_FORM': dea_form, 'RETURN_TO_SCALE': rts},
                   ['I'], ['O'])
+    assert result.scores == pytest.approx(dict(zip(rows, expected)), abs=1e-6)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('orientation', ['input', 'output'])
+@pytest.mark.parametrize('rows, expected', [
+    ([(10, 2, 10), (20, 1, 10), (15, 2e10, 10)], (1, 1, 2 / 3)),
+    ([(4, 2, 3), (5, 3, 5), (2, 6, 4), (7, 2, 6), (9e9, 4, 5)],
+     (11 / 14, 1, 1, 1, 5 / 12)),
+    ([(4, 2, 3), (5, 3, 5), (2, 6, 4), (7, 2, 6), (1e12, 4, 5)],
+     (11 / 14, 1, 1, 1, 5 / 12))])
+def test_one_value_that_is_far_larger(rows, expected, orientation, dea_form):
+    # the other values of its column must still count
+    rows = {'D{0}'.format(count): dict(zip(('I1', 'I2', 'O'), values))
+            for count, values in enumerate(rows)}
+    result = _run(rows, {'DEA_FORM': dea_form, 'ORIENTATION': orientation},
+                  outputs=['O'])
     assert result.scores == pytest.approx(dict(zip(rows, expected)), abs=1e-6)
 
 

@@ -38,10 +38,16 @@ SIZE_RATIO_LIMIT = 10000
 # values further apart than this cannot all be kept
 SMALLEST_COUNTED_RATIO = 1e-14
 
-# a value counts only if it is more than this many times what the DMU's
-# relative size suggests: one value close to 0 in a DMU of ordinary size acts
-# as 0, but the values of a DMU that is small in every column count
+# a value of SMALLEST_UNSCALED_VALUE or less counts only if it is more than
+# this many times what the DMU's relative size suggests: one value close to 0
+# in a DMU of ordinary size acts as 0, but the values of a DMU that is small
+# in every column count
 SMALLEST_OWN_RATIO = 1e-9
+
+# HiGHS takes matrix entries of this or less as 0, also without any scaling. A
+# larger value is never taken as 0 because of the DMU's size: it can look too
+# small only because another DMU has a very large value in that column
+SMALLEST_UNSCALED_VALUE = 1e-9
 
 # a DMU's own scale is at most this many times the smallest value that counts.
 # HiGHS takes matrix entries of 1e-9 or less as 0, and this keeps that value
@@ -122,8 +128,8 @@ class DataScales(object):
         ''' Returns the values that count, and stores the relative size of
             each DMU that has one: the largest of its values above
             SMALLEST_COUNTED_RATIO, each divided by the largest value of its
-            category. A value counts if it is above that ratio and above
-            SMALLEST_OWN_RATIO.
+            category. A value counts if it is above that ratio, and above
+            SMALLEST_OWN_RATIO or SMALLEST_UNSCALED_VALUE.
 
             Args:
                 values (dict of str to dict of str to double): absolute
@@ -146,7 +152,8 @@ class DataScales(object):
         return {
             category: {dmu_code: value for dmu_code, value in column.items()
                        if value / self._largest[category] >
-                       SMALLEST_OWN_RATIO * self._relative_sizes[dmu_code]}
+                       SMALLEST_OWN_RATIO * self._relative_sizes[dmu_code] or
+                       value > SMALLEST_UNSCALED_VALUE}
             for category, column in candidates.items()}
 
     def use_dmu(self, dmu_code):
