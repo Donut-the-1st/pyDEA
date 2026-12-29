@@ -70,9 +70,7 @@ class MultiplierModelBase(ModelBase):
         assert len(self.input_data.DMU_codes) != 0
         # create LP for the first DMU - it is the easiest way to
         # adapt current code
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
 
         self.lp_model = pulp.LpProblem(
             'Multiplier_model_{orientation}_oriented'.format(

@@ -224,9 +224,7 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         self.new_vars_lb.clear()
         self.new_vars_ub.clear()
         self._model_bounds = self._get_model_bounds()
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
 
         if self._concrete_model.get_orientation() == 'input': 
             self._multiplier = 1

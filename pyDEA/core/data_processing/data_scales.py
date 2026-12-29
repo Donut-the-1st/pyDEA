@@ -21,8 +21,32 @@
     A weight of A in a solved model is divided by a before it is stored in
     the solution. Scores, lambda variables and targets need no conversion.
     So everything outside the models is in the user's units.
+
+    When DMU sizes differ greatly (see DataScales.differ_greatly), the
+    values of a small DMU are still small after this. Each DMU is then
+    solved with scales of its own, close to its own values (see
+    DataScales.use_dmu and ModelBase._run_dmus).
 '''
 import math
+
+# each DMU gets its own scales if the largest value of an input or output is
+# more than this many times the smallest one that counts
+SIZE_RATIO_LIMIT = 10000
+
+# a value counts only if it is more than this many times the largest value of
+# its input or output. HiGHS refuses matrix entries of 1e15 or more, so
+# values further apart than this cannot all be kept
+SMALLEST_COUNTED_RATIO = 1e-14
+
+# a value counts only if it is more than this many times what the DMU's
+# relative size suggests: one value close to 0 in a DMU of ordinary size acts
+# as 0, but the values of a DMU that is small in every column count
+SMALLEST_OWN_RATIO = 1e-9
+
+# a DMU's own scale is at most this many times the smallest value that counts.
+# HiGHS takes matrix entries of 1e-9 or less as 0, and this keeps that value
+# at about 1e-8 or more after scaling
+LARGEST_OWN_SCALE_RATIO = 2.0 ** 26
 
 
 def nearest_power_of_two(largest):
@@ -57,22 +81,105 @@ class DataScales(object):
         largest absolute value over all DMUs of the data, also those that
         are out of play in a model (super efficiency, peel the onion,
         categorical DMUs). Dummy values of missing data do not count.
+        While a DMU is set with use_dmu, the scales are its own.
+
+        Attributes:
+            dmu_code (str): code of the DMU whose own scales are used, None
+                while the scales of the columns are used.
+            differ_greatly (bool): True if DMU sizes differ greatly: in an
+                input or output, the largest value is more than
+                SIZE_RATIO_LIMIT times the smallest one that counts. Zeros,
+                dummy values and values too close to 0 (see
+                _get_counted_values) do not count. It is decided from all
+                DMUs of the data, as the scales are.
 
         Args:
             input_data (InputData): input data.
     '''
     def __init__(self, input_data):
-        largest = dict.fromkeys(
-            input_data.input_categories | input_data.output_categories, 0)
+        # absolute values that are not missing, by category and DMU code
+        values = {category: dict() for category in
+                  input_data.input_categories | input_data.output_categories}
         for (dmu_code, category), value in input_data.coefficients.items():
-            if (category in largest and
+            if (category in values and
                     not input_data.is_missing(dmu_code, category)):
-                largest[category] = max(largest[category], abs(value))
-        self._scales = {category: nearest_power_of_two(value)
-                        for category, value in largest.items()}
+                values[category][dmu_code] = abs(value)
+        self._largest = {category: max(column.values(), default=0)
+                         for category, column in values.items()}
+        self._column_scales = {category: nearest_power_of_two(value)
+                               for category, value in self._largest.items()}
+        self._relative_sizes = dict()
+        self._counted_values = self._get_counted_values(values)
+        # the smallest value that counts, of each category that has one
+        self._smallest = {category: min(column.values()) for category, column
+                          in self._counted_values.items() if column}
+        self.differ_greatly = any(
+            self._largest[category] / smallest > SIZE_RATIO_LIMIT
+            for category, smallest in self._smallest.items())
+        self.use_dmu(None)
+
+    def _get_counted_values(self, values):
+        ''' Returns the values that count, and stores the relative size of
+            each DMU that has one: the largest of its values above
+            SMALLEST_COUNTED_RATIO, each divided by the largest value of its
+            category. A value counts if it is above that ratio and above
+            SMALLEST_OWN_RATIO.
+
+            Args:
+                values (dict of str to dict of str to double): absolute
+                    values that are not missing, by category and DMU code.
+
+            Returns:
+                dict of str to dict of str to double: the values that count,
+                    in the same form.
+        '''
+        candidates = {
+            category: {dmu_code: value for dmu_code, value in column.items()
+                       if value > SMALLEST_COUNTED_RATIO *
+                       self._largest[category]}
+            for category, column in values.items()}
+        for category, column in candidates.items():
+            for dmu_code, value in column.items():
+                self._relative_sizes[dmu_code] = max(
+                    self._relative_sizes.get(dmu_code, 0),
+                    value / self._largest[category])
+        return {
+            category: {dmu_code: value for dmu_code, value in column.items()
+                       if value / self._largest[category] >
+                       SMALLEST_OWN_RATIO * self._relative_sizes[dmu_code]}
+            for category, column in candidates.items()}
+
+    def use_dmu(self, dmu_code):
+        ''' Changes the scales to those of a given DMU: for each input and
+            output, the power of 2 nearest to the DMU's size in it. That is
+            its own value or, if that is 0, missing or too close to 0, the
+            largest value times the DMU's relative size (see
+            _get_counted_values; 1 if it has none), so that the scale suits
+            the DMU's other scales. LARGEST_OWN_SCALE_RATIO limits it.
+
+            The LP must then be created again, and the scales must stay
+            until its solution is stored.
+
+            Args:
+                dmu_code (str): DMU code, or None to go back to the scales
+                    of the columns.
+        '''
+        self.dmu_code = dmu_code
+        self._scales = self._column_scales
+        if dmu_code is None:
+            return
+        relative_size = self._relative_sizes.get(dmu_code, 1)
+        # a category without any value that counts keeps the scale 1
+        self._scales = dict(self._column_scales)
+        for category, smallest in self._smallest.items():
+            size = self._counted_values[category].get(dmu_code)
+            if size is None:
+                size = self._largest[category] * relative_size
+            self._scales[category] = nearest_power_of_two(
+                min(size, smallest * LARGEST_OWN_SCALE_RATIO))
 
     def of(self, category):
-        ''' Returns the scale of a given category.
+        ''' Returns the scale of a given category that is used now.
 
             Args:
                 category (str): category name.

@@ -255,9 +255,7 @@ class MultiplierModelWithNonDiscVarsForDecoration(MultiplierModelBase):
         '''
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
         variables = self._get_variables()
         sum_vars = pulp.lpSum(
             [var * self._model_to_decorate.input_data.own_value(
@@ -473,9 +471,7 @@ class MultiplierModelWithWeigthRestrictionsBase(MultiplierModelBase):
         self._model_to_decorate._create_lp()
         self.lp_model = self._model_to_decorate.lp_model
         self._restrictions = []
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
 
         # constraints are named by number: PuLP changes some characters of
         # a name, such as spaces, and would not find a constraint named

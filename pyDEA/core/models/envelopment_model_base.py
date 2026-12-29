@@ -55,9 +55,7 @@ class EnvelopmentModelBase(ModelBase):
         self._missing_inputs = MissingInputs(self.input_data)
         # create LP for the first DMU - it is the easiest way to
         # adapt current code
-        for elem in self.input_data.DMU_codes:
-            dmu_code = elem
-            break
+        dmu_code = self._get_first_dmu()
 
         orientation = self._concrete_model.get_orientation()
         obj_type = self._concrete_model.get_objective_type()
