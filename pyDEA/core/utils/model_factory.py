@@ -34,7 +34,8 @@ from pyDEA.core.models.categorical_dmus import ModelWithCategoricalDMUs
 from pyDEA.core.models.sbm_model import SBMModel, SBM_INPUT, SBM_OUTPUT, SBM_NON_ORIENTED
 import pyDEA.core.utils.dea_utils as dea_utils
 from pyDEA.core.utils.weight_restrictions import (
-    bounds_of, describe_restriction_problems, read_restriction)
+    bounds_of, describe_restriction_problems, further_ratio_bounds,
+    read_restriction)
 
 
 # values of parameter MODEL_TYPE; an empty value means radial
@@ -186,6 +187,28 @@ def get_restriction_bounds(params, kind, model_input):
                      for text in params.get_set_of_parameters(kind))
 
 
+def get_further_ratio_bounds(params, bounds, model_input):
+    ''' Returns the bounds of the price ratio restrictions that must be used
+        as well as those of get_restriction_bounds.
+
+        Args:
+            params (Parameters): model parameters.
+            bounds (dict of tuple of str, str to tuple of double, double):
+                what get_restriction_bounds returns for the price ratios.
+            model_input (InputData): object that stores input data.
+
+        Returns:
+            list of tuple of tuple of str, str and tuple of double, double:
+                see further_ratio_bounds. They are in the order in which the
+                restrictions are written.
+    '''
+    kind = 'PRICE_RATIO_RESTRICTIONS'
+    return further_ratio_bounds(
+        [read_restriction(text, kind, model_input.categories)
+         for text in params.get_list_of_parameters(kind)],
+        bounds, params.get_set_of_parameters('WEAKLY_DISPOSAL_CATEGORIES'))
+
+
 class ModelFactoryBase(object):
     ''' Abstract base class for factory classes responsible for creating
         a DEA model.
@@ -266,7 +289,9 @@ class ModelFactoryBase(object):
         bounds = get_restriction_bounds(params, 'PRICE_RATIO_RESTRICTIONS',
                                         model_input)
         if bounds:
-            model = cls.get_price_ratio_model(model, bounds)
+            model = cls.get_price_ratio_model(
+                model, bounds,
+                get_further_ratio_bounds(params, bounds, model_input))
 
         if use_super_efficiency:
             model = SupperEfficiencyModel(model)
@@ -386,13 +411,15 @@ class ModelFactoryBase(object):
         raise NotImplementedError()
 
     @classmethod
-    def get_price_ratio_model(cls, model, bounds):
+    def get_price_ratio_model(cls, model, bounds, further_bounds=()):
         ''' Decorates a given model with price ratio weight restrictions.
 
             Args:
                 model (ModelBase): model to decorate.
                 bounds (dict of str to tuple of double, double or dict of tuple of str, str to tuple of double, double): dictionary with
                     parsed values of constraints.
+                further_bounds (list, optional): bounds to use as well, see
+                    further_ratio_bounds.
 
             Returns:
                 ModelBase: decorated DEA model with price ratio weight
@@ -516,10 +543,11 @@ class EnvelopmentModelFactory(ModelFactoryBase):
         return EnvelopmentModelWithVirtualWeightRestrictions(model, bounds)
 
     @classmethod
-    def get_price_ratio_model(cls, model, bounds):
+    def get_price_ratio_model(cls, model, bounds, further_bounds=()):
         ''' See base class.
         '''
-        return EnvelopmentModelWithPriceRatioConstraints(model, bounds)
+        return EnvelopmentModelWithPriceRatioConstraints(model, bounds,
+                                                         further_bounds)
 
     @classmethod
     def add_extra(cls, model, weakly_disposal_categories,
@@ -574,10 +602,11 @@ class MultiplierModelFactory(ModelFactoryBase):
         return MultiplierModelWithVirtualWeightRestrictions(model, bounds)
 
     @classmethod
-    def get_price_ratio_model(cls, model, bounds):
+    def get_price_ratio_model(cls, model, bounds, further_bounds=()):
         ''' See base class.
         '''
-        return MultiplierModelWithPriceRatioConstraints(model, bounds)
+        return MultiplierModelWithPriceRatioConstraints(model, bounds,
+                                                        further_bounds)
 
     @classmethod
     def add_extra(cls, model, weakly_disposal_categories,

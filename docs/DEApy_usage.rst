@@ -414,7 +414,9 @@ happens and you have weight restrictions, carefully review those.
 
 If there are two lower or two upper bounds of the same type on the same
 category or price ratio, the stricter is used: the larger lower bound or the
-smaller upper bound.
+smaller upper bound. A price ratio whose denominator is weakly disposable is
+the exception. The weight in the denominator can be negative, and then the
+other bound can be the stricter one, so all bounds on such a ratio are used.
 
 Application Colour
 ~~~~~~~~~~~~~~~~~~

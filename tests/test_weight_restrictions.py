@@ -479,3 +479,140 @@ def test_names_that_differ_only_in_a_space(dea_form, missing, name,
     scores = _scores(dea_form, _renamed(dict(zip(('I1', 'I2'), names)), data),
                      **{name: restrictions.format(*names)})
     assert scores == pytest.approx(expected)
+
+
+# with I2 weakly disposable, its weight can be negative. A larger upper bound
+# or a smaller lower bound on I3/I2 is then the stricter one
+RATIO_DATA = {
+    'A': {'I1': 1, 'I2': 1, 'I3': 1, 'O1': 3},
+    'B': {'I1': 2, 'I2': 6, 'I3': 6, 'O1': 3},
+    'C': {'I1': 3, 'I2': 5, 'I3': 2, 'O1': 5},
+}
+
+
+def _ratio_scores(dea_form, restrictions, weakly_disposable='I2', **options):
+    return _scores(dea_form, RATIO_DATA,
+                   PRICE_RATIO_RESTRICTIONS=restrictions,
+                   WEAKLY_DISPOSAL_CATEGORIES=weakly_disposable, **options)
+
+
+def _ratio_lp(dea_form, restrictions, weakly_disposable='I2'):
+    ''' Returns the text of the LP with the given price ratio restrictions.
+    '''
+    categories = ['I1', 'I2', 'I3', 'O1']
+    data = construct_input_data_instance(
+        categories, {dmu: [values[category] for category in categories]
+                     for dmu, values in RATIO_DATA.items()})
+    params = Parameters()
+    for name, value in dict(
+            INPUT_CATEGORIES='I1;I2;I3', OUTPUT_CATEGORIES='O1',
+            DEA_FORM=dea_form, RETURN_TO_SCALE='CRS', ORIENTATION='input',
+            MULTIPLIER_MODEL_TOLERANCE='0',
+            WEAKLY_DISPOSAL_CATEGORIES=weakly_disposable,
+            PRICE_RATIO_RESTRICTIONS=restrictions).items():
+        params.update_parameter(name, value)
+    (model,), _ = build_models(params, data)
+    model._create_lp()
+    return str(model.lp_model)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('restrictions', [
+    'I3/I2 <= 0; I3/I2 <= 0.5', 'I3/I2 <= 0.5; I3/I2 <= 0'])
+def test_every_upper_bound_on_a_ratio_with_a_weakly_disposable_denominator(
+        dea_form, restrictions):
+    # 0.5 keeps the weight of I2 from being negative, then 0 leaves out I3.
+    # The best weight of I2 is 0, so the scores compare O1 / I1 with A's
+    assert _ratio_scores(dea_form, restrictions) == pytest.approx(
+        {'A': 1, 'B': 1 / 2, 'C': 5 / 9})
+    # with 0 alone, I2 has a negative weight
+    assert _ratio_scores(dea_form, 'I3/I2 <= 0') == pytest.approx(
+        {'A': 1, 'B': 1, 'C': 2 / 3})
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('restrictions', [
+    'I3/I2 >= -0.5; I3/I2 >= -2', 'I3/I2 >= -2; I3/I2 >= -0.5'])
+def test_every_lower_bound_on_a_ratio_with_a_weakly_disposable_denominator(
+        dea_form, restrictions):
+    # -2 keeps the sum s of the weights of I2 and I3 from being negative. B
+    # has 2 * w1 + 6 * s for the same output as A's w1 + s: 1 / 2 at most
+    assert _ratio_scores(dea_form, restrictions) == pytest.approx(
+        {'A': 1, 'B': 1 / 2, 'C': 1})
+    assert _ratio_scores(dea_form, 'I3/I2 >= -0.5') == pytest.approx(
+        {'A': 1, 'B': 1, 'C': 1})
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('repeated, single', [
+    ('I3/I2 <= 0.5; I3/I2 <= 0.50; 0.5 >= I3/I2', 'I3/I2 <= 0.5'),
+    ('I3/I2 >= -2; -2.0 <= I3/I2', 'I3/I2 >= -2')])
+def test_equal_bounds_give_one_constraint(dea_form, repeated, single):
+    assert _ratio_lp(dea_form, repeated) == _ratio_lp(dea_form, single)
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+@pytest.mark.parametrize('weakly_disposable', ['', 'I1', 'I3', 'I1;I3;O1'])
+def test_the_stricter_bound_is_used_if_the_denominator_is_not_weakly_disposable(
+        dea_form, weakly_disposable):
+    repeated = 'I3/I2 <= 0.5; I3/I2 <= 0; I3/I2 >= -2; I3/I2 >= -0.5'
+    assert (_ratio_lp(dea_form, repeated, weakly_disposable) ==
+            _ratio_lp(dea_form, 'I3/I2 <= 0; I3/I2 >= -0.5',
+                      weakly_disposable))
+
+
+@pytest.mark.parametrize('dea_form', ['env', 'multi'])
+def test_every_ratio_bound_is_relaxed_for_a_missing_value(dea_form):
+    # D has no I3, so its own LP has no restriction left
+    data = dict(RATIO_DATA, D={'I1': 2, 'I2': 3, 'I3': None, 'O1': 4})
+    options = dict(MISSING_VALUES='dummy values',
+                   WEAKLY_DISPOSAL_CATEGORIES='I2')
+    scores = _scores(dea_form, data, **options, PRICE_RATIO_RESTRICTIONS=(
+        'I3/I2 <= 0; I3/I2 <= 0.5'))
+    assert scores['D'] == pytest.approx(
+        _scores(dea_form, data, **options)['D'])
+    # D is no peer of the others
+    assert [scores[dmu] for dmu in 'ABC'] == pytest.approx([1, 1 / 2, 5 / 9])
+
+
+@pytest.mark.parametrize('options', [
+    {'MAXIMIZE_SLACKS': 'yes'}, {'USE_SUPER_EFFICIENCY': 'yes'},
+    {'MAXIMIZE_SLACKS': 'yes', 'USE_SUPER_EFFICIENCY': 'yes'}])
+def test_every_ratio_bound_with_two_phase_and_super_efficiency(options):
+    # without itself, A is compared with C and B by I2 alone: 3 / 1 against
+    # C's 5 / 5, the larger one
+    expected = {'A': 3 if 'USE_SUPER_EFFICIENCY' in options else 1,
+                'B': 1 / 2, 'C': 5 / 9}
+    assert _ratio_scores('env', 'I3/I2 <= 0; I3/I2 <= 0.5',
+                         **options) == pytest.approx(expected)
+
+
+# prints the scores and the rows of the restrictions in the multiplier form
+RATIO_BOUNDS_RUN = '''
+from tests.test_weight_restrictions import _ratio_lp, _ratio_scores
+restrictions = ('I3/I2 <= 0.5; I1/I2 <= 9; I3/I2 <= 0; I1/I2 <= 4; '
+                'I3/I2 <= 3; I1/I2 <= 7')
+print(([_ratio_scores(dea_form, 'I3/I2 <= 0; I3/I2 <= 0.5')
+        for dea_form in ('env', 'multi')],
+       [line for line in _ratio_lp('multi', restrictions).splitlines()
+        if line.startswith('Price_ratio')]))
+'''
+
+
+@pytest.mark.parametrize('hash_seed', range(5))
+def test_the_order_of_further_ratio_bounds_is_the_order_typed(hash_seed):
+    result = subprocess.run(
+        [sys.executable, '-c', RATIO_BOUNDS_RUN], capture_output=True,
+        text=True, timeout=120,
+        env=dict(os.environ, PYTHONPATH=REPO_ROOT,
+                 PYTHONHASHSEED=str(hash_seed)))
+    assert result.returncode == 0, result.stderr
+    scores, rows = ast.literal_eval(result.stdout)
+    assert scores == [pytest.approx({'A': 1, 'B': 1 / 2, 'C': 5 / 9})] * 2
+    # the strictest bound of each ratio comes first, then the others
+    assert len(rows) == 6
+    assert [row.partition(':')[2].split() for row in rows[2:]] == [
+        '- 0.5 eta_I2 + eta_I3 <= 0'.split(),
+        'eta_I1 - 9 eta_I2 <= 0'.split(),
+        '- 3 eta_I2 + eta_I3 <= 0'.split(),
+        'eta_I1 - 7 eta_I2 <= 0'.split()]

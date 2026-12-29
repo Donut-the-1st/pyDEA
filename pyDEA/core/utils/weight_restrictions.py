@@ -239,8 +239,9 @@ def describe_restriction_problems(params, names):
 def bounds_of(restrictions):
     ''' Returns the bounds that weight restrictions of one kind set. If there
         are several lower or several upper bounds on the same category or
-        price ratio, the strictest is used: the largest lower bound and the
-        smallest upper bound.
+        price ratio, only one is returned: the largest lower bound and the
+        smallest upper bound. This is the strictest, except on some price
+        ratios, see further_ratio_bounds.
 
         Args:
             restrictions (iterable of Restriction): the weight restrictions.
@@ -270,3 +271,47 @@ def bounds_of(restrictions):
                                restriction.bound)
     return {key: (lower.get(key), upper.get(key))
             for key in [*lower, *upper]}
+
+
+def further_ratio_bounds(restrictions, bounds, weakly_disposable_categories):
+    ''' Returns the bounds on price ratios that must be used as well as those
+        of bounds_of. The models use a bound b on A/B as a bound b * wB on the
+        weight wA. Only the weight of a weakly disposable category can be
+        negative, and if wB is, a larger upper bound or a smaller lower bound
+        is the stricter one. So if B is weakly disposable, every different
+        bound is used.
+
+        Args:
+            restrictions (iterable of Restriction): the price ratio
+                restrictions.
+            bounds (dict of tuple of str, str to tuple of double, double):
+                what bounds_of returns for them.
+            weakly_disposable_categories (collection of str): the weakly
+                disposable categories.
+
+        Returns:
+            list of tuple of tuple of str, str and tuple of double, double:
+                price ratio and its lower and upper bound, one of them None,
+                in the order of the restrictions.
+
+        Example:
+            >>> kind = 'PRICE_RATIO_RESTRICTIONS'
+            >>> restrictions = [Restriction(kind, ('I1', 'I2'), False, 2),
+                                Restriction(kind, ('I1', 'I2'), False, 10)]
+            >>> further_ratio_bounds(restrictions, bounds_of(restrictions),
+                                     ['I2'])
+            >>> [(('I1', 'I2'), (None, 10))]
+    '''
+    further = []
+    for restriction in restrictions:
+        ratio, bound = restriction.categories, restriction.bound
+        if ratio[1] not in weakly_disposable_categories:
+            continue
+        lower, upper = bounds[ratio]
+        if bound == (lower if restriction.is_lower else upper):
+            continue
+        entry = (ratio, (bound, None) if restriction.is_lower
+                 else (None, bound))
+        if entry not in further:
+            further.append(entry)
+    return further

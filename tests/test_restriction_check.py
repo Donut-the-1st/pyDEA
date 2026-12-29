@@ -3,7 +3,7 @@ import pytest
 from pyDEA.core.data_processing.parameters import Parameters
 from pyDEA.core.utils.weight_restrictions import (
     Restriction, bounds_of, check_restriction, describe_restriction_problems,
-    find_restriction_problem, read_restriction)
+    find_restriction_problem, further_ratio_bounds, read_restriction)
 
 NAMES = ['I1', 'I2', 'I3', 'O1', 'Cost/unit']
 CHOSEN = ['I1', 'I2', 'O1', 'Cost/unit']
@@ -133,6 +133,21 @@ def test_bounds_of():
     assert bounds_of([Restriction(RATIO, ('I1', 'I2'), True, 2)]) == {
         ('I1', 'I2'): (2, None)}
     assert bounds_of([]) == {}
+
+
+def test_further_ratio_bounds():
+    restrictions = [
+        Restriction(RATIO, ('I1', 'I2'), is_lower, bound)
+        for is_lower, bound in [(False, 7), (False, 5), (True, 1), (False, 7),
+                                (True, 2), (False, 6), (True, 2)]]
+    restrictions.append(Restriction(RATIO, ('I2', 'O1'), False, 3))
+    bounds = bounds_of(restrictions)
+    assert bounds == {('I1', 'I2'): (2, 5), ('I2', 'O1'): (None, 3)}
+    assert further_ratio_bounds(restrictions, bounds, {'I2', 'O1'}) == [
+        (('I1', 'I2'), (None, 7)), (('I1', 'I2'), (1, None)),
+        (('I1', 'I2'), (None, 6))]
+    # the weight of I2 can't be negative
+    assert further_ratio_bounds(restrictions, bounds, {'I1', 'O1'}) == []
 
 
 def _parameters(**values):
