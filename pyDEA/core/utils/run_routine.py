@@ -8,7 +8,7 @@ from tkinter.messagebox import showerror, showwarning
 from tkinter import StringVar
 
 from pyDEA.core.data_processing.read_data import (
-    category_text, code_missing_values, has_gap_and_only_zero_inputs,
+    category_text, code_missing_values, has_gap_and_only_zeros,
     describe_bad_cells,
     describe_blank_headings, describe_left_out_dmus, describe_missing_values,
     describe_name_problems, describe_title, find_data_error, is_bad_value,
@@ -291,15 +291,19 @@ class RunMethodBase(object):
         used_categories = _used_categories(params)
         non_discretionary = params.get_set_of_parameters(
             'NON_DISCRETIONARY_CATEGORIES')
-        only_zero_inputs = []
+        # DMUs with a gap and only zeros, by the side these are on
+        only_zeros = {'input': [], 'output': []}
         try:
             mode = parse_missing_values(
                 params.get_parameter_value('MISSING_VALUES'))
             if mode == MISSING_DUMMY_VALUES:
-                only_zero_inputs = [
-                    dmu for dmu, values in coefficients.items()
-                    if has_gap_and_only_zero_inputs(
-                        categories, values, inputs, non_discretionary)]
+                for dmu, values in coefficients.items():
+                    for name, side in (('input', inputs),
+                                       ('output', outputs)):
+                        if has_gap_and_only_zeros(categories, values, side,
+                                                  non_discretionary):
+                            only_zeros[name].append(dmu)
+                            break
                 categories, coefficients, missing_values, left_out_dmus = (
                     code_missing_values(
                         categories, coefficients, inputs, outputs,
@@ -327,14 +331,16 @@ class RunMethodBase(object):
                           'output'.format(kind))
             else:
                 reason = 'missing values'
-            for because, dmus in (
-                    ('of ' + reason,
-                     [item for item in left_out_dmus
-                      if item[0] not in only_zero_inputs]),
-                    ('an input has no value and every other {0}input is '
-                     '0'.format('discretionary ' if non_discretionary else ''),
-                     [item for item in left_out_dmus
-                      if item[0] in only_zero_inputs])):
+            groups = [('of ' + reason,
+                       [item for item in left_out_dmus
+                        if not any(item[0] in dmus
+                                   for dmus in only_zeros.values())])]
+            for name, dmus in only_zeros.items():
+                groups.append((
+                    'an {0} has no value and every other {1}{0} is 0'.format(
+                        name, 'discretionary ' if non_discretionary else ''),
+                    [item for item in left_out_dmus if item[0] in dmus]))
+            for because, dmus in groups:
                 if dmus:
                     message = '{0} DMU(s) left out because {1}: {2}'.format(
                         len(dmus), because, describe_left_out_dmus(dmus))

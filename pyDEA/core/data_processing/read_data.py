@@ -605,32 +605,34 @@ def leave_out_missing_values(categories, coefficients, used_categories):
 
 
 
-def has_gap_and_only_zero_inputs(categories, values, input_categories,
-                                 non_discretionary_categories=()):
+def has_gap_and_only_zeros(categories, values, side_categories,
+                           non_discretionary_categories=()):
     ''' Checks if a DMU has no value for an input, and 0 for every
-        discretionary input that it has a value for. Nothing is then left to
-        scale, although the DMU may use the input that it lacks. A DMU
-        without a value for any discretionary input is not meant here (see
+        discretionary input that it has a value for, or the same for the
+        outputs. Nothing is then left to scale, although the DMU may have
+        more than 0 of what it lacks. A DMU without a value for any
+        discretionary category of the side is not meant here (see
         code_missing_values).
 
         Args:
             categories (list of str): list of categories.
             values (list of double or None): the DMU's values, None for a
                 missing one; the list can be shorter than categories.
-            input_categories (collection of str): input categories.
+            side_categories (collection of str): the input categories, or
+                the output categories.
             non_discretionary_categories (collection of str, optional):
                 non-discretionary categories.
 
         Returns:
-            bool: True if the DMU has a gap and only zero inputs.
+            bool: True if the DMU has a gap and only zeros on this side.
     '''
-    inputs = {category: values[count] if count < len(values) else None
-              for count, category in enumerate(categories)
-              if category in input_categories}
-    known = [value for category, value in inputs.items()
+    side = {category: values[count] if count < len(values) else None
+            for count, category in enumerate(categories)
+            if category in side_categories}
+    known = [value for category, value in side.items()
              if category not in non_discretionary_categories and
              value is not None]
-    return (None in inputs.values() and bool(known) and
+    return (None in side.values() and bool(known) and
             all(value == 0 for value in known))
 
 
@@ -654,8 +656,9 @@ def code_missing_values(categories, coefficients, input_categories,
         evaluated and is left out: with nothing left to scale, its radial
         score would be 0, or its LP unbounded. (Where every input, or every
         output, is non-discretionary, any value of them is enough.) A DMU
-        that lacks an input and has 0 for the other discretionary inputs is
-        left out for the same reason (see has_gap_and_only_zero_inputs).
+        that lacks an input and has 0 for the other discretionary inputs, or
+        the same for the outputs, is left out for the same reason (see
+        has_gap_and_only_zeros).
 
         Args:
             categories (list of str): list of categories.
@@ -694,8 +697,9 @@ def code_missing_values(categories, coefficients, input_categories,
         no_value = [category for count, category in enumerate(categories)
                     if category in used_categories and
                     value(values, count) is None]
-        if has_gap_and_only_zero_inputs(categories, values, input_categories,
-                                        non_discretionary_categories):
+        if any(has_gap_and_only_zeros(categories, values, side,
+                                      non_discretionary_categories)
+               for side in (input_categories, output_categories)):
             left_out.append((dmu, no_value))
             continue
         for side in (input_categories, output_categories):

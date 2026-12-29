@@ -507,6 +507,56 @@ def test_dmu_with_a_gap_and_only_zero_inputs_is_left_out(
                                   else ['A', 'C'])
 
 
+@pytest.mark.parametrize('values, non_discretionary, expected', [
+    # I1, O1, O2, O3 of DMU B
+    ([4, None, 0, 0], (), ['O1']),
+    ([4, None, 0, None], (), ['O1', 'O3']),
+    ([4, None, 0, 1e-12], (), None),
+    ([4, 0, 0, 0], (), None),
+    ([4, None, 0, 5], ('O3',), ['O1']),
+    ([4, 0, 0, None], ('O3',), ['O3']),
+    ([4, None, 0, 0], ('O1', 'O2', 'O3'), None),
+])
+def test_dmu_with_a_gap_and_only_zero_outputs_is_left_out(
+        values, non_discretionary, expected):
+    _, coefficients, _, left_out = code_missing_values(
+        ['I1', 'O1', 'O2', 'O3'],
+        {'A': [2, 1, 3, 3], 'B': values, 'C': [3, 1, 2, 5]},
+        ['I1'], ['O1', 'O2', 'O3'], (), non_discretionary)
+    assert left_out == ([] if expected is None else [('B', expected)])
+    assert list(coefficients) == (['A', 'B', 'C'] if expected is None
+                                  else ['A', 'C'])
+
+
+def test_run_names_dmus_with_a_gap_and_only_zero_outputs(tmp_path, capsys):
+    ''' B and D lack an output and have 0 for the other. C lacks an input
+        and an output, and has 0 for the others: it is named once.
+    '''
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text('DMU,I1,I2,O1,O2\nA,2,1,3,1\nB,1,2,,0\nC,,0,0,\n'
+                         'D,3,1,0,\nE,3,2,5,0\n')
+    params = Parameters()
+    for name, value in dict(
+            DATA_FILE=str(data_file), INPUT_CATEGORIES='I1;I2',
+            OUTPUT_CATEGORIES='O1;O2', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            ORIENTATION='output', MISSING_VALUES='dummy values').items():
+        params.update_parameter(name, value)
+    out_dir = tmp_path / 'out'
+    out_dir.mkdir()
+    RunMethodTerminal(params, '', 'csv', str(out_dir)).run(params)
+    output = capsys.readouterr().out
+    assert ('Warning: 1 DMU(s) left out because an input has no value and '
+            'every other input is 0: C (no value for I1, O2)' in output)
+    assert ('Warning: 2 DMU(s) left out because an output has no value and '
+            'every other output is 0: B (no value for O1); D (no value for '
+            'O2)' in output)
+    assert 'left out because of' not in output
+    (result_dir,) = list(out_dir.iterdir())
+    scores = (result_dir / 'EfficiencyScores.csv').read_text()
+    assert '\nA,' in scores and '\nE,' in scores
+    assert not any('\n{0},'.format(dmu) in scores for dmu in 'BCD')
+
+
 @pytest.mark.parametrize('non_discretionary, kind', [
     ('', ''), ('I3', 'discretionary ')])
 def test_run_names_dmus_with_a_gap_and_only_zero_inputs(
