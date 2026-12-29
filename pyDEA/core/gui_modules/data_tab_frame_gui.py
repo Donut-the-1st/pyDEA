@@ -2,6 +2,7 @@
 '''
 
 
+import os
 from tkinter import StringVar, E, N, W, S, Toplevel
 from tkinter.ttk import Frame, Button, LabelFrame
 from tkinter.filedialog import askopenfilename, asksaveasfilename
@@ -28,6 +29,15 @@ def remove_star(file_name):
             if '*' in file_name:
                 data_file = data_file[:-1]
         return data_file
+
+
+def _is_same_file(first, second):
+    ''' Whether two paths, however written, name one existing file.
+    '''
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
 
 
 class DataTabFrame(Frame):
@@ -194,8 +204,8 @@ class DataTabFrame(Frame):
         if data_file == '*':  # when file was created and modified
             self.save_data_as()
         elif data_file:
-            self.save_data_to_given_file(remove_star(data_file),
-                                         sheet_name=self.sheet_name)
+            self.sheet_name = self.save_data_to_given_file(
+                remove_star(data_file), sheet_name=self.sheet_name)
             self.remove_star_from_panel()
 
     def save_data_as(self):
@@ -206,7 +216,15 @@ class DataTabFrame(Frame):
         '''
         file_name = self._call_file_save_as_dialog()
         if file_name:
-            self.save_data_to_given_file(file_name)
+            # onto the loaded file, the data goes back to its own sheet
+            if _is_same_file(file_name,
+                             remove_star(self.get_data_file_name())):
+                sheet_name = self.sheet_name
+            else:
+                sheet_name = 'Data'
+            # a later Save writes to the sheet that was just written
+            self.sheet_name = self.save_data_to_given_file(file_name,
+                                                           sheet_name)
             self.panel.config(text=TEXT_FOR_PANEL + file_name)
 
     def _call_file_save_as_dialog(self):
@@ -223,10 +241,15 @@ class DataTabFrame(Frame):
                 data_file (str): file name where data should be stored.
                 sheet_name (str): sheet name where data should be stored.
                 Defaults to "Data".
+
+            Returns:
+                str: title of the sheet that was written, an empty string for
+                    a CSV file.
         '''
         categories = [self.table.cells[0][col].get() for col
                       in range(self.table.nb_cols)]
-        save_data_to_xlsx(data_file, categories, self.data, sheet_name)
+        return save_data_to_xlsx(data_file, categories, self.data,
+                                 sheet_name)
 
     def on_data_modify(self, *args):
         ''' Adds star to label frame when data was modified.

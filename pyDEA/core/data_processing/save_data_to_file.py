@@ -59,6 +59,10 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
                 will be written, if the existing sheet name is specified,
                 data will be overwritten on this sheet, defaults to "Data".
 
+        Returns:
+            str: title of the sheet that was written, which can differ from
+                sheet_name, or an empty string for a CSV file.
+
         Note:
             A file with no extension keeps the format its content shows
             if it exists, and is written as xlsx if it is new.
@@ -78,7 +82,7 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
             writer = csv.writer(stream)
             writer.writerow(categories)
             writer.writerows(data)
-        return
+        return ''
 
     if not sheet_name:
         raise ValueError('Sheet name is not specified')
@@ -121,3 +125,5 @@ def save_data_to_xlsx(data_file, categories, data, sheet_name='Data'):
             work_sheet.write(row_index, col, val)
         row_index += 1
     work_book.save(data_file)
+    # a sheet added beside one that differs only in case gets another title
+    return work_sheet.name
