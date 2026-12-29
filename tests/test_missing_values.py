@@ -568,16 +568,17 @@ DATA_WITH_GAPS = ('DMU,x1,x2,y,z,level\nA,10,,1,1,1\nB,20,20,1,1,1\n'
                   'C,50,10,,2,1\nF,,,1,1,1\nG,30,,,3,1\n')
 
 
-def _run_workbook(tmp_path, name, **options):
-    ''' Runs the command line on DATA_WITH_GAPS and returns the xlsx
-        workbook it writes.
+def _run_workbook(tmp_path, name, data=DATA_WITH_GAPS, outputs='y;z',
+                  **options):
+    ''' Runs the command line on data and returns the xlsx workbook it
+        writes.
     '''
     data_file = tmp_path / 'data.csv'
-    data_file.write_text(DATA_WITH_GAPS)
+    data_file.write_text(data)
     params = Parameters()
     for parameter, value in dict(
             DATA_FILE=str(data_file), INPUT_CATEGORIES='x1;x2',
-            OUTPUT_CATEGORIES='y;z', DEA_FORM='env', RETURN_TO_SCALE='CRS',
+            OUTPUT_CATEGORIES=outputs, DEA_FORM='env', RETURN_TO_SCALE='CRS',
             ORIENTATION='input', OUTPUT_FILE=str(tmp_path / name),
             **options).items():
         params.update_parameter(parameter, value)
@@ -605,3 +606,25 @@ def test_efficiency_sheet_without_dummy_values_has_no_extra_column(tmp_path):
     book = _run_workbook(tmp_path, 'out.xlsx', MISSING_VALUES='leave out')
     rows = list(book['EfficiencyScores'].values)
     assert list(rows[1]) == ['DMU', 'Efficiency']
+
+
+def test_efficiency_sheet_of_complete_data_has_no_extra_column(tmp_path):
+    book = _run_workbook(
+        tmp_path, 'out.xlsx', data='DMU,x1,x2,y,z\nA,10,5,1,1\nB,20,20,1,1\n',
+        MISSING_VALUES='dummy values')
+    rows = list(book['EfficiencyScores'].values)
+    assert list(rows[1]) == ['DMU', 'Efficiency']
+
+
+def test_efficiency_sheet_sorts_the_missing_categories(tmp_path):
+    # x2 comes before O1 in the data. Several DMUs lack both, because the
+    # order of InputData.missing_values, a set, differs from DMU to DMU
+    names = ['D{0}'.format(number) for number in range(12)]
+    data = ('DMU,x2,O1,x1,y\nA,5,1,10,1\n' +
+            ''.join('{0},,,20,1\n'.format(name) for name in names))
+    book = _run_workbook(tmp_path, 'out.xlsx', data=data, outputs='O1;y',
+                         MISSING_VALUES='dummy values')
+    rows = list(book['EfficiencyScores'].values)
+    notes = {row[0]: row[-1] for row in rows[2:]}
+    assert [notes[name] for name in names] == (
+        ['No value for O1, x2'] * len(names))
