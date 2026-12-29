@@ -203,7 +203,9 @@ class EnvelopmentModelBase(ModelBase):
 
     def _process_duals(self, dmu_code, categories, func):
         ''' Helper function that adds duals to solution using given method func.
-            Helps to avoid code duplication.
+            Helps to avoid code duplication. The duals are weights of scaled
+            data, so they are converted to the user's units (see
+            data_scales).
 
             Args:
                 dmu_code (str): DMU code under consideration.
@@ -216,4 +218,5 @@ class EnvelopmentModelBase(ModelBase):
             constraint_name = self._constraints[category]
             dual = self._concrete_model.process_dual_value(
                 get_constraint(self.lp_model, constraint_name).pi)
-            func(dmu_code, category, dual)
+            func(dmu_code, category,
+                 dual / self.input_data.scales.of(category))

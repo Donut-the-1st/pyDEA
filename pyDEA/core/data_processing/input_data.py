@@ -1,5 +1,6 @@
 ''' This module contains a class for storing input data.
 '''
+from pyDEA.core.data_processing.data_scales import DataScales
 
 
 class InputData:
@@ -32,6 +33,7 @@ class InputData:
             missing_values (set of tuple of str, str): (DMU code, category)
                 pairs whose value is missing and was replaced by a dummy
                 value (see read_data.code_missing_values).
+            _scales (DataScales): see scales; None until it is needed.
     '''
     def __init__(self):
         self.DMU_codes = set()
@@ -46,6 +48,7 @@ class InputData:
         self._count = 0
         self.left_out_dmus = []
         self.missing_values = set()
+        self._scales = None
 
     def add_coefficient(self, dmu_user_name, category_name, value):
         ''' Adds coefficient value corresponding to DMU and
@@ -79,6 +82,7 @@ class InputData:
                            format(dmu=dmu_code, category=category_name))
 
         self.coefficients[key] = value
+        self._scales = None
 
         if dmu_code not in self.DMU_codes:
             self.DMU_codes_in_added_order.append(dmu_code)
@@ -98,6 +102,7 @@ class InputData:
         '''
         self.missing_values.add((self._DMU_user_name_to_code[dmu_user_name],
                                  category_name))
+        self._scales = None
 
     def is_missing(self, dmu_code, category_name):
         ''' Returns True if the value of a given DMU and category is
@@ -109,9 +114,21 @@ class InputData:
         '''
         return (dmu_code, category_name) in self.missing_values
 
+    @property
+    def scales(self):
+        ''' The scales that the models divide the data by (DataScales). They
+            are computed when first needed, and again after a value, a
+            missing value or a chosen category is added.
+        '''
+        if self._scales is None:
+            self._scales = DataScales(self)
+        return self._scales
+
     def model_value(self, dmu_code, category_name):
         ''' Returns the value of a given DMU and category as the models use
-            it. The models read all data through this method and own_value.
+            it: divided by the scale of the category (see data_scales). The
+            models read the data of their LPs through this method and
+            own_value.
 
             Args:
                 dmu_code (str): DMU code.
@@ -120,12 +137,14 @@ class InputData:
             Returns:
                 float: value.
         '''
-        return self.coefficients[dmu_code, category_name]
+        return (self.coefficients[dmu_code, category_name] /
+                self.scales.of(category_name))
 
     def own_value(self, dmu_code, category_name):
         ''' Returns the value that a model puts in for the DMU that is
-            being scored: 0 if it is missing, so that the category does not
-            count for this DMU (see models.missing_inputs).
+            being scored: its model_value, or 0 if it is missing, so that
+            the category does not count for this DMU (see
+            models.missing_inputs).
 
             Args:
                 dmu_code (str): DMU code.
@@ -177,6 +196,7 @@ class InputData:
                              ' to output categories'.format(
                              category=category_name))
         self.input_categories.add(category_name)
+        self._scales = None
 
     def add_output_category(self, category_name):
         ''' Adds given category to the set of output categories.
@@ -194,6 +214,7 @@ class InputData:
                              ' to input categories'.format(
                              category=category_name))
         self.output_categories.add(category_name)
+        self._scales = None
 
     def _check_if_category_exists(self, category_name):
         ''' Helper function that raises KeyError if a given category is not

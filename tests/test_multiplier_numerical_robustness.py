@@ -59,7 +59,11 @@ def _solve_for_dmu(model, data, dmu):
 
 
 def _set_values(model, values, intercept=None):
+    ''' Puts weights in the user's units into a solved LP, whose data is
+        scaled (see data_scales).
+    '''
     for category, value in values.items():
+        value *= model.input_data.scales.of(category)
         if category in model._input_variables:
             model._input_variables[category].varValue = value
         else:

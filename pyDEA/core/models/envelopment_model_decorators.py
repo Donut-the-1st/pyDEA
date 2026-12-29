@@ -9,6 +9,7 @@ from pyDEA.core.utils.lp_utils import (add_to_constraint, get_constraint,
                                       set_objective_coefficient)
 
 from pyDEA.core.models.envelopment_model_base import EnvelopmentModelBase
+from pyDEA.core.data_processing.data_scales import scaled_bounds
 from pyDEA.core.data_processing.solution import SolutionWithVRS
 from pyDEA.core.utils.dea_utils import RTS_NDRS, RTS_NIRS, RTS_VRS
 from pyDEA.core.utils.dea_utils import add_virtual_restriction_warnings
@@ -206,6 +207,8 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
     def __init__(self, model_to_decorate, bounds):
         self.model = model_to_decorate
         self.bounds = bounds
+        # the bounds for scaled data, set for each LP
+        self._model_bounds = dict()
         self.new_vars_lb = dict()
         self.new_vars_ub = dict()
         self._multiplier = None
@@ -220,6 +223,7 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         self.lp_model = self.model.lp_model
         self.new_vars_lb.clear()
         self.new_vars_ub.clear()
+        self._model_bounds = self._get_model_bounds()
         for elem in self.input_data.DMU_codes:
             dmu_code = elem
             break
@@ -233,7 +237,8 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         self._variables['obj_var'].lowBound = None
         self._variables['obj_var'].upBound = None
 
-        for category, (lower_bound, upper_bound) in self.bounds.items():
+        for category, (lower_bound, upper_bound) in (
+                self._model_bounds.items()):
             if lower_bound is not None:
                 variable = self.lp_model.add_variable(
                     '{0}_category_{1}_lb'.format(
@@ -271,7 +276,8 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         ''' See base class.
         '''
         self.model._update_lp(dmu_code)
-        for category, (lower_bound, upper_bound) in self.bounds.items():
+        for category, (lower_bound, upper_bound) in (
+                self._model_bounds.items()):
             name = self.model._constraints[category]
             constraint = get_constraint(self.lp_model, name)
             coefficient = self._get_constraint_coefficient(dmu_code, category)
@@ -298,6 +304,14 @@ class EnvelopmentModelWithAbsoluteWeightRestrictions(EnvelopmentModelBase):
         ''' See base class.
         '''
         self.model._fill_solution(dmu_code, model_solution)
+
+    def _get_model_bounds(self):
+        ''' Returns the bounds for scaled data (see data_scales).
+
+            Returns:
+                dict of str to tuple of double, double: bounds.
+        '''
+        return scaled_bounds(self.input_data.scales, self.bounds)
 
     def _get_multiplier(self, dmu_code, category):
         ''' Returns a multiplier used in the model objective function.
@@ -395,6 +409,11 @@ class EnvelopmentModelWithVirtualWeightRestrictions(
     ''' This class implements envelopment model with virtual weight
         restrictions.
     '''
+    def _get_model_bounds(self):
+        ''' See base class. Scales do not change a virtual weight.
+        '''
+        return self.bounds
+
     def _get_restriction_coefficient(self, dmu_code, category):
         ''' Returns the value of the category for a given DMU. The
             restriction's variables are the duals of the virtual weight
@@ -480,11 +499,12 @@ class EnvelopmentModelWithPriceRatioConstraints(EnvelopmentModelBase):
 
         # create variables. Those of further_bounds end in a number, so that
         # each name is used once
-        restrictions = [(ratio, bounds, '')
-                        for ratio, bounds in self.bounds.items()]
+        scales = self.input_data.scales
+        restrictions = [(ratio, bounds, '') for ratio, bounds in
+                        scaled_bounds(scales, self.bounds).items()]
         restrictions += [(ratio, bounds, '_{0}'.format(count))
                          for count, (ratio, bounds) in enumerate(
-                             self.further_bounds, 1)]
+                             scaled_bounds(scales, self.further_bounds), 1)]
         for ((category_in_nom, category_in_denom),
              (lower_bound, upper_bound), suffix) in restrictions:
             if lower_bound is not None:

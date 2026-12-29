@@ -336,12 +336,17 @@ class SBMModel(ModelBase):
         model_solution.add_efficiency_score(
             dmu_code, pulp.value(self.lp_model.objective))
         model_solution.add_lambda_variables(dmu_code, lambda_variables)
+        # weights of scaled data are converted to the user's units (see
+        # data_scales)
+        scales = self.input_data.scales
         for category in self.input_data.input_categories:
             model_solution.add_input_dual(dmu_code, category, get_constraint(
-                self.lp_model, self._constraints[category]).pi)
+                self.lp_model, self._constraints[category]).pi /
+                scales.of(category))
         for category in self.input_data.output_categories:
             model_solution.add_output_dual(dmu_code, category, get_constraint(
-                self.lp_model, self._constraints[category]).pi)
+                self.lp_model, self._constraints[category]).pi /
+                scales.of(category))
         if self.rts != RTS_CRS:
             model_solution.add_VRS_dual(dmu_code, get_constraint(
                 self.lp_model, VRS_CONSTRAINT).pi)

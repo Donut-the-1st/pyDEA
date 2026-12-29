@@ -13,6 +13,12 @@ from pyDEA.core.utils.lp_utils import (LP_STATUS_INFEASIBLE_OR_UNBOUNDED,
 # relative tolerance used to fix the phase-1 objective variable in phase 2
 PHASE_ONE_OBJECTIVE_TOLERANCE = 1e-7
 
+# smallest objective coefficient of a slack in phase 2, as a share of the
+# largest. HiGHS fails on some LPs with coefficients of about 1e8 or more, and
+# takes a gain of up to 1e-7 as 0, so the smallest coefficient is made 1 and
+# this keeps the largest at 2**20 or less
+SMALLEST_SLACK_SHARE = 2.0 ** -20
+
 # written on the Targets sheet for each DMU it applies to
 UNBOUNDED_SECOND_PHASE_NOTE = (
     'The second phase has no solution, because a slack can grow without '
@@ -136,7 +142,11 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             solved for the current DMU. The slack of a category that the
             DMU has no value for (a dummy value stands for it, see
             InputData.is_missing) is not maximised: it has no meaning (see
-            models.missing_inputs).
+            models.missing_inputs). Each slack counts as many times as the
+            scale of its category, so that the sum of slacks in the user's
+            units is maximised (see data_scales). Where scales are more than
+            about a million times apart, slacks in the smallest ones count
+            more (see SMALLEST_SLACK_SHARE).
 
             Args:
                 dmu_code (str): code of the current DMU.
@@ -154,8 +164,15 @@ class MaximizeSlacksModel(EnvelopmentModelBase):
             'output_slack', self.strongly_disposal_output_categories,
             0, None, pulp.LpContinuous)
         lp_phase_two.sense = pulp.LpMaximize
+        scales = {category: self.input_data.scales.of(category)
+                  for category in [*input_slacks, *output_slacks]}
+        largest = max(scales.values(), default=1)
+        shares = {category: max(scale / largest, SMALLEST_SLACK_SHARE)
+                  for category, scale in scales.items()}
+        smallest = min(shares.values(), default=1)
         lp_phase_two.objective = pulp.lpSum(
-            [slack for category, slack in
+            [shares[category] / smallest * slack
+             for category, slack in
              list(input_slacks.items()) + list(output_slacks.items())
              if not self.input_data.is_missing(dmu_code, category)])
 

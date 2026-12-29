@@ -34,7 +34,7 @@ class MultiplierModelBase(ModelBase):
 
         Attributes:
             tolerance (double): lower bound of the variables of multilier
-                model.
+                model, for data in the user's units.
             _concrete_model: concrete implementation of the multiplier
                 model.
             _input_variables (dict of str to pulp.LpVariable): dictionary of
@@ -82,10 +82,15 @@ class MultiplierModelBase(ModelBase):
         # created in name order, see in_name_order
         self._input_variables = self.lp_model.add_variable_dicts(
             'eta', in_name_order(self.input_data.input_categories),
-            self.tolerance, None, pulp.LpContinuous)
+            0, None, pulp.LpContinuous)
         self._output_variables = self.lp_model.add_variable_dicts(
             'mu', in_name_order(self.input_data.output_categories),
-            self.tolerance, None, pulp.LpContinuous)
+            0, None, pulp.LpContinuous)
+        # the tolerance is a lower bound in the user's units
+        for variables in (self._input_variables, self._output_variables):
+            for category, variable in variables.items():
+                variable.lowBound = (self.tolerance *
+                                     self.input_data.scales.of(category))
 
         self.lp_model += (self._concrete_model.get_objective_function(
             self.input_data, dmu_code, self._input_variables,
@@ -187,15 +192,20 @@ class MultiplierModelBase(ModelBase):
                                                                 eff_score):
                 return
 
+            # weights of scaled data are converted to the user's units (see
+            # data_scales)
+            scales = self.input_data.scales
             for input_category in self.input_data.input_categories:
                 model_solution.add_input_dual(
                     dmu_code, input_category,
-                    self._input_variables[input_category].varValue)
+                    self._input_variables[input_category].varValue /
+                    scales.of(input_category))
 
             for output_category in self.input_data.output_categories:
                 model_solution.add_output_dual(
                     dmu_code, output_category,
-                    self._output_variables[output_category].varValue)
+                    self._output_variables[output_category].varValue /
+                    scales.of(output_category))
 
             model_solution.add_lambda_variables(dmu_code, lambda_variables)
 
@@ -292,7 +302,7 @@ class MultiplierModelBase(ModelBase):
 
     def _get_variable_scales(self):
         ''' Returns penalties used for selection of an optimal solution:
-            the mean absolute value of the data of the corresponding
+            the mean absolute value of the scaled data of the corresponding
             category, or 1 if it is zero. Other variables (for example the
             VRS variable) get penalty 1.
 

@@ -629,6 +629,26 @@ E is compared with A on the first input only: 10 / 40 = 0.25. D has no gap,
 so A and E are not its peers, and B gives it 20 / 30 = 0.67.
 
 
+Units of the Data
+-----------------
+
+The solver works with fixed tolerances, so *pyDEA* divides each input and output by a
+power of 2 close to its largest value before it solves the models, and converts
+the results back. All results are shown in the units of the data.
+
+-  Scores do not depend on the units. The bounds of absolute weight restrictions
+   and price ratios, and the multiplier tolerance, are in the units of the data,
+   so they must be converted when the units change.
+
+-  Two phase maximises the sum of the slacks in the units of the data, so its
+   peers and targets can depend on the units. Where the largest values of
+   two columns are more than about a million times apart, slacks in the smaller
+   column count more, because the solver could miss them otherwise.
+
+-  Where several peers or weights are equally right, others may be shown than in
+   earlier versions of *pyDEA*.
+
+
 Limits on models
 ----------------
 
