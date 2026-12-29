@@ -418,7 +418,8 @@ The units of the two categories A and B of a bound on A/B can't be too far apart
 the largest value of A, divided by the largest value of B, is more than about 5e14 or less than about
 2e-15 (a bound of 0 is allowed), *pyDEA* stops the run with a message. Then give A or B in other units,
 for example in thousands instead of units, and change the bound to match. If DMU sizes differ greatly
-(see Units of the Data), this holds for the values of each DMU.
+(see Units of the Data), this holds for the values of each DMU. Closer to these limits (from about
+3e13 or 3e-14), the second phase of the two phase procedure can have no solution.
 
 Categorical Analysis
 --------------------
