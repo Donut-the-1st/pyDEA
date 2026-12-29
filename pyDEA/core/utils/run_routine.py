@@ -60,6 +60,7 @@ class RunMethodBase(object):
             # weight restrictions too, which name the columns.
             problem = (self._find_name_problems() or
                        self.find_chosen_column_problem() or
+                       self._find_categorical_problem(params) or
                        self._find_bad_cells(params))
             if problem is None:
                 coefficients, has_same_dmus = self.get_coefficients()
@@ -223,6 +224,18 @@ class RunMethodBase(object):
                 if not is_blank_row(row)]
         return describe_name_problems([name for name, _ in dmus],
                                       [number for _, number in dmus])
+
+    def _find_categorical_problem(self, params):
+        ''' Describes a categorical variable that is also an input or output,
+            None if there is none.
+        '''
+        categorical = params.get_parameter_value('CATEGORICAL_CATEGORY').strip()
+        if categorical not in (
+                params.get_set_of_parameters('INPUT_CATEGORIES') |
+                params.get_set_of_parameters('OUTPUT_CATEGORIES')):
+            return None
+        return ("Category <{0}> can't be the categorical variable, because it "
+                'is also an input or output.'.format(categorical))
 
     def _find_bad_cells(self, params):
         ''' Describes the values that cannot be used in the categories the

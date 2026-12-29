@@ -1,7 +1,7 @@
 import datetime
 from itertools import permutations
 from random import Random
-from tkinter import StringVar, Tk
+from tkinter import StringVar, Tk, TkVersion
 from tkinter.ttk import Frame, Style
 import os
 import shutil
@@ -1712,6 +1712,166 @@ def test_parameters_naming_a_bad_categorical_column(app, tmp_path,
         'DMU <A> has <x> for category <G>, which is not a number. Correct '
         'it, or stop using G.']
     assert _run_window(app, monkeypatch) == warnings
+
+
+REFUSED_CATEGORICAL = ('Category: <{0}> cannot be chosen as a categorical '
+                       'variable')
+
+
+@pytest.mark.parametrize('inputs, outputs', [
+    ('I1;I2', 'O1'), ('I1', 'I2;O1')], ids=['input', 'output'])
+def test_parameters_naming_a_categorical_column_in_use(app, tmp_path,
+                                                       monkeypatch, inputs,
+                                                       outputs):
+    warnings = []
+    app.params_frame.show_load_warning = warnings.append
+    data_file = tmp_path / 'data.csv'
+    data_file.write_text(GOOD)
+    params_file = tmp_path / 'params.txt'
+    params_file.write_text(
+        '<DATA_FILE> {{{0}}}\n<INPUT_CATEGORIES> {{{1};I9}}\n'
+        '<OUTPUT_CATEGORIES> {{{2}}}\n<CATEGORICAL_CATEGORY> {{I2}}\n'
+        '<DEA_FORM> {{env}}\n<ORIENTATION> {{input}}\n'
+        '<RETURN_TO_SCALE> {{CRS}}\n'
+        '<MULTIPLIER_MODEL_TOLERANCE> {{0}}\n'.format(data_file, inputs,
+                                                     outputs))
+    app.params_frame._get_filename_for_load = lambda: str(params_file)
+    app.params_frame.load_file()
+    # one dialog for everything about the file
+    assert warnings == [
+        'The parameters name <I9>, which is not in the data.\n' +
+        REFUSED_CATEGORICAL.format('I2')]
+    assert app.params_frame.options_frame.combobox_text_var.get() == ''
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == ''
+    assert _run_window(app, monkeypatch) == []
+    assert _solved(app)
+
+
+def _record_option_warnings(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(options_frame_gui, 'showwarning',
+                        lambda title, message: warnings.append(message))
+    return warnings
+
+
+@pytest.mark.parametrize('output', [False, True], ids=['input', 'output'])
+def test_ticking_the_categorical_column_unchooses_it(app, tmp_path,
+                                                     monkeypatch, output):
+    warnings = _record_option_warnings(monkeypatch)
+    table = _open(app, tmp_path, GOOD)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('I2')
+    _tick(table, 2, output=output)
+    assert warnings == [REFUSED_CATEGORICAL.format('I2')]
+    assert choice.get() == ''
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == ''
+    assert _ticked(table, 2) == [int(not output), int(output)]
+
+
+def test_ticking_a_column_that_only_the_parameters_have_as_categorical(
+        app, tmp_path, monkeypatch):
+    # a file named a categorical column that the data did not have yet
+    warnings = _record_option_warnings(monkeypatch)
+    table = _open(app, tmp_path, GOOD)
+    app.params_frame.params.update_parameter('CATEGORICAL_CATEGORY', 'New')
+    table.cells[0][2].text_value.set('New')
+    _tick(table, 2)
+    assert warnings == [REFUSED_CATEGORICAL.format('New')]
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == ''
+
+
+def test_categorical_column_cannot_take_the_name_of_an_input(app, tmp_path,
+                                                             monkeypatch):
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('I2')
+    table.cells[0][2].text_value.set('I1')
+    assert choice.get() == 'I2'
+    assert _is_marked(table, 2)
+    assert _run_window(app, monkeypatch) == [
+        'Column C is chosen, but its heading <I1> can\'t be used.']
+
+
+def _categorical_box(app):
+    ''' Returns the Categorical box, on screen so that it takes events.
+    '''
+    app.master.deiconify()
+    app.update()
+    return app.params_frame.options_frame.categorical_box
+
+
+WHEEL_EVENTS = [('<MouseWheel>', {'delta': 120}),
+                ('<Alt-MouseWheel>', {'delta': 120})]
+if TkVersion >= 9:
+    # acts on every 15th event only
+    WHEEL_EVENTS.append(('<TouchpadScroll>', {'delta': 1, 'serial': 15}))
+
+
+def _list_filled_by_opening(app, tmp_path):
+    table = _open(app, tmp_path, GOOD)
+    app.params_frame.options_frame.change_categorical_box()
+    _tick(table, 1)
+    _tick(table, 3, output=True)
+
+
+def _list_filled_by_loading(app, tmp_path):
+    _load_params(app, tmp_path, 'data', GOOD, 'I1', 'O1')
+    table = app.data_frame.data_tab.table
+    _tick(table, 1)  # unticked
+    _tick(table, 1, output=True)
+    _tick(table, 2)
+
+
+@pytest.mark.parametrize('event, details', WHEEL_EVENTS,
+                         ids=[event for event, _ in WHEEL_EVENTS])
+@pytest.mark.parametrize('fill, free', [
+    (_list_filled_by_opening, 'I2'), (_list_filled_by_loading, 'I1')],
+    ids=['opened', 'loaded'])
+def test_wheel_over_categorical_offers_no_ticked_column(
+        app, tmp_path, monkeypatch, fill, free, event, details):
+    warnings = _record_option_warnings(monkeypatch)
+    fill(app, tmp_path)
+    if fill is _list_filled_by_loading:
+        _tick(app.data_frame.data_tab.table, 1, output=True)  # I1 free
+    box = _categorical_box(app)
+    box.event_generate(event, **details)
+    app.update()
+    assert box.get() == free
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == free
+    assert warnings == []
+
+
+def test_arrow_keys_offer_no_ticked_column(app, tmp_path):
+    _list_filled_by_opening(app, tmp_path)
+    box = _categorical_box(app)
+    box.focus_force()
+    app.update()
+    box.event_generate('<Up>')
+    app.update()
+    assert box.get() == ''
+    box.event_generate('<Down>')  # opens the list
+    app.update()
+    assert box.tk.splitlist(box.cget('values')) == ('I2', '')
+    box.tk.call('ttk::combobox::Unpost', box)
+
+
+def test_categorical_refuses_a_ticked_column(app, tmp_path, monkeypatch):
+    warnings = _record_option_warnings(monkeypatch)
+    table = _open(app, tmp_path, GOOD)
+    _tick(table, 1)
+    choice = app.params_frame.options_frame.combobox_text_var
+    choice.set('I1')
+    assert warnings == [REFUSED_CATEGORICAL.format('I1')]
+    assert choice.get() == ''
+    assert app.params_frame.params.get_parameter_value(
+        'CATEGORICAL_CATEGORY') == ''
+    assert _ticked(table, 1) == [1, 0]
 
 
 def _marks_to_load(app, tmp_path, monkeypatch, nb_columns):

@@ -14,7 +14,7 @@
         COUNT_TO_NAME_RADIO_BTN ever changes.
 '''
 
-from tkinter import W, N, DISABLED, NORMAL, StringVar, IntVar
+from tkinter import W, N, DISABLED, NORMAL, StringVar, IntVar, TkVersion
 from tkinter import Entry, END
 from tkinter.ttk import LabelFrame, Label, Checkbutton, Radiobutton
 from tkinter.ttk import Combobox, Frame
@@ -41,6 +41,17 @@ COUNT_TO_NAME_RADIO_BTN = {('ORIENTATION', 1): 'input',
                            ('MODEL_TYPE', 2): 'SBM',
                            ('MISSING_VALUES', 1): MISSING_LEAVE_OUT,
                            ('MISSING_VALUES', 2): MISSING_DUMMY_VALUES}
+
+
+def refused_categorical_message(categorical_param):
+    ''' Returns the warning that a category cannot be the categorical
+        variable.
+
+        Args:
+            categorical_param (str): name of the category.
+    '''
+    return ('Category: <{0}> cannot be chosen as a categorical variable'.
+            format(categorical_param))
 
 
 class OptionsFrame(LabelFrame):
@@ -213,6 +224,14 @@ class OptionsFrame(LabelFrame):
             postcommand=self.change_categorical_box)
         categorical_box.grid(row=1, column=1, padx=XPAD_VALUE,
                              pady=YPAD_VALUE, sticky=W)
+        # the wheel steps through the list without opening it, so the list
+        # must be updated then too; this runs before the Combobox acts
+        wheel_events = ['<MouseWheel>', '<Button-4>', '<Button-5>']
+        if TkVersion >= 9:
+            wheel_events.append('<TouchpadScroll>')
+        for event in wheel_events:
+            categorical_box.bind(
+                event, lambda event: self.change_categorical_box())
         frame_for_toleramce.grid(row=5, column=0, sticky=W, padx=XPAD_VALUE,
                                  pady=YPAD_VALUE, columnspan=6)
 
@@ -389,7 +408,7 @@ class OptionsFrame(LabelFrame):
 
     def change_categorical_box(self):
         ''' Updates categories that can be chosen as categorical category
-            when the user clicks on the Combobox.
+            when the user opens the Combobox or turns the wheel over it.
         '''
         values = [category for category in self.current_categories if
                   category and category not in
@@ -402,13 +421,22 @@ class OptionsFrame(LabelFrame):
     def on_categorical_box_change(self, *args):
         ''' Updates value of the CATEGORICAL_CATEGORY in parameters.
             This method is called when the user clicks on the Combobox and
-            chooses one item from the drop-down list.
+            chooses one item from the drop-down list. An input or output is
+            refused, with a warning, and nothing is chosen.
 
             Args:
                 *args: are provided by the StringVar trace method and are
                     ignored in this method.
         '''
         categorical_var = self.combobox_text_var.get()
+        if (categorical_var in self.input_categories_frame.category_objects or
+                categorical_var in
+                self.output_categories_frame.category_objects):
+            # this does not call this method again
+            self.combobox_text_var.set('')
+            self.params.update_parameter('CATEGORICAL_CATEGORY', '')
+            self._show_warning_combobox(categorical_var)
+            return
         self.params.update_parameter('CATEGORICAL_CATEGORY', categorical_var)
 
     def set_params_values(self):
@@ -536,9 +564,8 @@ class OptionsFrame(LabelFrame):
             Args:
                 categorical_param (str): name of the categorical category.
         '''
-        showwarning('Warning', 'Category: <{0}> cannot be chosen as a '
-                    'categorical variable'.
-                    format(categorical_param))
+        showwarning('Warning',
+                    refused_categorical_message(categorical_param))
 
     def set_multi_tol(self):
         ''' Sets the value of Entry with multiplier model tolerance
