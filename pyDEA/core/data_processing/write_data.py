@@ -865,12 +865,14 @@ def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
 
     # write names of efficient DMUs first
     column_index = 1
+    peer_columns = dict()
     for dmu_code in ordered_dmu_codes:
         if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
             if solution.is_efficient(dmu_code):
                 dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
                 _write_dmu_name(work_sheet, start_row_index + 1, column_index,
                                 dmu_name)
+                peer_columns[dmu_code] = column_index
                 column_index += 1
 
     work_sheet.write(start_row_index + 2, 0, 'DMU')
@@ -902,10 +904,7 @@ def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
                 row_index, 1, lp_status_text(solution.lp_status[dmu_code]))
         row_index += 1
     work_sheet.write(row_index, 0, 'Peer count')
-    column_index = 1
-    for dmu_code in ordered_dmu_codes:
-        if dmu_code in nb_peers.keys():
-            work_sheet.write(row_index, column_index, nb_peers[dmu_code])
-            column_index += 1
+    for dmu_code, column_index in peer_columns.items():
+        work_sheet.write(row_index, column_index, nb_peers[dmu_code])
     return row_index
 
