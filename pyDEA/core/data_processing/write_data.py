@@ -9,7 +9,7 @@
 
 from pyDEA.core.utils.lp_utils import LP_STATUS_OPTIMAL, lp_status_text
 from itertools import chain
-from collections import defaultdict
+from collections import Counter
 
 from pyDEA.core.utils.dea_utils import ZERO_TOLERANCE
 from pyDEA.core.data_processing.read_data import category_text
@@ -841,6 +841,14 @@ def create_sheet_peers(work_sheet, solution, start_row_index, params_str):
     return row_index
 
 
+# written on the PeerCount sheet, followed by the names of the peers
+INEFFICIENT_PEERS_NOTE = (
+    'These peers score below 1, so they are not examples of best practice: ')
+# with super efficiency such a peer can be the best there is: no other DMU
+# can take its place
+PEERS_WITHOUT_SCORE_NOTE = 'These peers have no score: '
+
+
 def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
     ''' Writes peer counts to a given output.
 
@@ -859,52 +867,58 @@ def create_sheet_peer_count(work_sheet, solution, start_row_index, params_str):
     '''
     work_sheet.name = 'PeerCount'
 
-    work_sheet.write(start_row_index, 0, params_str)
-    ordered_dmu_codes = solution._input_data.DMU_codes_in_added_order
-    work_sheet.write(start_row_index + 1, 0, 'Efficient Peers')
+    input_data = solution._input_data
+    ordered_dmu_codes = input_data.DMU_codes_in_added_order
+    # the peers of each DMU that has a solution, and their lambdas
+    lambdas = {
+        dmu_code: {peer: value for peer, value
+                   in solution.get_lambda_variables(dmu_code).items() if value}
+        for dmu_code in ordered_dmu_codes
+        if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL}
+    nb_peers = Counter(chain.from_iterable(lambdas.values()))
+    # an efficient DMU has a column even if it is nobody's peer, and a peer
+    # has one even if it is not efficient
+    efficient = {dmu_code for dmu_code in lambdas
+                 if solution.is_efficient(dmu_code)}
+    columns = [dmu_code for dmu_code in ordered_dmu_codes
+               if dmu_code in efficient or dmu_code in nb_peers]
 
-    # write names of efficient DMUs first
-    column_index = 1
-    peer_columns = dict()
-    for dmu_code in ordered_dmu_codes:
-        if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
-            if solution.is_efficient(dmu_code):
-                dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
-                _write_dmu_name(work_sheet, start_row_index + 1, column_index,
-                                dmu_name)
-                peer_columns[dmu_code] = column_index
-                column_index += 1
+    work_sheet.write(start_row_index, 0, params_str)
+    inefficient = [dmu_code for dmu_code in columns
+                   if dmu_code not in efficient]
+    for note, dmu_codes in (
+            (INEFFICIENT_PEERS_NOTE,
+             [dmu_code for dmu_code in inefficient if dmu_code in lambdas]),
+            (PEERS_WITHOUT_SCORE_NOTE,
+             [dmu_code for dmu_code in inefficient
+              if dmu_code not in lambdas])):
+        if dmu_codes:
+            start_row_index += 1
+            work_sheet.write(start_row_index, 0, note + ', '.join(
+                category_text(input_data.get_dmu_user_name(dmu_code))
+                for dmu_code in dmu_codes))
+
+    work_sheet.write(start_row_index + 1, 0, 'Peers')
+    for column_index, dmu_code in enumerate(columns, 1):
+        _write_dmu_name(work_sheet, start_row_index + 1, column_index,
+                        input_data.get_dmu_user_name(dmu_code))
 
     work_sheet.write(start_row_index + 2, 0, 'DMU')
     # continue line by line
     row_index = start_row_index + 3
-    nb_peers = defaultdict(int)
     for dmu_code in ordered_dmu_codes:
-
-        dmu_name = solution._input_data.get_dmu_user_name(dmu_code)
-        _write_dmu_name(work_sheet, row_index, 0, dmu_name)
-
-        if solution.lp_status[dmu_code] == LP_STATUS_OPTIMAL:
-            column_index = 1
-            all_lambda_vars = solution.get_lambda_variables(dmu_code)
-            for dmu in ordered_dmu_codes:
-                if (solution.lp_status[dmu] == LP_STATUS_OPTIMAL and
-                        solution.is_efficient(dmu, all_lambda_vars)):
-                    # get is used since some lambda
-                    # # variables might not be present in categorical model!
-                    lambda_value = all_lambda_vars.get(dmu, 0)
-                    if lambda_value:
-                        work_sheet.write(row_index, column_index, lambda_value)
-                        nb_peers[dmu] += 1
-                    else:
-                        work_sheet.write(row_index, column_index, '-')
-                    column_index += 1
+        _write_dmu_name(work_sheet, row_index, 0,
+                        input_data.get_dmu_user_name(dmu_code))
+        if dmu_code in lambdas:
+            for column_index, peer in enumerate(columns, 1):
+                work_sheet.write(row_index, column_index,
+                                 lambdas[dmu_code].get(peer, '-'))
         else:
             work_sheet.write(
                 row_index, 1, lp_status_text(solution.lp_status[dmu_code]))
         row_index += 1
     work_sheet.write(row_index, 0, 'Peer count')
-    for dmu_code, column_index in peer_columns.items():
+    for column_index, dmu_code in enumerate(columns, 1):
         work_sheet.write(row_index, column_index, nb_peers[dmu_code])
     return row_index
 

@@ -40,7 +40,11 @@ may misread such files.
    not weighted outputs over weighted inputs, so *WeightedData* would be
    misleading.
 
--  *Peers*: Inserts sheets *Peers* and *Peer Count*
+-  *Peers*: Inserts sheets *Peers* and *PeerCount*. *PeerCount* has a
+   column for each DMU that is efficient or is a peer, with the lambdas and
+   the number of DMUs it is a peer of. With some options, such as super
+   efficiency or absolute weight restrictions, a peer can score below 1 or
+   have no score. A note above the table then names these peers.
 
 -  *Targets*: Inserts sheet *Targets* containing input / output targets
    for all DMUs. With super efficiency, each block starts with a note:
